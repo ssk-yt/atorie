@@ -9,7 +9,7 @@ import {
 
 import type { Runner, RunEvents, RunInput, RunResult } from './types'
 
-/** Built-in tools a thread's agent may use; all stay inside its working folder (03 §1.5). */
+/** Built-in tools a thread's agent may use; `canUseTool` keeps them in its working folder (03 §1.5). */
 const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep']
 /** Never given: delegation goes through other threads, not subagents (02 §2.9). */
 const NEVER = ['Agent', 'Task', 'Bash', 'WebFetch', 'WebSearch']
@@ -81,9 +81,19 @@ function queryOptions(
     includePartialMessages: true,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },
     tools: BUILT_IN_TOOLS,
-    allowedTools: [...BUILT_IN_TOOLS, ...input.allowedTools],
+    allowedTools: input.allowedTools,
     disallowedTools: NEVER,
     permissionMode: SDK_PERMISSION_MODE[input.mode],
+    // Everything else comes here: the mode's rule, or a permission box for the person.
+    canUseTool: async (toolName, toolInput, context) => {
+      const decision = await input.canUseTool(toolName, toolInput, {
+        signal: context.signal,
+        toolUseID: context.toolUseID
+      })
+      return decision.behavior === 'allow'
+        ? { behavior: 'allow', updatedInput: toolInput }
+        : { behavior: 'deny', message: decision.message }
+    },
     maxTurns: input.maxTurns
   }
   if (input.resume) options.resume = input.sessionId

@@ -27,11 +27,21 @@ export interface RunInput {
   instructions: string
   /** The OpenPencil MCP server the agent edits through, with the headers that name the thread. */
   mcp: { url: string; headers: Record<string, string> } | null
-  /** OpenPencil tools the agent may call without asking. */
+  /** Tools the CLI may call without asking at all: the OpenPencil tools that only read. */
   allowedTools: string[]
+  /** Asked before any other tool call: the permission mode's answer, or the person's (03 §1.5). */
+  canUseTool: CanUseTool
   maxTurns: number
   transcript: SessionTranscript
 }
+
+export type PermissionDecision = { behavior: 'allow' } | { behavior: 'deny'; message: string }
+
+export type CanUseTool = (
+  toolName: string,
+  input: Record<string, unknown>,
+  options: { signal: AbortSignal; toolUseID: string }
+) => Promise<PermissionDecision>
 
 export type RunResult = { result: 'success' | 'error' | 'interrupted' | 'maxTurns'; error?: string }
 

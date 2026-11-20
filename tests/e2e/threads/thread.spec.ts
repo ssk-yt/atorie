@@ -6,7 +6,8 @@ import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
 const editor = useEditorSetup()
 
 const panel = () => editor.page.getByTestId('layers-panel')
-const threadWindow = () => editor.page.locator('[data-thread-window]').first()
+// The window in front: a thread started from the panel opens focused, beside any still open.
+const threadWindow = () => editor.page.locator('[data-thread-window][data-focused]')
 
 async function send(text: string) {
   const composer = threadWindow().locator('textarea')
@@ -33,4 +34,34 @@ test('a thread started from the panel runs its agent and remembers earlier turns
   await send('合言葉は何でしたか')
   await expect(threadWindow()).toContainText('合言葉は「みかん」です。')
   await expect(panel()).toContainText('完了')
+})
+
+test('a call that needs permission waits for the box and goes on once answered', async () => {
+  test.setTimeout(60_000)
+  await panel().getByText('スレッド', { exact: true }).click()
+  await expect(editor.page.getByTestId('companion-status')).toContainText('接続済み')
+
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  await send('eval でページ名を調べて')
+
+  // `eval` is asked for even in Auto (03 §1.5).
+  const box = threadWindow().getByTestId('thread-permission')
+  await expect(box).toContainText('許可を求めています: eval')
+  await expect(box).toContainText('return figma.currentPage.name')
+  await expect(box).toContainText('秒で自動拒否')
+  await expect(panel()).toContainText('eval の許可を待っています')
+
+  await box.getByTestId('permission-allow').click()
+  await expect(box).toBeHidden()
+  await expect(threadWindow()).toContainText('eval の呼び出しが終わりました。')
+  await expect(panel()).toContainText('完了')
+
+  // Denied this time: the call fails and the run still finishes.
+  await send('もう一度 eval して')
+  await expect(box).toBeVisible()
+  await box.getByTestId('permission-deny').click()
+  await expect(box).toBeHidden()
+  await expect(threadWindow().getByText('eval の呼び出しが終わりました。')).toHaveCount(2)
 })

@@ -19,7 +19,8 @@ function textOf(entry: SessionEntry): string {
 /**
  * The stand-in agent the browser tests run (`OPENFIGMA_THREADS_RUNNER=scripted`): it looks at the
  * selection, says what it got, and answers a passphrase given earlier in the thread, so a test can
- * tell that the conversation resumed through the shared transcript.
+ * tell that the conversation resumed through the shared transcript. A prompt that says `eval`
+ * calls it, which asks for permission.
  */
 export const echoScript: Script = (prompt, history) => {
   const remembered = history
@@ -28,6 +29,16 @@ export const echoScript: Script = (prompt, history) => {
     .findLast(Boolean)
   if (prompt.includes('合言葉は何'))
     return [{ say: remembered ? `合言葉は「${remembered}」です。` : '合言葉は聞いていません。' }]
+  // `eval` is asked for in every mode, so this shows the permission box.
+  if (prompt.includes('eval'))
+    return [
+      {
+        tool: 'mcp__openpencil__eval',
+        input: { code: 'return figma.currentPage.name' },
+        result: '"Page 1"'
+      },
+      { say: 'eval の呼び出しが終わりました。' }
+    ]
   return [
     { tool: 'mcp__openpencil__get_selection', input: {}, result: '[]' },
     { say: `受け取りました: ${prompt}` }

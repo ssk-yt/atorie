@@ -135,7 +135,14 @@ export interface MockThread {
   hop: number
   summary?: string
   runner?: { user: string; mine: boolean }
-  pendingPermission?: { tool: string; code: string; secondsLeft: number }
+  /** A tool call waiting for the person; live ones carry their request and deadline (epoch ms). */
+  pendingPermission?: {
+    tool: string
+    code: string
+    secondsLeft: number
+    deadline?: number
+    requestId?: string
+  }
   lines: MockLine[]
   usage: { tokens: string; cost: string }
   updatedAtLabel: string

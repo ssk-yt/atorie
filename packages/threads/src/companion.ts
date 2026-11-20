@@ -2,6 +2,7 @@ import { claudeStatus } from '#threads/clis/claude'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   helloParamsSchema,
+  permissionRespondParamsSchema,
   PROTOCOL_VERSION,
   threadsCreateParamsSchema,
   threadsInterruptParamsSchema,
@@ -13,6 +14,7 @@ import {
 import type { Runner } from '#threads/runners/types'
 import type { Connection, MethodHandler } from '#threads/server/socket'
 import { createThreadService, type ThreadServiceOptions } from '#threads/threads/service'
+import { cachedReadOnlyTools } from '#threads/threads/tool-effects'
 import * as v from 'valibot'
 
 /** The Companion's own version, which `companion.hello` reports. */
@@ -32,6 +34,9 @@ export interface CompanionOptions {
   runner?: Runner
   workRoot?: string
   mcp?: ThreadServiceOptions['mcp']
+  /** Which OpenPencil tools only read; asked of the MCP server unless a test says. */
+  readOnlyTools?: ThreadServiceOptions['readOnlyTools']
+  permissionTimeoutMs?: number
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -65,6 +70,8 @@ export function createCompanion(options: CompanionOptions = {}) {
         },
         workRoot: options.workRoot ?? '/tmp/openfigma-threads',
         mcp: options.mcp ?? null,
+        readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(options.mcp ?? null),
+        permissionTimeoutMs: options.permissionTimeoutMs,
         get peer() {
           return peer
         }
@@ -112,6 +119,9 @@ export function createCompanion(options: CompanionOptions = {}) {
         set.add(connection)
         subscribers.set(documentId, set)
         if (!writers.has(documentId)) writers.set(documentId, connection)
+        // A tab opened (or reloaded) while a run waits on the person still shows the box.
+        for (const request of service?.openRequests(documentId) ?? [])
+          connection.notify(request.method, request.params)
         return { writer: writers.get(documentId) === connection }
       }
     ],
@@ -120,6 +130,10 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'threads.interrupt',
       (params) => threads().interrupt(parse(threadsInterruptParamsSchema, params).id)
+    ],
+    [
+      'permission.respond',
+      (params) => threads().respondPermission(parse(permissionRespondParamsSchema, params))
     ]
   ])
 

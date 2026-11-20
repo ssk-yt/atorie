@@ -227,6 +227,15 @@ export const threadsInterruptParamsSchema = v.object({
   id: threadIdSchema
 })
 
+/** The person's answer to a permission box (03 §2.4 `permission.respond`). */
+export const permissionRespondParamsSchema = v.object({
+  requestId: v.pipe(v.string(), v.regex(/^q_[0-9a-f]{8}$/)),
+  behavior: v.picklist(['allow', 'deny']),
+  message: v.optional(shortText(2000)),
+  remember: v.optional(v.picklist(['once', 'thread']))
+})
+export type PermissionRespondParams = v.InferOutput<typeof permissionRespondParamsSchema>
+
 // ── Notifications (03 §2.6) ─────────────────────────────────────────────────────────────
 
 export type ThreadNotification =
@@ -285,5 +294,39 @@ export type ThreadNotification =
         callId: string
         ok: boolean
         summary: string
+      }
+    }
+  | {
+      method: 'permission.request'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        requestId: string
+        toolName: string
+        input: Record<string, unknown>
+        /** When it is denied on its own, as an ISO time. */
+        deadline: string
+      }
+    }
+  | {
+      method: 'permission.resolved'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        requestId: string
+        behavior: 'allow' | 'deny'
+        by: 'person' | 'timeout' | 'interrupted'
+      }
+    }
+  | {
+      method: 'awaiting.changed'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        waiting: boolean
+        kind?: 'permission' | 'question'
       }
     }

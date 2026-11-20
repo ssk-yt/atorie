@@ -5,7 +5,9 @@ import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { randomHex } from '@open-pencil/std/random'
 import {
+  permissionModeSchema,
   threadIdSchema,
+  type PermissionMode,
   type ThreadRecord,
   type TranscriptLine
 } from '@open-pencil/threads/protocol'
@@ -49,8 +51,29 @@ const live = reactive({
    * Messages sent and not yet in the transcript: the CLI writes a message only once it starts,
    * seconds later, and until then it shows from here, so sending never looks lost.
    */
-  sending: new Map<string, MockLine>()
+  sending: new Map<string, MockLine>(),
+  /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
+  permissions: new Map<string, LivePermission[]>(),
+  /** Modes chosen in a composer, sent with the thread's next message (`RunSettings`). */
+  modes: new Map<string, PermissionMode>()
 })
+
+/** A tool call waiting for the person: what it is, and when it is denied on its own. */
+interface LivePermission {
+  requestId: string
+  toolName: string
+  input: Record<string, unknown>
+  deadline: number
+}
+
+/** The prefix the Companion gives a state reason while a run waits on a permission box. */
+const PERMISSION_REASON = 'permission: '
+
+/** What the box shows of a call: the code for `eval`, otherwise its input. */
+function permissionCode(input: Record<string, unknown>): string {
+  if (typeof input.code === 'string') return input.code
+  return JSON.stringify(input, null, 2)
+}
 
 let room: ThreadsRoom | null = null
 let stopObserving: (() => void) | null = null
@@ -70,6 +93,29 @@ const STATE_DETAIL: Record<ThreadRecord['state'], string> = {
   error: 'エラー',
   readOnly: '読み取り専用',
   closed: '閉じた'
+}
+
+function stateDetail(record: ThreadRecord): string {
+  const reason = record.stateReason
+  if (reason?.startsWith(PERMISSION_REASON))
+    return `${reason.slice(PERMISSION_REASON.length)} の許可を待っています`
+  return reason ?? record.summary ?? STATE_DETAIL[record.state]
+}
+
+/** The mode a thread's agent starts in, when the thread has not chosen one. */
+function agentMode(record: ThreadRecord): PermissionMode {
+  return room?.agents().find((agent) => agent.id === record.agent)?.mode ?? 'auto'
+}
+
+function sessionDefaults(): NonNullable<MockThread['session']> {
+  return {
+    model: '',
+    effort: '',
+    mode: 'auto',
+    contextUsed: 0,
+    contextTotal: 200_000,
+    sessionCost: '$0.00'
+  }
 }
 
 function seconds(ms: number): string {
@@ -125,7 +171,19 @@ function project(
   thread.agent = agent
   thread.title = record.title
   thread.state = record.state
-  thread.stateDetail = record.stateReason ?? record.summary ?? STATE_DETAIL[record.state]
+  thread.stateDetail = stateDetail(record)
+  const permission = live.permissions.get(record.id)?.[0]
+  thread.pendingPermission = permission
+    ? {
+        tool: toolName(permission.toolName),
+        code: permissionCode(permission.input),
+        secondsLeft: Math.max(0, Math.ceil((permission.deadline - Date.now()) / 1000)),
+        deadline: permission.deadline,
+        requestId: permission.requestId
+      }
+    : undefined
+  const mode = live.modes.get(record.id) ?? record.settings.mode ?? agentMode(record)
+  thread.session = { ...(thread.session ?? sessionDefaults()), mode }
   thread.anchorNodeId = record.anchors[0]
   thread.lines = shown
   thread.runner = record.runner
@@ -242,9 +300,42 @@ function listen(client: CompanionClient) {
     if (!at?.runId) return
     if (ended.success) live.durations.set(at.runId, ended.output.durationMs)
     live.runs.delete(at.threadId)
+    live.permissions.delete(at.threadId)
+    refresh()
+  })
+  client.on('permission.request', (params) => {
+    const request = v.safeParse(permissionRequestSchema, params)
+    if (!request.success) return
+    const { threadId, requestId, toolName, input, deadline } = request.output
+    const open = live.permissions.get(threadId) ?? []
+    if (open.some((entry) => entry.requestId === requestId)) return
+    open.push({ requestId, toolName, input, deadline: Date.parse(deadline) })
+    live.permissions.set(threadId, open)
+    refresh()
+  })
+  client.on('permission.resolved', (params) => {
+    const resolved = v.safeParse(
+      v.object({ threadId: threadIdSchema, requestId: v.string() }),
+      params
+    )
+    if (!resolved.success) return
+    const { threadId, requestId } = resolved.output
+    const open = (live.permissions.get(threadId) ?? []).filter(
+      (entry) => entry.requestId !== requestId
+    )
+    if (open.length > 0) live.permissions.set(threadId, open)
+    else live.permissions.delete(threadId)
     refresh()
   })
 }
+
+const permissionRequestSchema = v.object({
+  threadId: threadIdSchema,
+  requestId: v.string(),
+  toolName: v.string(),
+  input: v.record(v.string(), v.unknown()),
+  deadline: v.string()
+})
 
 async function companion(): Promise<CompanionClient | null> {
   const identity = useCollabIdentity()
@@ -298,8 +389,12 @@ export async function sendLive(
   if (!client) throw new Error('Companion に接続できません')
   await client.request('threads.subscribe', { documentId })
   const message = { text, layers: layers.map((layer) => layer.id) }
+  // A mode chosen since the last message goes with this one, and is kept in the thread from then.
+  const mode = live.modes.get(thread.id)
+  const settings = mode ? { mode } : undefined
   if (opened.thread(thread.id)) {
-    await client.request('threads.send', { documentId, id: thread.id, author, message })
+    await client.request('threads.send', { documentId, id: thread.id, author, message, settings })
+    live.modes.delete(thread.id)
     return
   }
   const agent =
@@ -314,10 +409,35 @@ export async function sendLive(
     origin: { kind: 'user', by: author },
     title: thread.title,
     author,
-    firstMessage: message
+    firstMessage: message,
+    settings
   })
+  live.modes.delete(thread.id)
   // Only now is it kept in the document's threads; until then it showed from here.
   unsentThreads.delete(thread.id)
+}
+
+/** The permission mode chosen in a thread's composer; it goes with the next message. */
+export function chooseLiveMode(thread: MockThread, mode: string) {
+  const parsed = v.safeParse(permissionModeSchema, mode)
+  if (!parsed.success) return
+  live.modes.set(thread.id, parsed.output)
+  refresh()
+}
+
+/**
+ * The person's answer to the permission box (05 §4.7): allow once, allow for the rest of the
+ * thread on this machine, or deny. The box closes when the Companion says it is resolved.
+ */
+export async function respondLive(
+  thread: MockThread,
+  behavior: 'allow' | 'deny',
+  remember: 'once' | 'thread' = 'once'
+) {
+  const requestId = thread.pendingPermission?.requestId
+  const client = await companion()
+  if (!client || !requestId) return
+  await client.request('permission.respond', { requestId, behavior, remember })
 }
 
 /** A message that failed to send stops showing as sent. */

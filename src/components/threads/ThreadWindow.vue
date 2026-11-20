@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useNow } from '@vueuse/core'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { threadsLive } from '@/app/threads/enabled'
+import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import {
   AGENTS,
@@ -82,6 +85,19 @@ function flashed(el: unknown, text: string | undefined) {
   if (!(el instanceof HTMLElement) || !isFlashed(text) || scrolledFor === mockUI.flash) return
   scrolledFor = mockUI.flash
   requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+}
+
+// The permission box counts down to its deadline; the mock's boxes show a fixed number.
+const now = useNow({ interval: 1000 })
+const secondsLeft = computed(() => {
+  const permission = thread.pendingPermission
+  if (!permission?.deadline) return permission?.secondsLeft ?? 0
+  return Math.max(0, Math.ceil((permission.deadline - now.value.getTime()) / 1000))
+})
+/** Answers the box: the Companion closes it once it has the answer. */
+function answerPermission(behavior: 'allow' | 'deny', remember: 'once' | 'thread' = 'once') {
+  if (threadsLive) void respondLive(thread, behavior, remember)
+  else thread.pendingPermission = undefined
 }
 
 /** Pressing the header brings the window forward and starts moving it. */
@@ -350,6 +366,7 @@ function undockAndOpen() {
       <div
         v-if="thread.pendingPermission && !locked"
         :ref="(el) => flashed(el, 'permission')"
+        data-test-id="thread-permission"
         :class="isFlashed('permission') ? 'ring-2 ring-accent' : ''"
         class="mx-3 mb-3 rounded border border-warning-border bg-warning-bg p-2 text-2xs"
       >
@@ -361,7 +378,13 @@ function undockAndOpen() {
         }}</pre>
         <div class="mt-2 flex items-center gap-2">
           <Tip label="許可"
-            ><button aria-label="許可" type="button" class="rounded bg-accent p-1 text-white">
+            ><button
+              aria-label="許可"
+              type="button"
+              class="rounded bg-accent p-1 text-white"
+              data-test-id="permission-allow"
+              @click="answerPermission('allow')"
+            >
               <icon-lucide-check class="size-3.5" aria-hidden="true" /></button
           ></Tip>
           <Tip label="このスレッドでは以後許可"
@@ -369,16 +392,22 @@ function undockAndOpen() {
               aria-label="このスレッドでは以後許可"
               type="button"
               class="rounded bg-hover p-1"
+              data-test-id="permission-allow-thread"
+              @click="answerPermission('allow', 'thread')"
             >
               <icon-lucide-check-check class="size-3.5" aria-hidden="true" /></button
           ></Tip>
           <Tip label="拒否"
-            ><button aria-label="拒否" type="button" class="rounded bg-hover p-1">
+            ><button
+              aria-label="拒否"
+              type="button"
+              class="rounded bg-hover p-1"
+              data-test-id="permission-deny"
+              @click="answerPermission('deny')"
+            >
               <icon-lucide-x class="size-3.5" aria-hidden="true" /></button
           ></Tip>
-          <span class="ms-auto text-muted"
-            >{{ thread.pendingPermission.secondsLeft }} 秒で自動拒否</span
-          >
+          <span class="ms-auto text-muted">{{ secondsLeft }} 秒で自動拒否</span>
         </div>
       </div>
 

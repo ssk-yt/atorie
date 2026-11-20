@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import {
+  permissionRespondParamsSchema,
   threadPatchParamsSchema,
   threadRecordSchema,
   transcriptLineSchema,
@@ -9,9 +10,13 @@ import {
   type ThreadRecord,
   type TranscriptLine
 } from '#threads/protocol/schema'
-import { scriptedRunner } from '#threads/runners/scripted'
+import { scriptedRunner, type Script } from '#threads/runners/scripted'
 import type { RunInput } from '#threads/runners/types'
-import { createThreadService, type DocumentChannel } from '#threads/threads/service'
+import {
+  createThreadService,
+  type DocumentChannel,
+  type ThreadServiceOptions
+} from '#threads/threads/service'
 import * as v from 'valibot'
 
 const DOC = 'doc-1'
@@ -92,7 +97,10 @@ function fakeApp() {
   return { threads, lines, channel }
 }
 
-function setup(script = () => [{ say: 'Done: the button is blue.' }]) {
+function setup(
+  script: Script = () => [{ say: 'Done: the button is blue.' }],
+  extra: Partial<ThreadServiceOptions> = {}
+) {
   const app = fakeApp()
   const notifications: ThreadNotification[] = []
   const inputs: RunInput[] = []
@@ -108,14 +116,19 @@ function setup(script = () => [{ say: 'Done: the button is blue.' }]) {
     broadcast: (notification) => notifications.push(notification),
     workRoot: '/tmp/openfigma-threads-test',
     mcp: { url: 'http://127.0.0.1:7600/mcp', token: 'secret' },
-    peer: { peer: 'p1', user: 'sskyt' }
+    peer: { peer: 'p1', user: 'sskyt' },
+    readOnlyTools: async () => new Set(['get_selection']),
+    ...extra
   })
   return { app, notifications, inputs, service }
 }
 
 async function settle(notifications: ThreadNotification[], count = 1) {
   const ended = () =>
-    notifications.filter((n) => n.method === 'thread.state' && n.params.state !== 'active').length
+    notifications.filter(
+      (n) =>
+        n.method === 'thread.state' && (n.params.state === 'complete' || n.params.state === 'error')
+    ).length
   while (ended() < count) {
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 5)
@@ -229,5 +242,132 @@ describe('thread service', () => {
     await settle(notifications)
     const ended = notifications.find((n) => n.method === 'run.ended')
     expect(ended?.method === 'run.ended' && ended.params.result).toBe('interrupted')
+  })
+})
+
+const EDITS: Script = () => [
+  { tool: 'mcp__openpencil__get_selection', input: {}, result: '[]' },
+  { tool: 'mcp__openpencil__set_fill', input: { id: '1:2', color: '#2563eb' } },
+  { tool: 'mcp__openpencil__eval', input: { code: 'return 1' }, result: '1' },
+  { say: 'done' }
+]
+
+function start(service: ReturnType<typeof setup>['service'], mode: 'auto' | 'ask' | 'plan') {
+  return service.create({
+    documentId: DOC,
+    id: ID,
+    agent: AGENT.id,
+    anchors: [],
+    origin: { kind: 'user', by: 'sskyt' },
+    title: 'Permissions',
+    author: 'sskyt',
+    firstMessage: { text: 'edit' },
+    settings: { mode }
+  })
+}
+
+/** Answers each permission box as it opens, with the answer for its tool. */
+function answer(
+  notifications: ThreadNotification[],
+  service: ReturnType<typeof setup>['service'],
+  reply: (tool: string) => { behavior: 'allow' | 'deny'; remember?: 'thread' } | null
+) {
+  const seen = new Set<string>()
+  const timer = setInterval(() => {
+    for (const n of notifications) {
+      if (n.method !== 'permission.request' || seen.has(n.params.requestId)) continue
+      seen.add(n.params.requestId)
+      const decision = reply(n.params.toolName)
+      // Read as the Companion reads the app's answer off the socket.
+      if (decision)
+        service.respondPermission(
+          v.parse(permissionRespondParamsSchema, { requestId: n.params.requestId, ...decision })
+        )
+    }
+  }, 2)
+  return () => clearInterval(timer)
+}
+
+const asked = (notifications: ThreadNotification[]) =>
+  notifications.flatMap((n) => (n.method === 'permission.request' ? [n.params.toolName] : []))
+const results = (notifications: ThreadNotification[]) =>
+  notifications.flatMap((n) => (n.method === 'tool.result' ? [n.params.ok] : []))
+
+describe('permissions', () => {
+  test('Auto lets design tools through and asks for eval', async () => {
+    const { notifications, service } = setup(EDITS)
+    const stop = answer(notifications, service, () => ({ behavior: 'allow' }))
+    await start(service, 'auto')
+    await settle(notifications)
+    stop()
+    expect(asked(notifications)).toEqual(['mcp__openpencil__eval'])
+    expect(results(notifications)).toEqual([true, true, true])
+    const states = notifications.flatMap((n) => (n.method === 'thread.state' ? [n.params] : []))
+    expect(states.map((s) => s.state)).toEqual(['active', 'awaitingInput', 'active', 'complete'])
+    expect(states[1]?.reason).toBe('permission: eval')
+    const resolved = notifications.find((n) => n.method === 'permission.resolved')
+    expect(resolved?.method === 'permission.resolved' && resolved.params.by).toBe('person')
+  })
+
+  test('Ask asks for every edit, and a denial fails the call with the reason', async () => {
+    const { notifications, service, app } = setup(EDITS)
+    const stop = answer(notifications, service, (tool) =>
+      tool.endsWith('set_fill') ? { behavior: 'deny' } : { behavior: 'allow' }
+    )
+    await start(service, 'ask')
+    await settle(notifications)
+    stop()
+    expect(asked(notifications)).toEqual(['mcp__openpencil__set_fill', 'mcp__openpencil__eval'])
+    expect(results(notifications)).toEqual([true, false, true])
+    const denied = (app.lines.get(ID) ?? []).find((line) => line.raw.includes('denied set_fill'))
+    expect(denied).toBeDefined()
+  })
+
+  test('Plan reads, and denies edits without asking', async () => {
+    const { notifications, service } = setup(EDITS)
+    await start(service, 'plan')
+    await settle(notifications)
+    expect(asked(notifications)).toEqual([])
+    expect(results(notifications)).toEqual([true, false, false])
+  })
+
+  test('an unanswered box denies on its own', async () => {
+    const { notifications, service } = setup(EDITS, { permissionTimeoutMs: 20 })
+    await start(service, 'auto')
+    await settle(notifications)
+    expect(results(notifications)).toEqual([true, true, false])
+    const resolved = notifications.find((n) => n.method === 'permission.resolved')
+    expect(resolved?.method === 'permission.resolved' && resolved.params.by).toBe('timeout')
+    const waiting = notifications.flatMap((n) =>
+      n.method === 'awaiting.changed' ? [n.params.waiting] : []
+    )
+    expect(waiting).toEqual([true, false])
+  })
+
+  test('allowing for the thread stops asking for that tool in it', async () => {
+    const { notifications, service } = setup(EDITS)
+    const stop = answer(notifications, service, () => ({ behavior: 'allow', remember: 'thread' }))
+    await start(service, 'auto')
+    await settle(notifications)
+    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'again' } })
+    await settle(notifications, 2)
+    stop()
+    expect(asked(notifications)).toEqual(['mcp__openpencil__eval'])
+  })
+
+  test('stopping the run denies the box it waits on', async () => {
+    const { notifications, service } = setup(EDITS)
+    await start(service, 'auto')
+    while (asked(notifications).length === 0)
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 2)
+      })
+    await service.interrupt(ID)
+    await settle(notifications)
+    const resolved = notifications.find((n) => n.method === 'permission.resolved')
+    expect(resolved?.method === 'permission.resolved' && resolved.params.by).toBe('interrupted')
+    expect(() =>
+      service.respondPermission({ requestId: 'q_00000000', behavior: 'allow' })
+    ).toThrow()
   })
 })

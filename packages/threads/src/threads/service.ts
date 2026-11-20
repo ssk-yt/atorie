@@ -8,6 +8,7 @@ import {
   transcriptLineSchema,
   type AgentDef,
   type OutgoingMessage,
+  type PermissionMode,
   type RunSettings,
   type ThreadClearable,
   type ThreadNotification,
@@ -16,14 +17,28 @@ import {
   type ThreadsCreateParams,
   type ThreadsSendParams
 } from '#threads/protocol/schema'
-import type { Runner, RunHandle, RunResult, SessionEntry } from '#threads/runners/types'
+import type {
+  PermissionDecision,
+  Runner,
+  RunHandle,
+  RunResult,
+  SessionEntry
+} from '#threads/runners/types'
 import * as v from 'valibot'
 
 import { claudeSessionId, mcpChatId, newRunId } from './ids'
 import { sessionEntries, shareableLines } from './lines'
+import {
+  ALWAYS_ASK,
+  decide,
+  denialMessage,
+  OPENPENCIL_PREFIX,
+  permissionRequests,
+  type PermissionAnswer
+} from './permissions'
 
-/** OpenPencil MCP tools a thread's agent may call without asking, until modes are wired (2-1). */
-const OPENPENCIL_TOOLS = 'mcp__openpencil__*'
+/** The state reason while a run waits on a permission box; the app words it (05 §4.7). */
+export const PERMISSION_REASON_PREFIX = 'permission: '
 /** Layer ID fields of tool inputs, for the outline of what the agent works on (05 §4.3). */
 const NODE_ID_FIELDS = ['id', 'ids', 'node_id', 'node_ids', 'parent_id', 'nodeId', 'nodeIds']
 
@@ -44,6 +59,10 @@ export interface ThreadServiceOptions {
   mcp: { url: string; token: string | null } | null
   /** Who this machine is, as the lock names it. */
   peer: { peer: string; user: string }
+  /** The OpenPencil tools that only read (the MCP server's `readOnlyHint`), or null if unknown. */
+  readOnlyTools?: () => Promise<ReadonlySet<string> | null>
+  /** How long a permission box waits; 60 seconds unless a test shortens it. */
+  permissionTimeoutMs?: number
 }
 
 type ActiveRun = { runId: string; handle: RunHandle }
@@ -87,6 +106,15 @@ function mcpFor(mcp: { url: string; token: string | null }, threadId: string) {
   return { url: mcp.url, headers }
 }
 
+/** A run's model, effort and mode: the message's, else the thread's, else its agent's. */
+function settingsFor(settings: RunSettings | undefined, record: ThreadRecord, agent: AgentDef) {
+  return {
+    model: settings?.model ?? record.settings.model ?? agent.model,
+    effort: settings?.effort ?? record.settings.effort ?? agent.effort,
+    mode: settings?.mode ?? record.settings.mode ?? agent.mode
+  }
+}
+
 /** What the agent is told about its thread before every turn (04 §3.4). */
 function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
   return [
@@ -106,6 +134,13 @@ function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
  */
 export function createThreadService(options: ThreadServiceOptions) {
   const runs = new Map<string, ActiveRun>()
+  const requests = permissionRequests({
+    broadcast: options.broadcast,
+    timeoutMs: options.permissionTimeoutMs
+  })
+  /** Tools allowed for the rest of a thread, on this machine only (03 §2.4 `remember: 'thread'`). */
+  const remembered = new Map<string, Set<string>>()
+  const rememberedIn = (threadId: string) => remembered.get(threadId) ?? new Set<string>()
 
   function channelOf(documentId: string): DocumentChannel {
     const channel = options.channel(documentId)
@@ -163,6 +198,51 @@ export function createThreadService(options: ThreadServiceOptions) {
     return patch(channel, documentId, record.id, { state }, ['stateReason'])
   }
 
+  /**
+   * One tool call's permission (03 §1.5): the mode decides, or the person does through a box
+   * while the thread shows it waits on them.
+   */
+  async function permit(
+    at: {
+      channel: DocumentChannel
+      documentId: string
+      record: ThreadRecord
+      runId: string
+      mode: PermissionMode
+      cwd: string
+      readOnly: ReadonlySet<string> | null
+    },
+    toolName: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal
+  ): Promise<PermissionDecision> {
+    const { channel, documentId, record, runId } = at
+    const verdict = decide(toolName, input, { ...at, remembered: rememberedIn(record.id) })
+    if (verdict.behavior !== 'ask') return verdict
+    const tool = toolName.replace(OPENPENCIL_PREFIX, '')
+    await setState(
+      channel,
+      documentId,
+      record,
+      'awaitingInput',
+      PERMISSION_REASON_PREFIX + tool
+    ).catch(() => undefined)
+    const outcome = await requests.ask(
+      { documentId, threadId: record.id, runId },
+      toolName,
+      input,
+      signal
+    )
+    // Back to work once nothing else in this run waits on the person.
+    if (requests.waitingIn(record.id) === 0 && runs.get(record.id)?.runId === runId)
+      await setState(channel, documentId, record, 'active').catch(() => undefined)
+    if (outcome.behavior === 'deny')
+      return { behavior: 'deny', message: denialMessage(outcome, tool) }
+    if (outcome.remember === 'thread')
+      remembered.set(record.id, rememberedIn(record.id).add(toolName))
+    return { behavior: 'allow' }
+  }
+
   async function run(
     documentId: string,
     record: ThreadRecord,
@@ -181,7 +261,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     const existing = await channel.request('data.lines.load', { documentId, threadId: record.id })
     const loaded = v.safeParse(v.object({ lines: v.array(transcriptLineSchema) }), existing)
     const history = loaded.success ? loaded.output.lines : []
-    const model = settings?.model ?? record.settings.model ?? agent.model
+    const { model, effort, mode } = settingsFor(settings, record, agent)
+    const readOnly = (await options.readOnlyTools?.()) ?? null
     // The first message shows the agent its anchors (FR-B07); later ones have them in the session.
     const images =
       history.length === 0 && record.anchors.length > 0
@@ -210,12 +291,21 @@ export function createThreadService(options: ThreadServiceOptions) {
         prompt: message.text,
         images,
         model,
-        effort: settings?.effort ?? record.settings.effort ?? agent.effort,
-        mode: settings?.mode ?? record.settings.mode ?? agent.mode,
+        effort,
+        mode,
         cwd,
         instructions: instructionsFor(record, agent),
         mcp: options.mcp ? mcpFor(options.mcp, record.id) : null,
-        allowedTools: [OPENPENCIL_TOOLS],
+        allowedTools: [...(readOnly ?? [])]
+          .filter((tool) => !ALWAYS_ASK.has(tool))
+          .map((tool) => OPENPENCIL_PREFIX + tool),
+        canUseTool: (toolName, input, { signal }) =>
+          permit(
+            { channel, documentId, record, runId, mode, cwd, readOnly },
+            toolName,
+            input,
+            signal
+          ),
         maxTurns: agent.maxTurns,
         transcript: {
           load: async () => (history.length > 0 ? sessionEntries(history) : null),
@@ -271,6 +361,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     void (async () => {
       const outcome: RunResult = await handle.done
       runs.delete(record.id)
+      requests.cancel(record.id)
       options.broadcast({
         method: 'run.ended',
         params: {
@@ -344,9 +435,20 @@ export function createThreadService(options: ThreadServiceOptions) {
     },
 
     async interrupt(id: string) {
+      requests.cancel(id)
       await runs.get(id)?.handle.interrupt()
       return { ok: true }
     },
+
+    /** The person's answer to a permission box (03 §2.4 `permission.respond`). */
+    respondPermission(answer: PermissionAnswer) {
+      if (!requests.respond(answer))
+        throw new RPCError(RPC_ERROR.badState, 'The request was already answered or timed out')
+      return { ok: true }
+    },
+
+    /** Permission boxes still open in a document, sent again to a tab that subscribes. */
+    openRequests: (documentId: string) => requests.openIn(documentId),
 
     /** Runs still going, for a clean shutdown. */
     running: () => [...runs.keys()]

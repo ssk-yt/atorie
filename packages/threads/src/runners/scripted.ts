@@ -72,9 +72,16 @@ export function scriptedRunner(
             ])
           ])
           events.toolCalled(callId, step.tool, step.input)
+          // Asked as Claude Code asks: a denied call fails with the reason, and the script goes on.
+          const decision = await input.canUseTool(step.tool, step.input, {
+            signal: stop.signal,
+            toolUseID: callId
+          })
+          if (stop.signal.aborted) return { result: 'interrupted' }
           await wait()
-          const ok = step.ok ?? true
-          const result = step.result ?? 'ok'
+          const denied = decision.behavior === 'deny' ? decision.message : null
+          const ok = denied === null && (step.ok ?? true)
+          const result = denied ?? step.result ?? 'ok'
           events.toolResult(callId, ok, result)
           await input.transcript.append([
             line('user', [

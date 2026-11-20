@@ -6,7 +6,7 @@ import { useCollabIdentity } from '@/app/collab/identity'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
-import { interruptLive } from '@/app/threads/live/session'
+import { chooseLiveMode, interruptLive } from '@/app/threads/live/session'
 import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
   AGENT_ROLES,
@@ -160,6 +160,13 @@ function choose(key: 'model' | 'effort' | 'mode', value: string) {
   } else session[key] = value
   openMenu.value = null
 }
+// The mode goes with the next message; model and effort follow in 2-2.
+watch(
+  () => session.mode,
+  (mode) => {
+    if (threadsLive) chooseLiveMode(thread, mode)
+  }
+)
 
 /** Files picked with +: added, and the input cleared so the same file can be picked again. */
 function onFilesPicked(event: Event) {
@@ -172,7 +179,7 @@ function onFilesPicked(event: Event) {
 const canStop = computed(
   () =>
     threadsLive &&
-    thread.state === 'active' &&
+    (thread.state === 'active' || thread.state === 'awaitingInput') &&
     (!thread.runner || thread.runner.mine) &&
     !text.value.trim() &&
     draft.value.attachments.length === 0
