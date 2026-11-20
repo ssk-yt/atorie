@@ -9,15 +9,14 @@ import { useCollab } from '@/app/collab/use'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
+import { placeWindow, typingLive } from '@/app/threads/live/hints'
 import {
   chooseLiveSetting,
   interruptLive,
   liveModels,
   liveSession,
   menuModels,
-  modelLabel,
-  placeWindow,
-  typingLive
+  modelLabel
 } from '@/app/threads/live/session'
 import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {

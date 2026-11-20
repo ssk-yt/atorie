@@ -5,7 +5,8 @@ import { computed, nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
-import { placeWindow, respondLive } from '@/app/threads/live/session'
+import { placeWindow } from '@/app/threads/live/hints'
+import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import {
   AGENTS,

@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { ref } from 'vue'
 
 import {
   jsonPluginDataField,
@@ -18,8 +19,15 @@ const threadsDocumentField = jsonPluginDataField(
   threadsDocumentSchema
 )
 
+/**
+ * Counts IDs given out, so what reads a document's ID hears of a new one: the graph itself is not
+ * reactive.
+ */
+const given = ref(0)
+
 /** The ID a document's threads are kept under, or null when it has none yet. */
 export function threadsDocumentId(store: EditorStore): string | null {
+  void given.value
   const root = store.graph.getNode(store.graph.rootId)
   return readPluginData(root?.pluginData, threadsDocumentField)?.id ?? null
 }
@@ -37,5 +45,6 @@ export function ensureThreadsDocumentId(store: EditorStore): string {
     store.graph.updateNode(root.id, {
       pluginData: withPluginData(root.pluginData, threadsDocumentField, { id })
     })
+  given.value += 1
   return id
 }

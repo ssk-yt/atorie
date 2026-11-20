@@ -11,6 +11,7 @@ import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { propertiesTab } from '@/app/ai/chat/panel'
 import { getActiveEditorStoreOrNull, type EditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
+import { ensureThreadsDocumentId } from '@/app/threads/live/identity'
 import { markUnsent, newThreadId } from '@/app/threads/live/unsent'
 
 export type MockThreadState =
@@ -832,7 +833,13 @@ export function newThread(
     usage: { tokens: '0', cost: '$0.00' },
     updatedAtLabel: '今'
   }
-  if (threadsLive) markUnsent(thread.id)
+  if (threadsLive) {
+    markUnsent(thread.id)
+    // The document gets the ID its threads are kept under now, so this one is kept on this
+    // device until it is sent (04 §2.2).
+    const store = getActiveEditorStoreOrNull()
+    if (store) ensureThreadsDocumentId(store)
+  }
   MOCK_THREADS.unshift(thread)
   return thread
 }

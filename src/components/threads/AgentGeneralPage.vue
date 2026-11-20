@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import { threadsLive } from '@/app/threads/enabled'
-import { setMaxParallel } from '@/app/threads/live/session'
+import { setMaxParallel } from '@/app/threads/live/hints'
 import { agentDefs, agentEditor, threadConfig } from '@/app/threads/mock/agents'
 import { mockUI, SCHEDULER } from '@/app/threads/mock/store'
 import SettingsGroup from '@/components/settings/layout/SettingsGroup.vue'
