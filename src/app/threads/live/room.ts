@@ -17,7 +17,7 @@ import {
 /**
  * A document's threads as the threads sync room holds them (06 §2.1): the ledger, each thread's
  * transcript, and the agents. Until the document is shared it lives on this machine only, kept
- * in IndexedDB; sharing connects the same Yjs document to the Cloud room (phase 5).
+ * in IndexedDB; sharing connects the same Yjs document to the Cloud room (phase 7).
  */
 export interface ThreadsRoom {
   readonly documentId: string
