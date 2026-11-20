@@ -1,7 +1,14 @@
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
-import { registerFrameSchema, rpcRequestSchema, type RPCResponse } from '#threads/protocol/schema'
+import {
+  registerFrameSchema,
+  rpcRequestSchema,
+  rpcResponseSchema,
+  type RPCResponse
+} from '#threads/protocol/schema'
 import type { ServerWebSocket } from 'bun'
 import * as v from 'valibot'
+
+import { DEADLINE_MS } from '@open-pencil/std/timing'
 
 /** The most a frame from the app may hold; a thread message with its attachments listed fits. */
 export const MAX_FRAME_BYTES = 4 * 1024 * 1024
@@ -14,6 +21,8 @@ export interface Connection {
   readonly id: number
   /** Sends a notification (a JSON-RPC request without an id) to this tab. */
   notify(method: string, params: unknown): void
+  /** Asks this tab something (`data.*`, 03 §2.5) and resolves with its answer. */
+  request(method: string, params: unknown): Promise<unknown>
 }
 
 type SocketData = { id: number; registered: boolean }
@@ -50,7 +59,17 @@ function constantTimeEqual(a: string, b: string): boolean {
  */
 export function startCompanionServer(options: CompanionServerOptions): CompanionServer {
   let nextId = 1
+  let nextRequestId = 1
   const connections = new Map<number, Connection>()
+  const waiting = new Map<
+    string,
+    {
+      resolve: (value: unknown) => void
+      reject: (error: Error) => void
+      timer: ReturnType<typeof setTimeout>
+      socketId: number
+    }
+  >()
 
   function send(socket: ServerWebSocket<SocketData>, frame: RPCResponse | Record<string, unknown>) {
     socket.send(JSON.stringify(frame))
@@ -112,6 +131,12 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
       close(socket) {
         const connection = connections.get(socket.data.id)
         connections.delete(socket.data.id)
+        for (const [id, pending] of waiting) {
+          if (pending.socketId !== socket.data.id) continue
+          waiting.delete(id)
+          clearTimeout(pending.timer)
+          pending.reject(new Error('The app closed the connection'))
+        }
         if (connection) options.onDisconnect?.(connection)
       },
       async message(socket, message) {
@@ -128,7 +153,18 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
           socket.data.registered = true
           const connection: Connection = {
             id: socket.data.id,
-            notify: (method, params) => send(socket, { jsonrpc: '2.0', method, params })
+            notify: (method, params) => send(socket, { jsonrpc: '2.0', method, params }),
+            request: (method, params) => {
+              const id = `c${nextRequestId++}`
+              return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                  waiting.delete(id)
+                  reject(new Error(`The app did not answer ${method}`))
+                }, DEADLINE_MS.request)
+                waiting.set(id, { resolve, reject, timer, socketId: socket.data.id })
+                send(socket, { jsonrpc: '2.0', id, method, params })
+              })
+            }
           }
           connections.set(socket.data.id, connection)
           send(socket, { type: 'registered' })
@@ -143,6 +179,23 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
             id: null,
             error: { code: RPC_ERROR.parse, message: 'Not JSON' }
           })
+          return
+        }
+        // An answer to something the Companion asked, or a request of the app's.
+        const response = v.safeParse(rpcResponseSchema, parsed.output)
+        if (
+          response.success &&
+          typeof response.output.id === 'string' &&
+          waiting.has(response.output.id)
+        ) {
+          const pending = waiting.get(response.output.id)
+          waiting.delete(response.output.id)
+          if (!pending) return
+          clearTimeout(pending.timer)
+          if ('error' in response.output) {
+            const { code, message, data } = response.output.error
+            pending.reject(new RPCError(code, message, data))
+          } else pending.resolve(response.output.result)
           return
         }
         await answer(socket, connection, parsed.output)

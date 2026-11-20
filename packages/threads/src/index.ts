@@ -1,9 +1,25 @@
 export {
   COMPANION_VERSION,
   DEFAULT_MAX_PARALLEL,
-  companionMethods,
+  createCompanion,
   type CompanionOptions
 } from './companion'
+export { claudeRunner } from './runners/claude'
+export { scriptedRunner, type Script, type ScriptStep } from './runners/scripted'
+export type {
+  Runner,
+  RunEvents,
+  RunHandle,
+  RunInput,
+  RunResult,
+  SessionEntry,
+  SessionTranscript
+} from './runners/types'
+export {
+  createThreadService,
+  type ThreadService,
+  type ThreadServiceOptions
+} from './threads/service'
 export { claudeStatus } from './clis/claude'
 export {
   MAX_FRAME_BYTES,

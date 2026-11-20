@@ -54,3 +54,236 @@ export const helloResultSchema = v.object({
   limits: v.object({ maxParallel: v.number() })
 })
 export type HelloResult = v.InferOutput<typeof helloResultSchema>
+
+// ── Shared thread data (04 §1). The app keeps these in the threads sync room; the Companion
+// reads and writes them only through `data.*` requests. ────────────────────────────────────
+
+const THREAD_ID = /^t_[0-9a-f]{16}$/
+const RUN_ID = /^r_[0-9a-f]{8}$/
+const AGENT_ID = /^a_[0-9a-f]{8}$/
+const shortText = (max: number) => v.pipe(v.string(), v.maxLength(max))
+
+export const threadIdSchema = v.pipe(v.string(), v.regex(THREAD_ID))
+export const runIdSchema = v.pipe(v.string(), v.regex(RUN_ID))
+export const agentIdSchema = v.pipe(v.string(), v.regex(AGENT_ID))
+
+export const threadStateSchema = v.picklist([
+  'pending',
+  'active',
+  'awaitingInput',
+  'complete',
+  'error',
+  'readOnly',
+  'closed'
+])
+export type ThreadState = v.InferOutput<typeof threadStateSchema>
+
+export const threadOriginSchema = v.variant('kind', [
+  v.object({ kind: v.literal('user'), by: shortText(128) }),
+  v.object({ kind: v.literal('comment'), thread: shortText(128), entry: shortText(128) }),
+  v.object({ kind: v.literal('thread'), thread: threadIdSchema })
+])
+export type ThreadOrigin = v.InferOutput<typeof threadOriginSchema>
+
+export const permissionModeSchema = v.picklist(['auto', 'ask', 'plan'])
+export type PermissionMode = v.InferOutput<typeof permissionModeSchema>
+
+export const runSettingsSchema = v.object({
+  model: v.optional(shortText(128)),
+  effort: v.optional(shortText(32)),
+  mode: v.optional(permissionModeSchema)
+})
+export type RunSettings = v.InferOutput<typeof runSettingsSchema>
+
+export const cliNameSchema = v.picklist(['claude', 'codex'])
+export type CLIName = v.InferOutput<typeof cliNameSchema>
+
+export const threadRecordSchema = v.object({
+  id: threadIdSchema,
+  agent: agentIdSchema,
+  /** The agent's name when the thread started, shown if the agent is deleted. */
+  agentName: shortText(32),
+  anchors: v.pipe(v.array(shortText(128)), v.maxLength(64)),
+  title: shortText(200),
+  summary: v.optional(shortText(2000)),
+  state: threadStateSchema,
+  stateReason: v.optional(shortText(200)),
+  origin: threadOriginSchema,
+  runner: v.optional(v.object({ peer: shortText(128), user: shortText(128), since: v.string() })),
+  cli: cliNameSchema,
+  settings: runSettingsSchema,
+  sessions: v.object({
+    claude: v.optional(v.object({ id: v.pipe(v.string(), v.uuid()) })),
+    codex: v.optional(v.object({ id: shortText(128) }))
+  }),
+  archived: v.optional(v.object({ by: shortText(128), at: v.string() })),
+  createdBy: shortText(128),
+  createdAt: v.string(),
+  updatedAt: v.string()
+})
+export type ThreadRecord = v.InferOutput<typeof threadRecordSchema>
+
+export const threadPatchSchema = v.partial(
+  v.omit(threadRecordSchema, ['id', 'createdAt', 'createdBy'])
+)
+export type ThreadPatch = v.InferOutput<typeof threadPatchSchema>
+
+/** Fields a patch removes: JSON carries no `undefined`, so removing one is said outright. */
+export const threadClearableSchema = v.picklist(['runner', 'stateReason', 'archived', 'summary'])
+export type ThreadClearable = v.InferOutput<typeof threadClearableSchema>
+
+/** `data.thread.patch`: set `patch`, then remove `clear`. */
+export const threadPatchParamsSchema = v.object({
+  documentId: shortText(128),
+  id: threadIdSchema,
+  patch: threadPatchSchema,
+  clear: v.optional(v.array(threadClearableSchema), [])
+})
+
+/** The most one transcript line may hold; larger tool results go out as blobs (06 §1.4). */
+export const MAX_LINE_BYTES = 256 * 1024
+
+export const outgoingMessageSchema = v.object({
+  text: shortText(20_000),
+  images: v.optional(v.array(v.object({ sha256: shortText(64), mediaType: shortText(64) }))),
+  files: v.optional(
+    v.array(
+      v.object({
+        name: shortText(255),
+        sha256: shortText(64),
+        mediaType: shortText(128),
+        bytes: v.number()
+      })
+    )
+  ),
+  layers: v.optional(v.pipe(v.array(shortText(128)), v.maxLength(256))),
+  comments: v.optional(v.pipe(v.array(shortText(128)), v.maxLength(64)))
+})
+export type OutgoingMessage = v.InferOutput<typeof outgoingMessageSchema>
+
+/** One line of a CLI's session as the threads share it (04 §1.3): the raw line, uninterpreted. */
+export const transcriptLineSchema = v.object({
+  uuid: shortText(128),
+  cli: cliNameSchema,
+  type: v.picklist(['user', 'assistant', 'system', 'summary']),
+  runId: v.optional(runIdSchema),
+  author: v.optional(shortText(128)),
+  ts: v.string(),
+  raw: v.pipe(v.string(), v.maxLength(MAX_LINE_BYTES)),
+  images: v.optional(v.array(shortText(64))),
+  attachments: v.optional(outgoingMessageSchema)
+})
+export type TranscriptLine = v.InferOutput<typeof transcriptLineSchema>
+
+export const agentDefSchema = v.object({
+  id: agentIdSchema,
+  name: v.pipe(v.string(), v.regex(/^[a-z0-9_-]{2,32}$/)),
+  description: shortText(200),
+  color: shortText(16),
+  runtime: cliNameSchema,
+  model: shortText(128),
+  effort: shortText(32),
+  mode: permissionModeSchema,
+  abilities: v.array(
+    v.picklist(['read', 'edit', 'export', 'comment', 'threads', 'codeLayers', 'eval'])
+  ),
+  skills: v.array(shortText(128)),
+  orchestrates: v.boolean(),
+  replyPolicy: v.picklist(['never', 'whenAsked', 'always']),
+  maxTurns: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(200)),
+  instructions: shortText(20_000),
+  updatedBy: shortText(128),
+  updatedAt: v.string()
+})
+export type AgentDef = v.InferOutput<typeof agentDefSchema>
+
+// ── Methods the app calls (03 §2.4) ─────────────────────────────────────────────────────
+
+export const threadsCreateParamsSchema = v.object({
+  documentId: shortText(128),
+  id: threadIdSchema,
+  agent: agentIdSchema,
+  anchors: v.pipe(v.array(shortText(128)), v.maxLength(64)),
+  origin: threadOriginSchema,
+  title: shortText(200),
+  author: shortText(128),
+  firstMessage: outgoingMessageSchema,
+  settings: v.optional(runSettingsSchema)
+})
+export type ThreadsCreateParams = v.InferOutput<typeof threadsCreateParamsSchema>
+
+export const threadsSendParamsSchema = v.object({
+  documentId: shortText(128),
+  id: threadIdSchema,
+  author: shortText(128),
+  message: outgoingMessageSchema,
+  settings: v.optional(runSettingsSchema),
+  mode: v.optional(v.picklist(['steer', 'queue']))
+})
+export type ThreadsSendParams = v.InferOutput<typeof threadsSendParamsSchema>
+
+export const threadsInterruptParamsSchema = v.object({
+  documentId: shortText(128),
+  id: threadIdSchema
+})
+
+// ── Notifications (03 §2.6) ─────────────────────────────────────────────────────────────
+
+export type ThreadNotification =
+  | {
+      method: 'thread.state'
+      params: { documentId: string; threadId: string; state: ThreadState; reason?: string }
+    }
+  | {
+      method: 'run.started'
+      params: { documentId: string; threadId: string; runId: string; cli: CLIName; model: string }
+    }
+  | {
+      method: 'run.ended'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        result: 'success' | 'error' | 'interrupted' | 'maxTurns'
+        durationMs: number
+        error?: string
+      }
+    }
+  | {
+      method: 'message.delta'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        messageId: string
+        kind: 'text' | 'thinking'
+        text: string
+      }
+    }
+  | {
+      method: 'message.completed'
+      params: { documentId: string; threadId: string; runId: string; line: TranscriptLine }
+    }
+  | {
+      method: 'tool.called'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        callId: string
+        name: string
+        input: unknown
+        nodeIds: string[]
+      }
+    }
+  | {
+      method: 'tool.result'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        callId: string
+        ok: boolean
+        summary: string
+      }
+    }

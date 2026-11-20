@@ -1,5 +1,9 @@
 #!/usr/bin/env bun
-import { companionMethods } from '#threads/companion'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+import { createCompanion } from '#threads/companion'
+import { claudeRunner } from '#threads/runners/claude'
 import { startCompanionServer } from '#threads/server/socket'
 
 import { randomHex } from '@open-pencil/std/random'
@@ -9,17 +13,33 @@ export const READY_PREFIX = 'openfigma-threads-ready'
 
 const requestedPort = Number(process.env.OPENFIGMA_THREADS_PORT ?? 0)
 const token = process.env.OPENFIGMA_THREADS_TOKEN || randomHex(32)
+const dataRoot =
+  process.env.OPENFIGMA_THREADS_DATA ||
+  join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'openfigma')
+const mcpURL = process.env.OPENFIGMA_MCP_URL
+const companion = createCompanion({
+  runner: claudeRunner(),
+  workRoot: join(dataRoot, 'threads'),
+  mcp: mcpURL ? { url: mcpURL, token: process.env.OPENFIGMA_MCP_TOKEN || null } : null
+})
 const server = startCompanionServer({
   token,
   port: Number.isInteger(requestedPort) && requestedPort > 0 ? requestedPort : 0,
-  methods: companionMethods(),
-  onConnect: (connection) => process.stderr.write(`[threads] app connected (#${connection.id})\n`),
-  onDisconnect: (connection) =>
+  methods: companion.methods,
+  onConnect: (connection) => {
+    companion.onConnect(connection)
+    process.stderr.write(`[threads] app connected (#${connection.id})\n`)
+  },
+  onDisconnect: (connection) => {
+    companion.onDisconnect(connection)
     process.stderr.write(`[threads] app disconnected (#${connection.id})\n`)
+  }
 })
 
 process.stdout.write(`${JSON.stringify({ ready: READY_PREFIX, port: server.port, token })}\n`)
-process.stderr.write(`[threads] listening on ws://127.0.0.1:${server.port}\n`)
+process.stderr.write(
+  `[threads] listening on ws://127.0.0.1:${server.port}${mcpURL ? `, agents edit through ${mcpURL}` : ''}\n`
+)
 
 const shutdown = async () => {
   await server.stop()

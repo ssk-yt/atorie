@@ -3,10 +3,16 @@ import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   helloParamsSchema,
   PROTOCOL_VERSION,
+  threadsCreateParamsSchema,
+  threadsInterruptParamsSchema,
+  threadsSendParamsSchema,
   type CLIStatus,
-  type HelloResult
+  type HelloResult,
+  type ThreadNotification
 } from '#threads/protocol/schema'
-import type { MethodHandler } from '#threads/server/socket'
+import type { Runner } from '#threads/runners/types'
+import type { Connection, MethodHandler } from '#threads/server/socket'
+import { createThreadService, type ThreadServiceOptions } from '#threads/threads/service'
 import * as v from 'valibot'
 
 /** The Companion's own version, which `companion.hello` reports. */
@@ -15,9 +21,17 @@ export const COMPANION_VERSION = '0.0.0'
 /** How many threads may run at once on this machine until settings say otherwise (C-07). */
 export const DEFAULT_MAX_PARALLEL = 3
 
+const subscribeParamsSchema = v.object({
+  documentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128))
+})
+
 export interface CompanionOptions {
   /** How the CLIs on this machine are found; tests replace it. */
   detectCLIs?: () => Promise<{ claude: CLIStatus; codex: CLIStatus }>
+  /** What runs a thread's turn; tests and the mock use the scripted runner. */
+  runner?: Runner
+  workRoot?: string
+  mcp?: ThreadServiceOptions['mcp']
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -27,13 +41,46 @@ function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOu
   return parsed.output
 }
 
-/** The JSON-RPC methods the app may call (03 §2.4). Phase 0 answers only `companion.hello`. */
-export function companionMethods(options: CompanionOptions = {}): Map<string, MethodHandler> {
+/**
+ * The Companion's state for its connected tabs: which tab writes each document's shared data
+ * (the first to subscribe, 03 §2.1), and the JSON-RPC methods the app may call (03 §2.4).
+ */
+export function createCompanion(options: CompanionOptions = {}) {
   // Codex is out of scope for now (03 §3.3): it is always reported missing.
   const detectCLIs =
     options.detectCLIs ??
     (async () => ({ claude: await claudeStatus(), codex: { found: false, loggedIn: false } }))
-  return new Map<string, MethodHandler>([
+  const connections = new Set<Connection>()
+  const writers = new Map<string, Connection>()
+  const subscribers = new Map<string, Set<Connection>>()
+  let peer = { peer: 'unknown', user: 'unknown' }
+
+  const service = options.runner
+    ? createThreadService({
+        runner: options.runner,
+        channel: (documentId) => writers.get(documentId) ?? null,
+        broadcast: (notification: ThreadNotification) => {
+          for (const connection of connections)
+            connection.notify(notification.method, notification.params)
+        },
+        workRoot: options.workRoot ?? '/tmp/openfigma-threads',
+        mcp: options.mcp ?? null,
+        get peer() {
+          return peer
+        }
+      })
+    : null
+
+  function threads() {
+    if (!service)
+      throw new RPCError(RPC_ERROR.cliMissing, 'No runner is configured', {
+        cli: 'claude',
+        loggedIn: false
+      })
+    return service
+  }
+
+  const methods = new Map<string, MethodHandler>([
     [
       'companion.hello',
       async (params): Promise<HelloResult> => {
@@ -48,6 +95,7 @@ export function companionMethods(options: CompanionOptions = {}): Map<string, Me
             }
           )
         }
+        peer = { peer: hello.peerId, user: hello.userName }
         return {
           protocol: PROTOCOL_VERSION,
           companionVersion: COMPANION_VERSION,
@@ -55,6 +103,42 @@ export function companionMethods(options: CompanionOptions = {}): Map<string, Me
           limits: { maxParallel: DEFAULT_MAX_PARALLEL }
         }
       }
+    ],
+    [
+      'threads.subscribe',
+      (params, connection) => {
+        const { documentId } = parse(subscribeParamsSchema, params)
+        const set = subscribers.get(documentId) ?? new Set()
+        set.add(connection)
+        subscribers.set(documentId, set)
+        if (!writers.has(documentId)) writers.set(documentId, connection)
+        return { writer: writers.get(documentId) === connection }
+      }
+    ],
+    ['threads.create', (params) => threads().create(parse(threadsCreateParamsSchema, params))],
+    ['threads.send', (params) => threads().send(parse(threadsSendParamsSchema, params))],
+    [
+      'threads.interrupt',
+      (params) => threads().interrupt(parse(threadsInterruptParamsSchema, params).id)
     ]
   ])
+
+  return {
+    methods,
+    onConnect(connection: Connection) {
+      connections.add(connection)
+    },
+    onDisconnect(connection: Connection) {
+      connections.delete(connection)
+      for (const [documentId, set] of subscribers) {
+        set.delete(connection)
+        // The writer left: the oldest tab still showing the document takes over.
+        if (writers.get(documentId) === connection) {
+          const next = set.values().next()
+          if (next.done) writers.delete(documentId)
+          else writers.set(documentId, next.value)
+        }
+      }
+    }
+  }
 }

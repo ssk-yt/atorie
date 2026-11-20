@@ -1,0 +1,53 @@
+import type { PermissionMode } from '#threads/protocol/schema'
+
+/** One line of a CLI's session file, as the CLI writes it; the threads never interpret it. */
+export type SessionEntry = { type: string; uuid?: string } & Record<string, unknown>
+
+/** Where a run's session lives: the shared transcript, reached through the app (04 §1.3). */
+export interface SessionTranscript {
+  /** Every line the CLI wrote so far, in order, or null for a session never written. */
+  load(): Promise<SessionEntry[] | null>
+  /** Lines the CLI just wrote; the transcript keeps the ones it shares. */
+  append(entries: SessionEntry[]): Promise<void>
+}
+
+export interface RunInput {
+  /** The CLI's own session ID for this thread (Claude: UUID v5 of the thread ID). */
+  sessionId: string
+  /** Whether the session has lines to resume from. */
+  resume: boolean
+  prompt: string
+  images: { mediaType: string; data: string }[]
+  model?: string
+  effort?: string
+  mode: PermissionMode
+  /** The thread's working folder. */
+  cwd: string
+  /** What the Companion adds to the system prompt: the thread, document, anchors, policy. */
+  instructions: string
+  /** The OpenPencil MCP server the agent edits through, with the headers that name the thread. */
+  mcp: { url: string; headers: Record<string, string> } | null
+  /** OpenPencil tools the agent may call without asking. */
+  allowedTools: string[]
+  maxTurns: number
+  transcript: SessionTranscript
+}
+
+export type RunResult = { result: 'success' | 'error' | 'interrupted' | 'maxTurns'; error?: string }
+
+/** What a run reports while it goes: text as it streams, and the tools it calls. */
+export interface RunEvents {
+  delta(messageId: string, kind: 'text' | 'thinking', text: string): void
+  toolCalled(callId: string, name: string, input: unknown): void
+  toolResult(callId: string, ok: boolean, summary: string): void
+}
+
+export interface RunHandle {
+  readonly done: Promise<RunResult>
+  interrupt(): Promise<void>
+}
+
+/** Runs one turn of a thread with a coding-agent CLI. */
+export interface Runner {
+  start(input: RunInput, events: RunEvents): RunHandle
+}

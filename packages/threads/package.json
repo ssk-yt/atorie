@@ -26,6 +26,7 @@
     "typecheck": "bunx tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.329",
     "@open-pencil/std": "workspace:*",
     "valibot": "^1.5.0"
   },

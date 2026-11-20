@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
-import { companionMethods } from '#threads/companion'
+import { createCompanion } from '#threads/companion'
 import { PROTOCOL_VERSION } from '#threads/protocol/schema'
 import { startCompanionServer, type CompanionServer } from '#threads/server/socket'
 
@@ -16,12 +16,12 @@ afterEach(async () => {
 function start() {
   server = startCompanionServer({
     token: TOKEN,
-    methods: companionMethods({
+    methods: createCompanion({
       detectCLIs: async () => ({
         claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' },
         codex: NO_CLI
       })
-    })
+    }).methods
   })
   return server.port
 }
