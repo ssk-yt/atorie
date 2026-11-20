@@ -883,6 +883,13 @@
         "@open-pencil/package-artifacts-tools": "workspace:*",
       },
     },
+    "tools/checks/fork-lint": {
+      "name": "@open-pencil/fork-lint-tools",
+      "dependencies": {
+        "@open-pencil/package-artifacts-tools": "workspace:*",
+        "valibot": "^1.5.0",
+      },
+    },
     "tools/checks/i18n": {
       "name": "@open-pencil/i18n-tools",
       "dependencies": {
@@ -1932,6 +1939,8 @@
     "@open-pencil/feedback": ["@open-pencil/feedback@workspace:packages/feedback"],
 
     "@open-pencil/fig": ["@open-pencil/fig@workspace:packages/fig"],
+
+    "@open-pencil/fork-lint-tools": ["@open-pencil/fork-lint-tools@workspace:tools/checks/fork-lint"],
 
     "@open-pencil/fork-releases-tools": ["@open-pencil/fork-releases-tools@workspace:tools/release/fork-releases"],
 

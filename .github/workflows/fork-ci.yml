@@ -47,9 +47,7 @@ jobs:
           packages: 'true'
       - name: Verify formatting
         run: bun run format:check
-      - name: Lint the repository structure
-        run: bun run lint:structure
-      - name: Lint TypeScript and Vue against the fork's baseline
+      - name: Lint the repository and its sources against the fork's baseline
         run: bun tools/checks/fork-lint/src/index.ts
       - name: Typecheck the application and SDKs
         run: bun run typecheck

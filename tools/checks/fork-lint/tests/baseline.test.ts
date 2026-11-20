@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { compareWithBaseline, countFindings } from '../src/baseline'
+import { compareWithBaseline, countFindings, mergeDiagnostics } from '../src/baseline'
 
-const finding = (filename: string, code: string) => ({ filename, code, message: '' })
+const finding = (filename: string, code: string, offset = 0) => ({
+  filename,
+  code,
+  message: '',
+  labels: [{ span: { offset } }]
+})
 
 describe('fork lint baseline', () => {
   test('passes findings the baseline allows', () => {
@@ -32,5 +37,13 @@ describe('fork lint baseline', () => {
     const { shrunk, exceeded } = compareWithBaseline({}, { 'a.vue': { 'rule-a': 3 } })
     expect(exceeded).toEqual([])
     expect(shrunk).toEqual([{ file: 'a.vue', rule: 'rule-a', allowed: 3, found: 0 }])
+  })
+
+  test('counts a finding two passes both report once', () => {
+    const merged = mergeDiagnostics([
+      [finding('a.vue', 'rule-a', 10)],
+      [finding('a.vue', 'rule-a', 10), finding('a.vue', 'rule-a', 20)]
+    ])
+    expect(countFindings(merged)).toEqual({ 'a.vue': { 'rule-a': 2 } })
   })
 })

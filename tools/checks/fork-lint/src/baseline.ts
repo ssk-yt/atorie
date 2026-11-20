@@ -8,9 +8,37 @@ export const baselineSchema = v.record(
 export type Baseline = v.InferOutput<typeof baselineSchema>
 
 export const diagnosticsSchema = v.object({
-  diagnostics: v.array(v.object({ filename: v.string(), code: v.string(), message: v.string() }))
+  diagnostics: v.array(
+    v.object({
+      filename: v.string(),
+      code: v.string(),
+      message: v.string(),
+      labels: v.optional(v.array(v.object({ span: v.object({ offset: v.number() }) })), [])
+    })
+  )
 })
 export type Diagnostic = v.InferOutput<typeof diagnosticsSchema>['diagnostics'][number]
+
+/**
+ * The findings of several lint passes as one list: a finding both passes report, at the same
+ * place, counts once.
+ */
+export function mergeDiagnostics(passes: readonly (readonly Diagnostic[])[]): Diagnostic[] {
+  const seen = new Set<string>()
+  const merged: Diagnostic[] = []
+  for (const diagnostic of passes.flat()) {
+    const key = [
+      diagnostic.filename,
+      diagnostic.code,
+      diagnostic.labels[0]?.span.offset ?? -1,
+      diagnostic.message
+    ].join('\u0000')
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(diagnostic)
+  }
+  return merged
+}
 
 /** Findings counted by file, then by rule. */
 export function countFindings(diagnostics: readonly Diagnostic[]): Baseline {
