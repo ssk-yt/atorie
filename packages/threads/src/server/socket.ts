@@ -1,0 +1,137 @@
+import type { ServerWebSocket } from 'bun'
+import * as v from 'valibot'
+
+import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { registerFrameSchema, rpcRequestSchema, type RPCResponse } from '#threads/protocol/schema'
+
+/** The most a frame from the app may hold; a thread message with its attachments listed fits. */
+export const MAX_FRAME_BYTES = 4 * 1024 * 1024
+
+/** A method handler; what it returns is the JSON-RPC result, what it throws as RPCError its error. */
+export type MethodHandler = (params: unknown, connection: Connection) => unknown | Promise<unknown>
+
+/** One app tab connected to this Companion. */
+export interface Connection {
+  readonly id: number
+  /** Sends a notification (a JSON-RPC request without an id) to this tab. */
+  notify(method: string, params: unknown): void
+}
+
+type SocketData = { id: number; registered: boolean }
+
+export interface CompanionServerOptions {
+  token: string
+  methods: ReadonlyMap<string, MethodHandler>
+  /** 0 picks a free port. */
+  port?: number
+  onConnect?: (connection: Connection) => void
+  onDisconnect?: (connection: Connection) => void
+}
+
+export interface CompanionServer {
+  readonly port: number
+  stop(): Promise<void>
+}
+
+const jsonFrameSchema = v.pipe(v.string(), v.parseJson())
+
+function constantTimeEqual(a: string, b: string): boolean {
+  const left = new TextEncoder().encode(a)
+  const right = new TextEncoder().encode(b)
+  if (left.length !== right.length) return false
+  let difference = 0
+  for (let index = 0; index < left.length; index++) difference |= left[index] ^ right[index]
+  return difference === 0
+}
+
+/**
+ * The WebSocket the app connects to, on 127.0.0.1 only. A connection must first send the token
+ * the ready line printed; until then every other frame closes it. After that, frames are
+ * JSON-RPC 2.0 requests answered by `methods` (03 §2.1).
+ */
+export function startCompanionServer(options: CompanionServerOptions): CompanionServer {
+  let nextId = 1
+  const connections = new Map<number, Connection>()
+
+  function send(socket: ServerWebSocket<SocketData>, frame: RPCResponse | Record<string, unknown>) {
+    socket.send(JSON.stringify(frame))
+  }
+
+  async function answer(socket: ServerWebSocket<SocketData>, connection: Connection, frame: unknown) {
+    const request = v.safeParse(rpcRequestSchema, frame)
+    if (!request.success) {
+      send(socket, { jsonrpc: '2.0', id: null, error: { code: RPC_ERROR.invalidRequest, message: 'Not a JSON-RPC request' } })
+      return
+    }
+    const { id, method, params } = request.output
+    const handler = options.methods.get(method)
+    if (!handler) {
+      send(socket, { jsonrpc: '2.0', id, error: { code: RPC_ERROR.methodNotFound, message: `No method ${method}` } })
+      return
+    }
+    try {
+      const result = await handler(params, connection)
+      send(socket, { jsonrpc: '2.0', id, result: result ?? null })
+    } catch (error) {
+      const known = error instanceof RPCError
+      if (!known) process.stderr.write(`[threads] ${method} failed: ${String(error)}\n`)
+      send(socket, {
+        jsonrpc: '2.0',
+        id,
+        error: known
+          ? { code: error.code, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) }
+          : { code: -32603, message: 'Internal error' }
+      })
+    }
+  }
+
+  const server = Bun.serve<SocketData>({
+    hostname: '127.0.0.1',
+    port: options.port ?? 0,
+    fetch(request, server) {
+      if (server.upgrade(request, { data: { id: nextId++, registered: false } })) return undefined
+      return new Response('OpenFigma threads Companion', { status: 426 })
+    },
+    websocket: {
+      maxPayloadLength: MAX_FRAME_BYTES,
+      close(socket) {
+        const connection = connections.get(socket.data.id)
+        connections.delete(socket.data.id)
+        if (connection) options.onDisconnect?.(connection)
+      },
+      async message(socket, message) {
+        const parsed = v.safeParse(jsonFrameSchema, typeof message === 'string' ? message : new TextDecoder().decode(message))
+        if (!socket.data.registered) {
+          const register = parsed.success ? v.safeParse(registerFrameSchema, parsed.output) : null
+          if (!register?.success || !constantTimeEqual(register.output.token, options.token)) {
+            socket.close(4401, 'Unauthorized')
+            return
+          }
+          socket.data.registered = true
+          const connection: Connection = {
+            id: socket.data.id,
+            notify: (method, params) => send(socket, { jsonrpc: '2.0', method, params })
+          }
+          connections.set(socket.data.id, connection)
+          send(socket, { type: 'registered' })
+          options.onConnect?.(connection)
+          return
+        }
+        const connection = connections.get(socket.data.id)
+        if (!connection) return
+        if (!parsed.success) {
+          send(socket, { jsonrpc: '2.0', id: null, error: { code: RPC_ERROR.parse, message: 'Not JSON' } })
+          return
+        }
+        await answer(socket, connection, parsed.output)
+      }
+    }
+  })
+
+  return {
+    port: server.port ?? 0,
+    async stop() {
+      await server.stop(true)
+    }
+  }
+}

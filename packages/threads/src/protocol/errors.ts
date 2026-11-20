@@ -1,0 +1,32 @@
+/** JSON-RPC error codes (03 §2.3). */
+export const RPC_ERROR = {
+  parse: -32700,
+  invalidRequest: -32600,
+  methodNotFound: -32601,
+  invalidInput: -32602,
+  threadNotFound: -32001,
+  badState: -32002,
+  busy: -32003,
+  cliMissing: -32004,
+  hopLimit: -32005,
+  locked: -32006,
+  sessionLost: -32007,
+  takeoverRefused: -32008,
+  notRunner: -32009,
+  notRevertable: -32010,
+  protocolMismatch: -32011,
+  noEditPermission: -32012,
+  agentMissing: -32013
+} as const
+
+/** An error a method handler throws to answer with a JSON-RPC error instead of a crash. */
+export class RPCError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown
+  ) {
+    super(message)
+    this.name = 'RPCError'
+  }
+}

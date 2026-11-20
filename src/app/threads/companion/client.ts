@@ -1,0 +1,96 @@
+import { DEADLINE_MS } from '@open-pencil/std/timing'
+import { RPCError, rpcResponseSchema } from '@open-pencil/threads/protocol'
+import * as v from 'valibot'
+
+/** A notification from the Companion: a JSON-RPC request without an id (03 §2.6). */
+const notificationSchema = v.object({ jsonrpc: v.literal('2.0'), method: v.string(), params: v.optional(v.unknown()) })
+const registeredSchema = v.object({ type: v.literal('registered') })
+const frameSchema = v.pipe(v.string(), v.parseJson())
+
+export interface CompanionClient {
+  /** Calls a method and resolves with its result; rejects with RPCError when it answers one. */
+  request(method: string, params?: unknown): Promise<unknown>
+  /** Listens to one notification method; returns a function that stops listening. */
+  on(method: string, listener: (params: unknown) => void): () => void
+  close(): void
+}
+
+/**
+ * Opens one WebSocket to the Companion, registers with its token, and speaks JSON-RPC 2.0 over
+ * it (03 §2.1). Resolves once registered; rejects if the Companion refuses or is not there.
+ */
+export function connectCompanion(
+  url: string,
+  token: string,
+  onClose: (code: number) => void
+): Promise<CompanionClient> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(url)
+    let nextId = 1
+    let registered = false
+    const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+    const listeners = new Map<string, Set<(params: unknown) => void>>()
+
+    const client: CompanionClient = {
+      request(method, params) {
+        const id = nextId++
+        return new Promise((resolveRequest, rejectRequest) => {
+          const timer = setTimeout(() => {
+            pending.delete(id)
+            rejectRequest(new Error(`${method} timed out`))
+          }, DEADLINE_MS.request)
+          pending.set(id, { resolve: resolveRequest, reject: rejectRequest, timer })
+          socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+        })
+      },
+      on(method, listener) {
+        const set = listeners.get(method) ?? new Set()
+        set.add(listener)
+        listeners.set(method, set)
+        return () => set.delete(listener)
+      },
+      close: () => socket.close()
+    }
+
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'register', token })))
+    socket.addEventListener('error', () => {
+      if (!registered) reject(new Error('Could not reach the Companion'))
+    })
+    socket.addEventListener('close', (event) => {
+      for (const { reject: rejectRequest, timer } of pending.values()) {
+        clearTimeout(timer)
+        rejectRequest(new Error('The Companion connection closed'))
+      }
+      pending.clear()
+      if (!registered) reject(new Error(event.code === 4401 ? 'The Companion refused the token' : 'Could not reach the Companion'))
+      else onClose(event.code)
+    })
+    socket.addEventListener('message', (event) => {
+      const frame = v.safeParse(frameSchema, typeof event.data === 'string' ? event.data : '')
+      if (!frame.success) return
+      if (!registered) {
+        if (v.is(registeredSchema, frame.output)) {
+          registered = true
+          resolve(client)
+        }
+        return
+      }
+      const response = v.safeParse(rpcResponseSchema, frame.output)
+      if (response.success && typeof response.output.id === 'number') {
+        const waiting = pending.get(response.output.id)
+        if (!waiting) return
+        pending.delete(response.output.id)
+        clearTimeout(waiting.timer)
+        if ('error' in response.output) {
+          const { code, message, data } = response.output.error
+          waiting.reject(new RPCError(code, message, data))
+        } else waiting.resolve(response.output.result)
+        return
+      }
+      const notification = v.safeParse(notificationSchema, frame.output)
+      if (notification.success) {
+        for (const listener of listeners.get(notification.output.method) ?? []) listener(notification.output.params)
+      }
+    })
+  })
+}

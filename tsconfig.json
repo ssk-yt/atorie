@@ -27,6 +27,7 @@
       "#cli/*": ["./packages/cli/src/*"],
       "#mcp/*": ["./packages/mcp/src/*"],
       "@open-pencil/harness": ["./packages/harness/src/index.ts"],
+      "@open-pencil/threads/protocol": ["./packages/threads/src/protocol/index.ts"],
       "#feedback/*": ["./packages/feedback/src/*"],
       "@open-pencil/cloud/*": ["./packages/cloud/src/*"],
       "#cloud/*": ["./packages/cloud/src/*"],

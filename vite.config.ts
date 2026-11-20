@@ -15,6 +15,7 @@ import { ensureDemoDocument } from '@open-pencil/demo-tools'
 import packageJson from './package.json'
 import { viteBuildTarget } from './src/app/shell/support/baseline'
 import { createOpenPencilAliases } from './vite/aliases'
+import { threadsCompanionPlugin, threadsDevToken } from './vite/threads'
 import {
   localAutomationRoute,
   localAutomationToken,
@@ -63,6 +64,7 @@ export default defineConfig(async ({ command, mode }) => {
         automation ? localAutomationToken(command) : null
       ),
       __OPENPENCIL_LOCAL_AUTOMATION_URL__: JSON.stringify(automationRoute.browserURL),
+      __OPENFIGMA_THREADS_TOKEN__: JSON.stringify(threadsDevToken(command)),
       __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__: JSON.stringify(
         automationRoute.browserURL.replace(/^ws/, 'http')
       )
@@ -84,6 +86,7 @@ export default defineConfig(async ({ command, mode }) => {
       Icons({ compiler: 'vue3', customCollections: { ai: aiIconCollection() } }),
       Components({ resolvers: [IconsResolver({ prefix: 'icon', customCollections: ['ai'] })] }),
       automation ? openPencilAutomationPlugin(command, host) : undefined,
+      threadsCompanionPlugin(command, __dirname),
       vue(),
       metrics ? metricsBrandPlugin((outDir) => resolve(outDir, '..')) : openPencilPwaPlugin(),
       cloudSite ? cloudSitePlugin() : undefined,

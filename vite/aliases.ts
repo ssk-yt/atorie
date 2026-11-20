@@ -66,6 +66,10 @@ export function createOpenPencilAliases(rootDir: string, options: { cloud?: bool
     { find: '@open-pencil/scene-graph', replacement: resolve(rootDir, 'packages/scene-graph/src') },
     { find: '#std', replacement: resolve(rootDir, 'packages/std/src') },
     { find: '@open-pencil/std', replacement: resolve(rootDir, 'packages/std/src') },
+    {
+      find: /^@open-pencil\/threads\/protocol$/,
+      replacement: resolve(rootDir, 'packages/threads/src/protocol/index.ts')
+    },
     { find: '#cloud', replacement: resolve(rootDir, 'packages/cloud/src') },
     {
       find: /^@open-pencil\/cloud\/(contract|client|email)$/,

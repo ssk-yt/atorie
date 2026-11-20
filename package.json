@@ -25,6 +25,7 @@
     "packages/cli",
     "packages/mcp",
     "packages/harness",
+    "packages/threads",
     "packages/feedback",
     "packages/cloud",
     "packages/docs",

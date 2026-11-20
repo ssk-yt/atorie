@@ -17,6 +17,8 @@ declare const __OPENPENCIL_DONATION_URL__: string | null
 declare const __OPENPENCIL_LOCAL_AUTOMATION_TOKEN__: string | null
 declare const __OPENPENCIL_LOCAL_AUTOMATION_URL__: string
 declare const __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__: string
+/** Development only: the token of the threads Companion the dev server starts (`vite/threads.ts`); null in builds. */
+declare const __OPENFIGMA_THREADS_TOKEN__: string | null
 
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'
