@@ -113,10 +113,11 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
     // The Companion runs it; the transcript brings the message back once it is written.
     const text = draft.text.trim()
     mockUI.drafts.delete(thread.id)
+    const attached = { attachments: draft.attachments, comments: draft.comments }
     // Shown at once, until the transcript has it (`sendLive`).
-    thread.lines.push({ role: 'user', author, text, layers })
+    thread.lines.push({ role: 'user', author, text, layers, ...attached })
     thread.state = 'active'
-    sendLive(store, thread, author, text, layers).catch((error: unknown) => {
+    sendLive(store, thread, author, text, layers, attached).catch((error: unknown) => {
       forgetSending(thread.id)
       thread.state = 'error'
       thread.stateDetail = error instanceof Error ? error.message : String(error)

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { onClickOutside } from '@vueuse/core'
-import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, markRaw, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
+
+import { colorToHex } from '@open-pencil/scene-graph/color'
 
 import { useCollabIdentity } from '@/app/collab/identity'
+import { useCollab } from '@/app/collab/use'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
@@ -20,6 +23,7 @@ import {
   mentionQuery,
   mentionTargets,
   splitMentions,
+  type MentionMember,
   suggestMentions,
   type MentionTarget
 } from '@/app/threads/mock/mentions'
@@ -149,10 +153,16 @@ watch(
 function addFiles(list: FileList | File[] | null | undefined) {
   const files = [...(list ?? [])]
   if (!files.length) return
+  // The file is kept raw: a reactive proxy of a File cannot be read.
   const added: MockAttachment[] = files.map((file) =>
     file.type.startsWith('image/')
-      ? { name: file.name || 'image.png', kind: 'image', url: URL.createObjectURL(file) }
-      : { name: file.name, kind: 'file' }
+      ? {
+          name: file.name || 'image.png',
+          kind: 'image',
+          url: URL.createObjectURL(file),
+          file: markRaw(file)
+        }
+      : { name: file.name, kind: 'file', file: markRaw(file) }
   )
   update({
     attachments: [
@@ -181,6 +191,16 @@ function onDrop(event: DragEvent) {
 /** How long the refusal stays when you send into a thread another machine is running. */
 const REFUSAL_MS = 3500
 const identity = useCollabIdentity()
+// Live, the people are you and whoever is in the document's room with you.
+const collab = useCollab()
+const liveMembers = computed<MentionMember[]>(() => [
+  { name: identity.name.value, color: colorToHex(identity.color), you: true },
+  ...collab.remotePeers.value.map((peer) => ({
+    name: peer.name,
+    color: colorToHex(peer.color),
+    you: false
+  }))
+])
 /** The window's opening motion is this long; the composer takes focus once it has landed. */
 const FOCUS_AFTER_OPEN_MS = 60
 const refused = computed(() =>
@@ -232,7 +252,9 @@ function submit() {
 const caret = ref(0)
 const highlighted = ref(0)
 const dismissedAt = ref<number | null>(null)
-const targets = computed(() => mentionTargets(store))
+const targets = computed(() =>
+  threadsLive ? mentionTargets(store, liveMembers.value) : mentionTargets(store)
+)
 const query = computed(() => mentionQuery(text.value, caret.value))
 
 /** A comment as `#` offers it: its pin's layer, its writer, and its words without link syntax. */

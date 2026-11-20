@@ -43,7 +43,7 @@ describe('a thread transcript as the window shows it', () => {
         line('assistant', [{ type: 'text', text: 'Done.' }])
       ],
       'designer',
-      (id) => (id === '1:2' ? 'Button' : undefined)
+      { layerName: (id) => (id === '1:2' ? 'Button' : undefined) }
     )
     expect(shown.map((entry) => entry.role)).toEqual(['user', 'assistant'])
     expect(shown[0]?.layers).toEqual([{ id: '1:2', name: 'Button' }])
@@ -87,11 +87,38 @@ describe('a thread transcript as the window shows it', () => {
         })
       ],
       'designer',
-      () => undefined,
-      (id) => (id === 'claude-opus-5-5' ? 'Opus 5.5' : id)
+      { modelLabel: (id) => (id === 'claude-opus-5-5' ? 'Opus 5.5' : id) }
     )
     expect(shown).toEqual([
       { role: 'system', author: '', text: 'claude-opus-9 が使えないため Opus 5.5 で実行' }
     ])
+  })
+
+  test('shows what a person attached: images, files and the comments they pointed to', () => {
+    const shown = displayLines(
+      [
+        line('user', 'See these', {
+          author: 'sskyt',
+          attachments: {
+            text: 'See these',
+            images: [{ sha256: 'a'.repeat(64), mediaType: 'image/png' }],
+            files: [
+              { name: 'notes.md', sha256: 'b'.repeat(64), mediaType: 'text/markdown', bytes: 9 }
+            ],
+            comments: ['c1', 'gone']
+          }
+        })
+      ],
+      'designer',
+      {
+        imageURL: () => 'blob:image',
+        comment: (id) => (id === 'c1' ? { id, author: 'mika', text: 'Low contrast' } : undefined)
+      }
+    )
+    expect(shown[0]?.attachments).toEqual([
+      { name: 'image-1', kind: 'image', url: 'blob:image' },
+      { name: 'notes.md', kind: 'file' }
+    ])
+    expect(shown[0]?.comments).toEqual([{ id: 'c1', author: 'mika', text: 'Low contrast' }])
   })
 })

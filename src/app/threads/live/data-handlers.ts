@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import { exportImage } from '@open-pencil/core/tools'
+import { readComments } from '@open-pencil/scene-graph/comments'
 import {
   threadPatchParamsSchema,
   threadRecordSchema,
@@ -10,6 +11,7 @@ import {
 import { makeFigmaFromStore } from '@/app/automation/bridge/figma-factory'
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 
+import { getBlobBase64, putBlobBase64 } from './blobs'
 import { threadsDocumentId } from './identity'
 import { openThreadsRoom } from './room'
 
@@ -24,6 +26,25 @@ const snapshotSchema = v.object({
 const exportedSchema = v.object({ mimeType: v.string(), base64: v.string() })
 
 const documentSchema = v.object({ documentId: v.string() })
+const sha256Schema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/))
+const blobPutSchema = v.object({ sha256: sha256Schema, mediaType: v.string(), data: v.string() })
+const blobGetSchema = v.object({ sha256: sha256Schema })
+const layersSchema = v.object({
+  documentId: v.string(),
+  nodeIds: v.pipe(v.array(v.string()), v.maxLength(256))
+})
+const commentsSchema = v.object({
+  documentId: v.string(),
+  ids: v.pipe(v.array(v.string()), v.maxLength(64))
+})
+/** Comment text without its mention links, as a quote reads it. */
+const plainComment = (body: string) => body.replace(/\[(@[^\]]+)\]\([^)]*\)/g, '$1')
+
+/** The open document's editor, if it is the one the Companion asks about. */
+function storeFor(documentId: string) {
+  const store = getActiveEditorStoreOrNull()
+  return store && threadsDocumentId(store) === documentId ? store : null
+}
 const idSchema = v.object({ documentId: v.string(), id: v.string() })
 const threadLinesSchema = v.object({ documentId: v.string(), threadId: v.string() })
 const putSchema = v.object({ documentId: v.string(), record: threadRecordSchema })
@@ -76,8 +97,8 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   /** The anchors as one picture, for the agent to see what the thread is about (FR-B07). */
   async 'canvas.snapshot'(params) {
     const { documentId, nodeIds, maxEdge } = v.parse(snapshotSchema, params)
-    const store = getActiveEditorStoreOrNull()
-    if (!store || threadsDocumentId(store) !== documentId) return { images: [] }
+    const store = storeFor(documentId)
+    if (!store) return { images: [] }
     const present = nodeIds.filter((id) => store.graph.getNode(id))
     if (present.length === 0) return { images: [] }
     const result: unknown = await exportImage.execute(makeFigmaFromStore(store), {
@@ -89,6 +110,44 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
     const exported = v.safeParse(exportedSchema, result)
     if (!exported.success) return { images: [] }
     return { images: [{ mediaType: exported.output.mimeType, data: exported.output.base64 }] }
+  },
+  /** Bytes a message attached or the Companion moved out of a transcript (06 §1.4). */
+  async 'data.blob.put'(params) {
+    const { sha256, mediaType, data } = v.parse(blobPutSchema, params)
+    await putBlobBase64(sha256, mediaType, data)
+    // Kept on this device; Cloud documents will upload them (`uploaded`).
+    return { ok: true, uploaded: false }
+  },
+  async 'data.blob.get'(params) {
+    const { sha256 } = v.parse(blobGetSchema, params)
+    return (await getBlobBase64(sha256)) ?? { missing: true }
+  },
+  /** The layers a message is about, for the table the agent gets (03 §2.4). */
+  async 'canvas.layers.read'(params) {
+    const { documentId, nodeIds } = v.parse(layersSchema, params)
+    const store = storeFor(documentId)
+    if (!store) return { layers: [] }
+    const layers = nodeIds.flatMap((id) => {
+      const node = store.graph.getNode(id)
+      return node ? [{ id, name: node.name, type: node.type }] : []
+    })
+    return { layers }
+  },
+  /** The comments a message points to with `#`, for the quotes the agent gets (03 §2.4). */
+  async 'data.comments.read'(params) {
+    const { documentId, ids } = v.parse(commentsSchema, params)
+    const store = storeFor(documentId)
+    if (!store) return { comments: [] }
+    const threads = readComments(store.graph)
+    const comments = ids.flatMap((id) => {
+      const thread = threads.find((candidate) => candidate.id === id && !candidate.deleted)
+      if (!thread) return []
+      const layer = thread.nodeName ?? undefined
+      return [
+        { id, author: thread.author, text: plainComment(thread.text), ...(layer ? { layer } : {}) }
+      ]
+    })
+    return { comments }
   },
   async 'data.agent.get'(params) {
     const { id } = v.parse(idSchema, params)

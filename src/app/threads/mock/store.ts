@@ -66,6 +66,8 @@ export interface MockAttachment {
   /** A preview for an image: an object URL for a picked file, or a placeholder color. */
   url?: string
   tint?: string
+  /** The picked file, kept (unproxied) until the message is sent. */
+  file?: File
 }
 
 /** A layer a message is about: the selection when it was sent. */

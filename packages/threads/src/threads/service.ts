@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   agentDefSchema,
+  commentsReadResultSchema,
+  layersReadResultSchema,
   threadRecordSchema,
   transcriptLineSchema,
   type AgentDef,
@@ -28,6 +30,8 @@ import type {
 } from '#threads/runners/types'
 import * as v from 'valibot'
 
+import { composeMessage, type AttachmentSource } from './attachments'
+import { offloadEntry, restoreEntry, type BlobStore } from './blobs'
 import { claudeSessionId, mcpChatId, newRunId } from './ids'
 import { chainTip, noticeLine, sessionEntries, shareableLines } from './lines'
 import { pickEffort, pickModel } from './models'
@@ -85,6 +89,42 @@ function nodeIdsOf(input: unknown): string[] {
 const snapshotSchema = v.object({
   images: v.array(v.object({ mediaType: v.string(), data: v.string() }))
 })
+
+const blobAnswerSchema = v.union([
+  v.object({ mediaType: v.string(), data: v.string() }),
+  v.object({ missing: v.literal(true) })
+])
+
+/** The app's blobs and what it knows of layers and comments, through a document's tab. */
+function documentIO(
+  channel: DocumentChannel,
+  documentId: string
+): { blobs: BlobStore; source: AttachmentSource } {
+  return {
+    blobs: {
+      async put(sha256, mediaType, data) {
+        await channel.request('data.blob.put', { documentId, sha256, mediaType, data })
+      },
+      async get(sha256) {
+        const answer = v.safeParse(
+          blobAnswerSchema,
+          await channel.request('data.blob.get', { documentId, sha256 })
+        )
+        return answer.success && 'data' in answer.output ? answer.output : null
+      }
+    },
+    source: {
+      async layers(nodeIds) {
+        const answer = await channel.request('canvas.layers.read', { documentId, nodeIds })
+        return v.parse(layersReadResultSchema, answer).layers
+      },
+      async comments(ids) {
+        const answer = await channel.request('data.comments.read', { documentId, ids })
+        return v.parse(commentsReadResultSchema, answer).comments
+      }
+    }
+  }
+}
 
 /** The anchors as the app renders them, or none when it cannot (03 §2.5 `canvas.snapshot`). */
 async function anchorImages(channel: DocumentChannel, documentId: string, nodeIds: string[]) {
@@ -342,6 +382,8 @@ export function createThreadService(options: ThreadServiceOptions) {
       history.length === 0 && record.anchors.length > 0
         ? await anchorImages(channel, documentId, record.anchors)
         : []
+    const io = documentIO(channel, documentId)
+    const composed = await composeMessage(message, { cwd, ...io })
     let humanPending = true
     // The last shared line: each new one links to it (see `shareableLines`).
     let tip = chainTip(history)
@@ -363,8 +405,8 @@ export function createThreadService(options: ThreadServiceOptions) {
       {
         sessionId,
         resume: history.length > 0,
-        prompt: message.text,
-        images,
+        prompt: composed.prompt,
+        images: [...images, ...composed.images],
         model,
         effort,
         mode,
@@ -383,8 +425,14 @@ export function createThreadService(options: ThreadServiceOptions) {
           ),
         maxTurns: agent.maxTurns,
         transcript: {
-          load: async () => (history.length > 0 ? sessionEntries(history) : null),
-          append: async (entries: SessionEntry[]) => {
+          load: async () =>
+            history.length > 0
+              ? Promise.all(sessionEntries(history).map((entry) => restoreEntry(entry, io.blobs)))
+              : null,
+          append: async (written: SessionEntry[]) => {
+            // Images and large tool results go out as blobs, so the transcript stays small.
+            const entries: SessionEntry[] = []
+            for (const entry of written) entries.push((await offloadEntry(entry, io.blobs)).entry)
             const shared = shareableLines(
               entries,
               humanPending

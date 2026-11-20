@@ -8,6 +8,8 @@ export const APP_DATABASE_NAMES = {
   recovery: 'open-pencil-recovery',
   diagnostics: 'open-pencil-diagnostics',
   skills: 'open-pencil-skills',
+  /** What thread messages carry: images, files, and large tool results, by SHA-256. */
+  threadBlobs: 'openfigma-thread-blobs',
   /** Written and deleted once per page, to learn whether the engine stores Blobs. */
   blobProbe: 'open-pencil-blob-probe'
 } as const

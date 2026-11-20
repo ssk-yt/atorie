@@ -5,10 +5,9 @@ import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { randomHex } from '@open-pencil/std/random'
 import {
-  modelOptionSchema,
   permissionModeSchema,
   threadIdSchema,
-  type ModelOption,
+  type OutgoingMessage,
   type PermissionMode,
   type RunSettings,
   type ThreadRecord,
@@ -22,15 +21,20 @@ import { startCompanion } from '@/app/threads/companion/runtime'
 import {
   AGENTS,
   MOCK_THREADS,
+  type MockAttachment,
+  type MockCommentRef,
   type MockLayerRef,
   type MockLine,
   type MockThread,
   type MockToolCall
 } from '@/app/threads/mock/store'
 
+import { blobURL } from './blobs'
 import { displayLines, toolDetail, toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
+import { liveModels, loadModels, modelLabel } from './models'
+import { commentRef, storeAttachments } from './outgoing'
 import { openThreadsRoom, type ThreadsRoom } from './room'
 import { unsentThreads } from './unsent'
 
@@ -58,9 +62,7 @@ const live = reactive({
   /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
   permissions: new Map<string, LivePermission[]>(),
   /** Model, effort and mode chosen in a composer, sent with the thread's next message. */
-  choices: new Map<string, RunSettings>(),
-  /** The models this machine's Claude Code offers (03 §2.4 `models.list`). */
-  models: [] as ModelOption[]
+  choices: new Map<string, RunSettings>()
 })
 
 /** A tool call waiting for the person: what it is, and when it is denied on its own. */
@@ -132,40 +134,6 @@ export function liveSession(thread: MockThread): {
   return { ...fallback, ...record?.settings, ...live.choices.get(thread.id) }
 }
 
-/** Claude's model families, strongest first, as the composer's menu orders them. */
-const FAMILIES = ['fable', 'opus', 'sonnet', 'haiku']
-
-/** The models the CLI offers; empty until the Companion has said. */
-export function liveModels(): readonly ModelOption[] {
-  return live.models
-}
-
-/**
- * The models the composer's menu offers (05 §5.5): the newest of each family, strongest first,
- * and the chosen one if it is an older model. The CLI lists the newest of a family first.
- */
-export function menuModels(chosen: string): ModelOption[] {
-  // A model of no known family is a family of its own, after the known ones.
-  const rank = (model: ModelOption) => {
-    const index = FAMILIES.findIndex((name) => model.id.includes(name))
-    return index === -1 ? FAMILIES.length : index
-  }
-  const newest = new Map<string, ModelOption>()
-  for (const model of live.models) {
-    const family = FAMILIES.find((name) => model.id.includes(name)) ?? model.id
-    if (!newest.has(family)) newest.set(family, model)
-  }
-  const menu = [...newest.values()].toSorted((a, b) => rank(a) - rank(b))
-  const current = live.models.find((model) => model.id === chosen || model.aliases.includes(chosen))
-  if (current && !menu.includes(current)) menu.push(current)
-  return menu
-}
-
-/** A model's name in the menu, by its ID or an alias. */
-export function modelLabel(id: string): string {
-  return live.models.find((model) => model.id === id || model.aliases.includes(id))?.label ?? id
-}
-
 function costLabel(usd: number): string {
   return `$${usd.toFixed(2)}`
 }
@@ -182,7 +150,8 @@ function shownLines(record: ThreadRecord, lines: TranscriptLine[], agentName: st
   const run = live.runs.get(record.id)
   const graph = useActiveEditorStoreRef().value?.graph
   const layerName = (id: string) => graph?.getNode(id)?.name
-  const shown = displayLines(lines, agentName, layerName, modelLabel).filter(
+  const context = { layerName, modelLabel, imageURL: blobURL, comment: commentRef }
+  const shown = displayLines(lines, agentName, context).filter(
     (line) => !run || line.runId !== run.runId
   )
   for (const line of shown) {
@@ -422,20 +391,6 @@ async function companion(): Promise<CompanionClient | null> {
   return client
 }
 
-/** Asks the Companion once which models its Claude Code offers, for the composer's menu. */
-async function loadModels(client: CompanionClient) {
-  try {
-    const answer = v.safeParse(
-      v.object({ models: v.array(modelOptionSchema) }),
-      await client.request('models.list', { cli: 'claude' })
-    )
-    if (answer.success) replaceItems(live.models, answer.output.models)
-  } catch (error) {
-    // No list: the composer shows the thread's model by its ID and offers no others.
-    console.warn('[threads] could not list the models', error)
-  }
-}
-
 /**
  * Keeps the thread list on screen in step with the open document's threads (07 §4, phase 1).
  * Safe to call from every component that shows threads: only the first call starts it.
@@ -467,9 +422,13 @@ export async function sendLive(
   thread: MockThread,
   author: string,
   text: string,
-  layers: MockLayerRef[]
+  layers: MockLayerRef[],
+  attached: { attachments: MockAttachment[]; comments: MockCommentRef[] } = {
+    attachments: [],
+    comments: []
+  }
 ) {
-  live.sending.set(thread.id, { role: 'user', author, text, layers })
+  live.sending.set(thread.id, { role: 'user', author, text, layers, ...attached })
   const documentId = ensureThreadsDocumentId(store)
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
@@ -477,7 +436,13 @@ export async function sendLive(
   const client = await companion()
   if (!client) throw new Error('Companion に接続できません')
   await client.request('threads.subscribe', { documentId })
-  const message = { text, layers: layers.map((layer) => layer.id) }
+  const message: OutgoingMessage = {
+    text,
+    layers: layers.map((layer) => layer.id),
+    ...(await storeAttachments(attached.attachments))
+  }
+  if (attached.comments.length > 0)
+    message.comments = attached.comments.map((comment) => comment.id)
   // What was chosen since the last message goes with this one, and is kept in the thread from then.
   const settings = live.choices.get(thread.id)
   if (opened.thread(thread.id)) {
@@ -523,7 +488,7 @@ export function chooseLiveSetting(
     chosen.effort = value
   } else {
     chosen.model = value
-    const model = live.models.find((option) => option.id === value)
+    const model = liveModels().find((option) => option.id === value)
     const effort = liveSession(thread).effort
     if (model && !model.efforts.includes(effort) && model.defaultEffort)
       chosen.effort = model.defaultEffort
@@ -568,3 +533,5 @@ export function threadAgentIdentity(chat: string): { name: string; color: Color 
   if (!thread) return null
   return { name: thread.agent.name, color: parseColor(thread.agent.color) }
 }
+
+export { liveModels, menuModels, modelLabel } from './models'

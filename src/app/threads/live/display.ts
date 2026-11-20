@@ -2,7 +2,25 @@ import * as v from 'valibot'
 
 import type { TranscriptLine } from '@open-pencil/threads/protocol'
 
-import type { MockLine, MockToolCall } from '@/app/threads/mock/store'
+import type { MockCommentRef, MockLine, MockToolCall } from '@/app/threads/mock/store'
+
+/** What the window knows that the transcript does not: names now, and where images are. */
+export interface DisplayContext {
+  /** A layer's name now, or undefined when it is gone. */
+  layerName(id: string): string | undefined
+  modelLabel(id: string): string
+  /** A URL for an attached image, once it is read. */
+  imageURL(sha256: string): string | undefined
+  /** A comment a message pointed to, or undefined when it is gone. */
+  comment(id: string): MockCommentRef | undefined
+}
+
+const NO_CONTEXT: DisplayContext = {
+  layerName: () => undefined,
+  modelLabel: (id) => id,
+  imageURL: () => undefined,
+  comment: () => undefined
+}
 
 const blockSchema = v.looseObject({ type: v.string() })
 const entrySchema = v.looseObject({
@@ -46,23 +64,35 @@ function resultText(block: Block): string {
   return content.map((item) => (v.is(blockSchema, item) ? text(item) : '')).join('')
 }
 
-/** A person's message, with the layers it was about by the name they have now. */
-function humanLine(
-  line: TranscriptLine,
-  blocks: Block[],
-  layerName: (id: string) => string | undefined
-): MockLine {
-  // A deleted layer is left out.
-  const layers = (line.attachments?.layers ?? []).flatMap((id) => {
-    const name = layerName(id)
+/**
+ * A person's message, with what they attached: the layers by the name they have now, images and
+ * files, and the comments it pointed to. A deleted layer or comment is left out.
+ */
+function humanLine(line: TranscriptLine, blocks: Block[], context: DisplayContext): MockLine {
+  const sent = line.attachments
+  const layers = (sent?.layers ?? []).flatMap((id) => {
+    const name = context.layerName(id)
     return name === undefined ? [] : [{ id, name }]
   })
-  return {
+  const images = (sent?.images ?? []).map((image, index) => ({
+    name: `image-${index + 1}`,
+    kind: 'image' as const,
+    url: context.imageURL(image.sha256)
+  }))
+  const files = (sent?.files ?? []).map((file) => ({ name: file.name, kind: 'file' as const }))
+  const comments = (sent?.comments ?? []).flatMap((id) => {
+    const comment = context.comment(id)
+    return comment ? [comment] : []
+  })
+  const shown: MockLine = {
     role: 'user',
     author: line.author ?? '',
-    text: line.attachments?.text ?? blocks.map(text).join(''),
+    text: sent?.text ?? blocks.map(text).join(''),
     layers
   }
+  if (images.length + files.length > 0) shown.attachments = [...images, ...files]
+  if (comments.length > 0) shown.comments = comments
+  return shown
 }
 
 /** Folds tool results into the calls they answer. */
@@ -96,9 +126,9 @@ function extendReply(reply: MockLine, blocks: Block[], calls: Map<string, MockTo
 /** A line the Companion wrote, in words (03 §2.4, when a model is not available). */
 function noticeText(
   notice: NonNullable<TranscriptLine['notice']>,
-  modelLabel: (id: string) => string
+  context: DisplayContext
 ): string {
-  return `${modelLabel(notice.from)} が使えないため ${modelLabel(notice.to)} で実行`
+  return `${context.modelLabel(notice.from)} が使えないため ${context.modelLabel(notice.to)} で実行`
 }
 
 /**
@@ -109,22 +139,22 @@ function noticeText(
 export function displayLines(
   lines: readonly TranscriptLine[],
   agentName: string,
-  layerName: (id: string) => string | undefined = () => undefined,
-  modelLabel: (id: string) => string = (id) => id
+  known: Partial<DisplayContext> = {}
 ): MockLine[] {
+  const context: DisplayContext = { ...NO_CONTEXT, ...known }
   const shown: MockLine[] = []
   const calls = new Map<string, MockToolCall>()
   let reply: MockLine | null = null
   for (const line of lines) {
     if (line.notice) {
-      shown.push({ role: 'system', author: '', text: noticeText(line.notice, modelLabel) })
+      shown.push({ role: 'system', author: '', text: noticeText(line.notice, context) })
       continue
     }
     if (line.cli !== 'claude') continue
     const blocks = blocksOf(line.raw)
     if (line.type === 'user' && line.author !== undefined) {
       reply = null
-      shown.push(humanLine(line, blocks, layerName))
+      shown.push(humanLine(line, blocks, context))
     } else if (line.type === 'user') {
       settleCalls(blocks, calls)
     } else if (line.type === 'assistant') {

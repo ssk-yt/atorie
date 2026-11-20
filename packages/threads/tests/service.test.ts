@@ -17,6 +17,7 @@ import {
   type DocumentChannel,
   type ThreadServiceOptions
 } from '#threads/threads/service'
+import { encode } from 'js-base64'
 import * as v from 'valibot'
 
 const DOC = 'doc-1'
@@ -45,7 +46,50 @@ const documentParams = v.object({
   threadId: v.optional(v.string())
 })
 const putParams = v.object({ record: threadRecordSchema })
+const blobParams = v.object({ sha256: v.string(), mediaType: v.string(), data: v.string() })
 const appendParams = v.object({ threadId: v.string(), lines: v.array(transcriptLineSchema) })
+
+/** The fake app's blobs, layers and comments, as `data.blob.*` and the readers answer. */
+function attachmentAnswer(
+  method: string,
+  sent: unknown,
+  blobs: Map<string, { mediaType: string; data: string }>
+): unknown {
+  switch (method) {
+    case 'data.blob.put': {
+      const blob = v.parse(blobParams, sent)
+      blobs.set(blob.sha256, { mediaType: blob.mediaType, data: blob.data })
+      return { ok: true, uploaded: false }
+    }
+    case 'data.blob.get': {
+      const { sha256 } = v.parse(v.object({ sha256: v.string() }), sent)
+      return blobs.get(sha256) ?? { missing: true }
+    }
+    case 'canvas.layers.read': {
+      const { nodeIds } = v.parse(v.object({ nodeIds: v.array(v.string()) }), sent)
+      return {
+        layers: nodeIds.map((nodeId) => ({
+          id: nodeId,
+          name: 'Button | Primary',
+          type: 'FRAME'
+        }))
+      }
+    }
+    case 'data.comments.read': {
+      const { ids } = v.parse(v.object({ ids: v.array(v.string()) }), sent)
+      return {
+        comments: ids.map((commentId) => ({
+          id: commentId,
+          author: 'mika',
+          text: 'The contrast is low\non dark backgrounds',
+          layer: 'Button'
+        }))
+      }
+    }
+    default:
+      return null
+  }
+}
 
 /**
  * The app's side of `data.*`, kept in memory: what the threads sync room would hold. Every request
@@ -54,11 +98,14 @@ const appendParams = v.object({ threadId: v.string(), lines: v.array(transcriptL
 function fakeApp() {
   const threads = new Map<string, ThreadRecord>()
   const lines = new Map<string, TranscriptLine[]>()
+  const blobs = new Map<string, { mediaType: string; data: string }>()
   const channel: DocumentChannel = {
     async request(method, params) {
       // Serialized and read back, as the socket does: structuredClone would keep `undefined`.
       const sent = v.parse(v.pipe(v.string(), v.parseJson()), JSON.stringify(params))
       const { id = '', threadId = '' } = v.parse(documentParams, sent)
+      const attached = attachmentAnswer(method, sent, blobs)
+      if (attached) return attached
       switch (method) {
         case 'canvas.snapshot':
           return { images: [{ mediaType: 'image/webp', data: 'UklGRg==' }] }
@@ -94,7 +141,7 @@ function fakeApp() {
       }
     }
   }
-  return { threads, lines, channel }
+  return { threads, lines, blobs, channel }
 }
 
 function setup(
@@ -448,5 +495,67 @@ describe('models and usage', () => {
     const { service } = setup()
     const { models } = await service.models()
     expect(models.map((model) => model.id)).toEqual(['scripted-large', 'scripted-small'])
+  })
+})
+
+describe('attachments', () => {
+  test('the message the CLI gets carries the layers, comments, files and images', async () => {
+    const { app, notifications, inputs, service } = setup()
+    const png = encode('fake png')
+    const notes = encode('# Notes\nUse 8px steps')
+    app.blobs.set('a'.repeat(64), { mediaType: 'image/png', data: png })
+    app.blobs.set('b'.repeat(64), { mediaType: 'text/markdown', data: notes })
+    await service.create({
+      documentId: DOC,
+      id: ID,
+      agent: AGENT.id,
+      anchors: [],
+      origin: { kind: 'user', by: 'sskyt' },
+      title: 'Attached',
+      author: 'sskyt',
+      firstMessage: {
+        text: 'Follow the notes',
+        layers: ['1:2'],
+        comments: ['c1'],
+        images: [{ sha256: 'a'.repeat(64), mediaType: 'image/png' }],
+        files: [
+          { name: '../../notes.md', sha256: 'b'.repeat(64), mediaType: 'text/markdown', bytes: 21 }
+        ]
+      }
+    })
+    await settle(notifications)
+    const prompt = inputs[0]?.prompt ?? ''
+    expect(prompt.startsWith('Follow the notes')).toBe(true)
+    expect(prompt).toContain('| 1:2 | Button \\| Primary | FRAME |')
+    expect(prompt).toContain(
+      '> mika on Button (comment c1):\n> The contrast is low\n> on dark backgrounds'
+    )
+    expect(prompt).toContain('- attachments/notes.md (text/markdown, 21 bytes)')
+    expect(inputs[0]?.images).toContainEqual({ mediaType: 'image/png', data: png })
+    const written = await Bun.file(`${inputs[0]?.cwd}/attachments/notes.md`).text()
+    expect(written).toBe('# Notes\nUse 8px steps')
+    // The transcript keeps what was sent, not the composed text, for the window and for undo.
+    const human = (app.lines.get(ID) ?? []).find((line) => line.author === 'sskyt')
+    expect(human?.attachments?.text).toBe('Follow the notes')
+  })
+
+  test('a large tool result goes out as a blob and comes back on resume', async () => {
+    const big = 'x'.repeat(20_000)
+    const { app, notifications, inputs, service } = setup(() => [
+      { tool: 'mcp__openpencil__get_page_tree', input: {}, result: big },
+      { say: 'read it' }
+    ])
+    await start(service, 'auto')
+    await settle(notifications)
+    const lines = app.lines.get(ID) ?? []
+    const result = lines.find((line) => line.raw.includes('tool_result'))
+    expect(result?.raw).toMatch(/\[tool result sha256:[0-9a-f]{64} omitted\]/)
+    expect(result?.raw.length).toBeLessThan(2000)
+    expect(app.blobs.size).toBe(1)
+
+    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'again' } })
+    await settle(notifications, 2)
+    const resumed = JSON.stringify(await inputs[1]?.transcript.load())
+    expect(resumed).toContain(big)
   })
 })

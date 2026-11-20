@@ -247,6 +247,21 @@ export const threadsInterruptParamsSchema = v.object({
   id: threadIdSchema
 })
 
+/** A layer as a message's table names it (`canvas.layers.read`, 03 §2.5). */
+export const layerSummarySchema = v.object({ id: v.string(), name: v.string(), type: v.string() })
+export type LayerSummary = v.InferOutput<typeof layerSummarySchema>
+export const layersReadResultSchema = v.object({ layers: v.array(layerSummarySchema) })
+
+/** A comment as a message quotes it (`data.comments.read`, 03 §2.5). */
+export const commentQuoteSchema = v.object({
+  id: v.string(),
+  author: v.string(),
+  text: v.string(),
+  layer: v.optional(v.string())
+})
+export type CommentQuote = v.InferOutput<typeof commentQuoteSchema>
+export const commentsReadResultSchema = v.object({ comments: v.array(commentQuoteSchema) })
+
 /** One model a CLI offers on this machine (03 §2.4 `models.list`). */
 export const modelOptionSchema = v.object({
   /** The canonical model ID (`claude-opus-5-5`). */

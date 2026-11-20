@@ -97,3 +97,18 @@ test('a model this machine lacks runs on the nearest, and the conversation says 
   await expect(threadWindow()).toContainText('opus が使えないため Scripted L で実行')
   await expect(threadWindow()).toContainText('受け取りました: こんにちは')
 })
+
+test('a file sent with a message reaches the agent in its working folder', async () => {
+  test.setTimeout(60_000)
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  await threadWindow()
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes') })
+  await expect(threadWindow().locator('footer')).toContainText('notes.md')
+  await send('このファイルを読んで')
+  // The stand-in echoes the whole message it got, with the path the Companion wrote the file to.
+  await expect(threadWindow()).toContainText('attachments/notes.md (text/markdown, 7 bytes)')
+  await expect(threadWindow().locator('footer')).not.toContainText('notes.md')
+})

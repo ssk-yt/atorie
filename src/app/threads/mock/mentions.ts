@@ -37,23 +37,32 @@ export function layerTargets(store: EditorStore | null): MentionTarget[] {
   return out
 }
 
+/** A person `@` can name: someone on the document, or you. */
+export interface MentionMember {
+  name: string
+  color: string
+  you: boolean
+}
+
 /**
  * Everyone `@` can name: agents first, then members. Layers are not named this way: a message
- * takes the layers selected when it is sent.
+ * takes the layers selected when it is sent. Without `members`, the mock's people.
  */
-export function mentionTargets(_store?: EditorStore | null): MentionTarget[] {
+export function mentionTargets(
+  _store?: EditorStore | null,
+  members: readonly MentionMember[] = MEMBERS.map((m) => ({
+    name: m.name,
+    color: m.color,
+    you: 'you' in m
+  }))
+): MentionTarget[] {
   return [
     ...Object.values(AGENTS).map((agent): MentionTarget => ({
       kind: 'agent',
       name: agent.name,
       agent
     })),
-    ...MEMBERS.map((m): MentionTarget => ({
-      kind: 'member',
-      name: m.name,
-      color: m.color,
-      you: 'you' in m
-    }))
+    ...members.map((m): MentionTarget => ({ kind: 'member', ...m }))
   ]
 }
 
