@@ -80,8 +80,8 @@ jobs:
         if: steps.fixtures.outputs.cache-hit != 'true'
         env:
           LFS_URL: https://github.com/${{ github.repository }}.git/info/lfs
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git -c lfs.url="$LFS_URL" -c http.extraheader="AUTHORIZATION: bearer $GITHUB_TOKEN" lfs pull --include="tests/fixtures/gold-preview.fig,tests/fixtures/circle-text.fig,tests/fixtures/slots.fig,tests/fixtures/variable-override-precedence.fig,tests/fixtures/fonts/*"
+          AUTH_HEADER: 'AUTHORIZATION: bearer ${{ github.token }}'
+        run: git -c lfs.url="$LFS_URL" -c http.extraheader="$AUTH_HEADER" lfs pull --include="tests/fixtures/gold-preview.fig,tests/fixtures/circle-text.fig,tests/fixtures/slots.fig,tests/fixtures/variable-override-precedence.fig,tests/fixtures/fonts/*"
       - uses: ./.github/actions/setup/workspace
       - name: Build shared Core test dependency
         run: bun --filter @open-pencil/core build
