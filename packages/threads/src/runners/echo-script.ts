@@ -1,0 +1,35 @@
+import type { Script } from './scripted'
+import type { SessionEntry } from './types'
+
+const PASSPHRASE = /合言葉は「([^」]+)」/
+
+function textOf(entry: SessionEntry): string {
+  const message: unknown = Reflect.get(entry, 'message')
+  const content: unknown =
+    typeof message === 'object' && message !== null ? Reflect.get(message, 'content') : undefined
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((block: unknown) =>
+      typeof block === 'object' && block !== null ? String(Reflect.get(block, 'text') ?? '') : ''
+    )
+    .join('')
+}
+
+/**
+ * The stand-in agent the browser tests run (`OPENFIGMA_THREADS_RUNNER=scripted`): it looks at the
+ * selection, says what it got, and answers a passphrase given earlier in the thread, so a test can
+ * tell that the conversation resumed through the shared transcript.
+ */
+export const echoScript: Script = (prompt, history) => {
+  const remembered = history
+    .map(textOf)
+    .map((text) => PASSPHRASE.exec(text)?.[1])
+    .findLast(Boolean)
+  if (prompt.includes('合言葉は何'))
+    return [{ say: remembered ? `合言葉は「${remembered}」です。` : '合言葉は聞いていません。' }]
+  return [
+    { tool: 'mcp__openpencil__get_selection', input: {}, result: '[]' },
+    { say: `受け取りました: ${prompt}` }
+  ]
+}

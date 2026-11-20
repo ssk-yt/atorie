@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { createCompanion } from '#threads/companion'
 import { claudeRunner } from '#threads/runners/claude'
+import { echoScript } from '#threads/runners/echo-script'
+import { scriptedRunner } from '#threads/runners/scripted'
 import { startCompanionServer } from '#threads/server/socket'
 
 import { randomHex } from '@open-pencil/std/random'
@@ -18,7 +20,11 @@ const dataRoot =
   join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'openfigma')
 const mcpURL = process.env.OPENFIGMA_MCP_URL
 const companion = createCompanion({
-  runner: claudeRunner(),
+  // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
+  runner:
+    process.env.OPENFIGMA_THREADS_RUNNER === 'scripted'
+      ? scriptedRunner(echoScript)
+      : claudeRunner(),
   workRoot: join(dataRoot, 'threads'),
   mcp: mcpURL ? { url: mcpURL, token: process.env.OPENFIGMA_MCP_TOKEN || null } : null
 })

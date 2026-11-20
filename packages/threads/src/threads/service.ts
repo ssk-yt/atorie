@@ -60,6 +60,23 @@ function nodeIdsOf(input: unknown): string[] {
   return ids
 }
 
+const snapshotSchema = v.object({
+  images: v.array(v.object({ mediaType: v.string(), data: v.string() }))
+})
+
+/** The anchors as the app renders them, or none when it cannot (03 §2.5 `canvas.snapshot`). */
+async function anchorImages(channel: DocumentChannel, documentId: string, nodeIds: string[]) {
+  try {
+    const parsed = v.safeParse(
+      snapshotSchema,
+      await channel.request('canvas.snapshot', { documentId, nodeIds })
+    )
+    return parsed.success ? parsed.output.images : []
+  } catch {
+    return []
+  }
+}
+
 /** The OpenPencil MCP server as one thread's agent reaches it: its session names the thread. */
 function mcpFor(mcp: { url: string; token: string | null }, threadId: string) {
   const headers: Record<string, string> = {
@@ -165,6 +182,11 @@ export function createThreadService(options: ThreadServiceOptions) {
     const loaded = v.safeParse(v.object({ lines: v.array(transcriptLineSchema) }), existing)
     const history = loaded.success ? loaded.output.lines : []
     const model = settings?.model ?? record.settings.model ?? agent.model
+    // The first message shows the agent its anchors (FR-B07); later ones have them in the session.
+    const images =
+      history.length === 0 && record.anchors.length > 0
+        ? await anchorImages(channel, documentId, record.anchors)
+        : []
     let humanPending = true
     // The last shared line: each new one links to it (see `shareableLines`).
     let tip = history.at(-1)?.uuid ?? null
@@ -186,7 +208,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         sessionId,
         resume: history.length > 0,
         prompt: message.text,
-        images: [],
+        images,
         model,
         effort: settings?.effort ?? record.settings.effort ?? agent.effort,
         mode: settings?.mode ?? record.settings.mode ?? agent.mode,

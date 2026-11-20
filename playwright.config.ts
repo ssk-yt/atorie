@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test'
 
 import { registerRawImports } from './tests/helpers/runner/raw-imports'
@@ -124,7 +126,11 @@ export default defineConfig({
             env: {
               OPENPENCIL_DEV_ORIGIN: origin,
               OPENPENCIL_DEV_MCP_PORT: mcpPort,
-              PORTLESS_URL: ''
+              PORTLESS_URL: '',
+              // Threads run a scripted stand-in agent in tests, kept apart from the user's data.
+              OPENFIGMA_THREADS_RUNNER: 'scripted',
+              OPENFIGMA_THREADS_PORT: process.env.OPENFIGMA_TEST_THREADS_PORT ?? '28495',
+              OPENFIGMA_THREADS_DATA: `${tmpdir()}/openfigma-threads-test`
             },
             reuseExistingServer: !process.env.CI && reuse === '1'
           }

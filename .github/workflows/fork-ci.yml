@@ -90,6 +90,27 @@ jobs:
       - name: Run ${{ matrix.group }} unit tests
         run: bun tools/dev/unit-tests/src/run.ts "${{ matrix.group }}"
 
+  e2e:
+    name: Threads in the browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The dev server's Companion runs the scripted stand-in agent: no login and no cost.
+    env:
+      NODE_OPTIONS: --max-old-space-size=5120
+      OPENPENCIL_TEST_SERVER: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup/workspace
+        with:
+          packages: 'true'
+      - uses: ./.github/actions/setup/playwright
+      # A cold dev server compiles the editor on the first visit, which can outlast a test's
+      # setup; the retries take the warm server.
+      - name: Run the thread specs
+        run: bunx playwright test tests/e2e/threads --project openpencil --retries=2 --reporter=line
+
   commits:
     name: Commit messages
     if: github.event_name == 'pull_request'

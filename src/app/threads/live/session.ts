@@ -23,6 +23,7 @@ import {
 } from '@/app/threads/mock/store'
 
 import { displayLines, toolDetail, toolName } from './display'
+import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { openThreadsRoom, type ThreadsRoom } from './room'
 import { unsentThreads } from './unsent'
@@ -77,7 +78,11 @@ function project(
 ): MockThread {
   const agent = AGENTS[record.agentName] ?? { name: record.agentName, color: '#64748b' }
   const run = live.runs.get(record.id)
-  const shown = displayLines(lines, agent.name).filter((line) => !run || line.runId !== run.runId)
+  const graph = useActiveEditorStoreRef().value?.graph
+  const layerName = (id: string) => graph?.getNode(id)?.name
+  const shown = displayLines(lines, agent.name, layerName).filter(
+    (line) => !run || line.runId !== run.runId
+  )
   for (const line of shown) {
     const duration = line.runId ? live.durations.get(line.runId) : undefined
     if (duration !== undefined) line.elapsed = seconds(duration)
@@ -144,9 +149,20 @@ function openRoom(documentId: string | null) {
   }
   const opened = openThreadsRoom(documentId)
   room = opened
-  stopObserving = opened.observe(refresh)
+  const stopRefreshing = opened.observe(refresh)
+  let stopMirroring: (() => void) | null = null
+  stopObserving = () => {
+    stopRefreshing()
+    stopMirroring?.()
+  }
   void (async () => {
     await opened.ready
+    // The file's own copy of its threads, then a copy kept in it for the next save (1-11).
+    const store = useActiveEditorStoreRef().value
+    if (store && threadsDocumentId(store) === documentId) {
+      importThreadsFromDocument(store.graph, opened)
+      stopMirroring = mirrorThreadsIntoDocument(store.graph, opened)
+    }
     refresh()
   })()
 }

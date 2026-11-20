@@ -1,0 +1,80 @@
+import { describe, expect, test } from 'bun:test'
+
+import type { TranscriptLine } from '@open-pencil/threads/protocol'
+
+import { displayLines } from '@/app/threads/live/display'
+
+let next = 0
+function line(
+  type: TranscriptLine['type'],
+  content: unknown,
+  extra: Partial<TranscriptLine> = {}
+): TranscriptLine {
+  next += 1
+  return {
+    uuid: `u${next}`,
+    cli: 'claude',
+    type,
+    ts: '2026-11-20T00:00:00.000Z',
+    raw: JSON.stringify({ type, message: { role: type, content } }),
+    runId: 'r_00000001',
+    ...extra
+  }
+}
+
+describe('a thread transcript as the window shows it', () => {
+  test('shows a person, then one reply per run with its text and its tool calls and their results', () => {
+    const shown = displayLines(
+      [
+        line('user', 'Make it blue', {
+          author: 'sskyt',
+          attachments: { text: 'Make it blue', layers: ['1:2', '9:9'] }
+        }),
+        line('assistant', [{ type: 'text', text: 'On it.' }]),
+        line('assistant', [
+          {
+            type: 'tool_use',
+            id: 'call-1',
+            name: 'mcp__openpencil__set_fill',
+            input: { id: '1:2' }
+          }
+        ]),
+        line('user', [{ type: 'tool_result', tool_use_id: 'call-1', content: 'ok' }]),
+        line('assistant', [{ type: 'text', text: 'Done.' }])
+      ],
+      'designer',
+      (id) => (id === '1:2' ? 'Button' : undefined)
+    )
+    expect(shown.map((entry) => entry.role)).toEqual(['user', 'assistant'])
+    expect(shown[0]?.layers).toEqual([{ id: '1:2', name: 'Button' }])
+    expect(shown[1]?.text).toBe('On it.\n\nDone.')
+    expect(shown[1]?.tools?.map((tool) => [tool.name, tool.status, tool.output])).toEqual([
+      ['set_fill', 'ok', 'ok']
+    ])
+  })
+
+  test('starts a new reply for the next run', () => {
+    const shown = displayLines(
+      [
+        line('user', 'one', { author: 'sskyt' }),
+        line('assistant', [{ type: 'text', text: 'first' }], { runId: 'r_00000001' }),
+        line('user', 'two', { author: 'sskyt', runId: 'r_00000002' }),
+        line('assistant', [{ type: 'text', text: 'second' }], { runId: 'r_00000002' })
+      ],
+      'designer'
+    )
+    expect(shown.map((entry) => entry.text)).toEqual(['one', 'first', 'two', 'second'])
+  })
+
+  test('marks a failed tool call', () => {
+    const shown = displayLines(
+      [
+        line('user', 'go', { author: 'sskyt' }),
+        line('assistant', [{ type: 'tool_use', id: 'c', name: 'Read', input: {} }]),
+        line('user', [{ type: 'tool_result', tool_use_id: 'c', content: 'nope', is_error: true }])
+      ],
+      'designer'
+    )
+    expect(shown[1]?.tools?.[0]?.status).toBe('error')
+  })
+})

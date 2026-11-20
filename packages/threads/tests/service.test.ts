@@ -55,6 +55,8 @@ function fakeApp() {
       const sent = v.parse(v.pipe(v.string(), v.parseJson()), JSON.stringify(params))
       const { id = '', threadId = '' } = v.parse(documentParams, sent)
       switch (method) {
+        case 'canvas.snapshot':
+          return { images: [{ mediaType: 'image/webp', data: 'UklGRg==' }] }
         case 'data.agent.get':
           return { agent: id === AGENT.id ? AGENT : null }
         case 'data.thread.put': {
@@ -139,6 +141,8 @@ describe('thread service', () => {
     await settle(notifications)
 
     expect(inputs[0]?.resume).toBe(false)
+    // The first message shows the agent its anchor (FR-B07).
+    expect(inputs[0]?.images).toEqual([{ mediaType: 'image/webp', data: 'UklGRg==' }])
     expect(inputs[0]?.mcp?.headers['x-openpencil-chat']).toBe('0123456789abcdef')
     const states = notifications
       .filter((n) => n.method === 'thread.state')
@@ -176,6 +180,7 @@ describe('thread service', () => {
     await settle(notifications, 2)
 
     expect(inputs[1]?.resume).toBe(true)
+    expect(inputs[1]?.images).toEqual([])
     expect(inputs[1]?.sessionId).toBe(inputs[0]?.sessionId)
     const history = await inputs[1]?.transcript.load()
     expect(history?.length).toBeGreaterThanOrEqual(2)

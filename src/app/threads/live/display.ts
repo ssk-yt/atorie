@@ -46,12 +46,63 @@ function resultText(block: Block): string {
   return content.map((item) => (v.is(blockSchema, item) ? text(item) : '')).join('')
 }
 
+/** A person's message, with the layers it was about by the name they have now. */
+function humanLine(
+  line: TranscriptLine,
+  blocks: Block[],
+  layerName: (id: string) => string | undefined
+): MockLine {
+  // A deleted layer is left out.
+  const layers = (line.attachments?.layers ?? []).flatMap((id) => {
+    const name = layerName(id)
+    return name === undefined ? [] : [{ id, name }]
+  })
+  return {
+    role: 'user',
+    author: line.author ?? '',
+    text: line.attachments?.text ?? blocks.map(text).join(''),
+    layers
+  }
+}
+
+/** Folds tool results into the calls they answer. */
+function settleCalls(blocks: Block[], calls: Map<string, MockToolCall>) {
+  for (const block of blocks) {
+    if (block.type !== 'tool_result') continue
+    const call = calls.get(String(field(block, 'tool_use_id')))
+    if (!call) continue
+    call.status = field(block, 'is_error') === true ? 'error' : 'ok'
+    call.output = resultText(block)
+  }
+}
+
+/** Adds an assistant line's text and tool calls to the reply it belongs to. */
+function extendReply(reply: MockLine, blocks: Block[], calls: Map<string, MockToolCall>) {
+  for (const block of blocks) {
+    if (block.type === 'text')
+      reply.text = reply.text ? `${reply.text}\n\n${text(block)}` : text(block)
+    if (block.type !== 'tool_use') continue
+    const call: MockToolCall = {
+      name: toolName(String(field(block, 'name'))),
+      detail: toolDetail(field(block, 'input')),
+      status: 'running',
+      input: JSON.stringify(field(block, 'input'), null, 2)
+    }
+    calls.set(String(field(block, 'id')), call)
+    reply.tools?.push(call)
+  }
+}
+
 /**
  * A thread's shared transcript as the window shows it (05 §4.6): a person's message, then one
  * reply per run with its text and its tool calls, whose results are folded into the call.
  * Lines other than Claude Code's are skipped until Codex is supported.
  */
-export function displayLines(lines: readonly TranscriptLine[], agentName: string): MockLine[] {
+export function displayLines(
+  lines: readonly TranscriptLine[],
+  agentName: string,
+  layerName: (id: string) => string | undefined = () => undefined
+): MockLine[] {
   const shown: MockLine[] = []
   const calls = new Map<string, MockToolCall>()
   let reply: MockLine | null = null
@@ -60,41 +111,15 @@ export function displayLines(lines: readonly TranscriptLine[], agentName: string
     const blocks = blocksOf(line.raw)
     if (line.type === 'user' && line.author !== undefined) {
       reply = null
-      shown.push({
-        role: 'user',
-        author: line.author,
-        text: line.attachments?.text ?? blocks.map(text).join('')
-      })
-      continue
-    }
-    if (line.type === 'user') {
-      for (const block of blocks) {
-        if (block.type !== 'tool_result') continue
-        const call = calls.get(String(field(block, 'tool_use_id')))
-        if (!call) continue
-        call.status = field(block, 'is_error') === true ? 'error' : 'ok'
-        call.output = resultText(block)
+      shown.push(humanLine(line, blocks, layerName))
+    } else if (line.type === 'user') {
+      settleCalls(blocks, calls)
+    } else if (line.type === 'assistant') {
+      if (!reply || reply.runId !== line.runId) {
+        reply = { role: 'assistant', author: agentName, text: '', tools: [], runId: line.runId }
+        shown.push(reply)
       }
-      continue
-    }
-    if (line.type !== 'assistant') continue
-    if (!reply || reply.runId !== line.runId) {
-      reply = { role: 'assistant', author: agentName, text: '', tools: [], runId: line.runId }
-      shown.push(reply)
-    }
-    for (const block of blocks) {
-      if (block.type === 'text')
-        reply.text = reply.text ? `${reply.text}\n\n${text(block)}` : text(block)
-      if (block.type === 'tool_use') {
-        const call: MockToolCall = {
-          name: toolName(String(field(block, 'name'))),
-          detail: toolDetail(field(block, 'input')),
-          status: 'running',
-          input: JSON.stringify(field(block, 'input'), null, 2)
-        }
-        calls.set(String(field(block, 'id')), call)
-        reply.tools?.push(call)
-      }
+      extendReply(reply, blocks, calls)
     }
   }
   return shown

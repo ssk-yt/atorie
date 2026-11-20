@@ -28,6 +28,8 @@ export interface ThreadsRoom {
   appendLines(threadId: string, lines: readonly TranscriptLine[]): number
   agent(id: string): AgentDef | null
   agents(): AgentDef[]
+  putAgent(agent: AgentDef): void
+  removeAgent(id: string): void
   /** Calls `listener` after any change to the threads, lines, or agents; returns how to stop. */
   observe(listener: () => void): () => void
 }
@@ -62,17 +64,25 @@ function valid<T extends v.GenericSchema>(schema: T, value: unknown): v.InferOut
   return parsed.success ? parsed.output : null
 }
 
+/** A document's threads in this machine's IndexedDB, opened once per document. */
 export function openThreadsRoom(documentId: string): ThreadsRoom {
   const open = rooms.get(documentId)
   if (open) return open
   const doc = new Y.Doc()
+  const persistence = new IndexeddbPersistence(`openfigma-threads:${documentId}`, doc)
+  const room = threadsRoom(documentId, doc, persistence.whenSynced)
+  rooms.set(documentId, room)
+  return room
+}
+
+/** The threads in `doc`, once `loaded` has brought in what was kept of them. */
+export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unknown>): ThreadsRoom {
   const threads = doc.getMap<unknown>('threads')
   const agents = doc.getMap<unknown>('agents')
-  const persistence = new IndexeddbPersistence(`openfigma-threads:${documentId}`, doc)
   const lineArray = (threadId: string) => doc.getArray<unknown>(`threadLines:${threadId}`)
 
   const ready = (async () => {
-    await persistence.whenSynced
+    await loaded
     if (agents.size > 0) return
     const designer = designerTemplate()
     agents.set(designer.id, designer)
@@ -98,11 +108,12 @@ export function openThreadsRoom(documentId: string): ThreadsRoom {
     },
     agent: (id) => valid(agentDefSchema, agents.get(id)),
     agents: () => [...agents.values()].flatMap((value) => valid(agentDefSchema, value) ?? []),
+    putAgent: (agent) => agents.set(agent.id, agent),
+    removeAgent: (id) => agents.delete(id),
     observe(listener) {
       doc.on('update', listener)
       return () => doc.off('update', listener)
     }
   }
-  rooms.set(documentId, room)
   return room
 }
