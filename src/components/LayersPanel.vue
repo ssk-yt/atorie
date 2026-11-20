@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
 
+import { appRuntimeConfig } from '@/app/runtime/config'
 import AppMenu from '@/components/shell/AppMenu.vue'
 import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
 import splitterTheme from '@/theme/splitter'
@@ -13,18 +14,21 @@ import splitterTheme from '@/theme/splitter'
 import AssetsPanel from './assets-panel/AssetsPanel.vue'
 import LayerTree from './LayerTree/LayerTree.vue'
 import PagesPanel from './PagesPanel.vue'
+import ThreadsPanel from './threads/ThreadsPanel.vue'
 
 const { menu, panels } = useI18n()
-const activePanel = ref<'file' | 'assets'>('file')
+const mockThreads = appRuntimeConfig.mockThreads
+const activePanel = ref<'file' | 'assets' | 'threads'>(mockThreads ? 'threads' : 'file')
 const panelModel = computed({
   get: () => activePanel.value,
   set: (value: string) => {
-    if (value === 'file' || value === 'assets') activePanel.value = value
+    if (value === 'file' || value === 'assets' || value === 'threads') activePanel.value = value
   }
 })
 const panelOptions = computed(() => [
   { value: 'file', label: menu.value.file },
-  { value: 'assets', label: panels.value.assets }
+  { value: 'assets', label: panels.value.assets },
+  ...(mockThreads ? [{ value: 'threads', label: 'スレッド' }] : [])
 ])
 const panelTabsUI = { root: 'w-full' }
 const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
@@ -55,6 +59,7 @@ const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
       </SegmentedControl>
     </div>
     <AssetsPanel v-if="activePanel === 'assets'" />
+    <ThreadsPanel v-else-if="activePanel === 'threads'" />
     <SplitterGroup
       v-else
       direction="vertical"

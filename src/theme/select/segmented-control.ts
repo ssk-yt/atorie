@@ -2,9 +2,12 @@ import { focusStyles } from '../focus/styles'
 
 const segmentedControlTheme = {
   slots: {
-    root: 'inline-flex items-center gap-0.5 rounded bg-panel-field p-0.5 hover:bg-panel-field-hover',
+    // One strip with no gaps between items, so the selected one reads as a single filled segment.
+    root: 'inline-flex items-center rounded bg-panel-field p-0.5',
+    // Equal widths; only the selected item is filled, and hovering just brightens a label, so a
+    // hovered item beside the selected one never joins it into one block.
     item: [
-      'flex h-5 min-w-max flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm text-muted hover:bg-hover hover:text-surface data-[state=on]:bg-hover data-[state=on]:text-surface data-[state=on]:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50',
+      'flex h-5 min-w-max flex-1 basis-0 cursor-pointer items-center justify-center gap-1 rounded-sm text-muted hover:text-surface data-[state=on]:bg-hover data-[state=on]:text-surface disabled:cursor-not-allowed disabled:opacity-50',
       focusStyles.ring
     ]
   },

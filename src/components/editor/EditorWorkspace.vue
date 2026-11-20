@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MockSceneBar from '@/components/threads/MockSceneBar.vue'
 import { useElementSize } from '@vueuse/core'
 import { clamp } from 'es-toolkit'
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui'
@@ -191,6 +192,7 @@ const { pending: roomPending } = useRoomActions()
       <div class="relative flex min-w-0 flex-1">
         <CanvasSplitRoot />
         <ActiveRoomOverlay />
+        <MockSceneBar v-if="appRuntimeConfig.mockThreads" />
         <EditorToolbar v-if="showPanels || (toolsStay && !canvasAlone)" />
         <template v-if="!showPanels">
           <WorkspacePill

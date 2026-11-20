@@ -10,6 +10,8 @@ import { useRoomActions } from '@/components/collab-room/useRoomActions'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import AppCopyButton from '@/components/ui/button/AppCopyButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
+import { appRuntimeConfig } from '@/app/runtime/config'
+import ShareThreadsNote from '@/components/threads/ShareThreadsNote.vue'
 import roomStatusTheme from '@/theme/collaboration/room-status'
 
 const roomStatus = tv(roomStatusTheme)
@@ -28,6 +30,7 @@ const statusText = computed(() =>
     <span :class="ui.dot()" aria-hidden="true" />
     {{ statusText }}
   </p>
+  <ShareThreadsNote v-if="appRuntimeConfig.mockThreads" shared />
 
   <div class="mb-1.5 text-xs font-medium text-surface">{{ collab.messages.roomLink }}</div>
   <div class="mb-3 flex items-center gap-1.5">

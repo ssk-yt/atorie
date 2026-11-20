@@ -2,6 +2,8 @@
 import { useCollabPanelContext } from '@/components/collab-panel/context'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
+import { appRuntimeConfig } from '@/app/runtime/config'
+import ShareThreadsNote from '@/components/threads/ShareThreadsNote.vue'
 
 const collab = useCollabPanelContext()
 const JOIN_ERROR_ID = 'collab-join-error'
@@ -20,6 +22,8 @@ const JOIN_ERROR_ID = 'collab-join-error'
       @enter="collab.share"
     />
   </div>
+
+  <ShareThreadsNote v-if="appRuntimeConfig.mockThreads" />
 
   <AppButton
     size="md"

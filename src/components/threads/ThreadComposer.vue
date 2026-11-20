@@ -1,0 +1,477 @@
+<script setup lang="ts">
+import { onClickOutside } from '@vueuse/core'
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
+
+import { useEditorStore } from '@/app/editor/active-store'
+import {
+  AGENT_ROLES,
+  mentionQuery,
+  mentionTargets,
+  splitMentions,
+  suggestMentions,
+  type MentionTarget
+} from '@/app/threads/mock/mentions'
+import { useComments } from '@/app/comments/use'
+import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
+import { send } from '@/app/threads/mock/rewind'
+import { mockUI, type MockAttachment, type MockCommentRef, type MockDraft, type MockLayerRef, type MockThread } from '@/app/threads/mock/store'
+
+import MessageContext from './MessageContext.vue'
+import Avatar from './Avatar.vue'
+import RunnerMark from './RunnerMark.vue'
+
+/**
+ * The input row of a thread: text, attachments, and the session's model, effort and permission
+ * mode, with the context window's fill shown as a ring the way Claude Code shows it.
+ */
+/** `compact`: in a narrow place (the right panel), model, effort and mode share one button. */
+const { thread, locked = false, compact = false } = defineProps<{ thread: MockThread; locked?: boolean; compact?: boolean }>()
+
+// The models and effort levels come from the CLI the thread's agent runs on.
+const runtime = computed(() => runtimeOf(thread.agent.name))
+const MODELS_FOR = computed(() => MODELS[runtime.value])
+const EFFORTS_FOR = computed(() => EFFORTS[runtime.value])
+const MODES = [
+  { value: 'auto', label: 'Auto', hint: '設計ツールは自動許可、それ以外は確認' },
+  { value: 'ask', label: 'Ask', hint: '編集のたびに確認' },
+  { value: 'plan', label: 'Plan', hint: '計画だけ立てて編集しない' }
+] as const
+
+const def = agentDef(thread.agent.name)
+const session = reactive({
+  model: thread.session?.model ?? def?.model ?? MODELS[runtimeOf(thread.agent.name)][0],
+  effort: (thread.session?.effort ?? def?.effort ?? 'medium') as string,
+  mode: thread.session?.mode ?? 'auto'
+})
+const openMenu = ref<'model' | 'effort' | 'mode' | 'all' | null>(null)
+const menus = useTemplateRef<HTMLElement>('menus')
+onClickOutside(menus, () => {
+  openMenu.value = null
+})
+const showContext = ref(false)
+
+// `@` offers agents and members, `#` offers comments; Tab or Enter picks, arrows move, Esc closes.
+const store = useEditorStore()
+const comments = useComments()
+const input = useTemplateRef<HTMLTextAreaElement>('input')
+// A thread just started: its input takes the focus, wherever it opened (floating or docked).
+watch(
+  () => mockUI.focusComposer,
+  async (id) => {
+    if (id !== thread.id) return
+    await nextTick()
+    // Wait for the window's opening motion to place it, then focus.
+    setTimeout(() => {
+      if (mockUI.focusComposer !== thread.id || !input.value?.isConnected) return
+      input.value.focus()
+      mockUI.focusComposer = null
+    }, 60)
+  },
+  { immediate: true }
+)
+const backdrop = useTemplateRef<HTMLElement>('backdrop')
+const picker = useTemplateRef<HTMLInputElement>('picker')
+
+// The draft lives per thread, so an undone message can be put back here from outside.
+const empty = (): MockDraft => ({ text: '', attachments: [], comments: [], excludedLayers: [] })
+const draft = computed<MockDraft>(() => ({ ...empty(), ...mockUI.drafts.get(thread.id) }))
+function update(patch: Partial<MockDraft>) {
+  mockUI.drafts.set(thread.id, { ...draft.value, ...patch })
+}
+const text = computed({ get: () => draft.value.text, set: (value: string) => update({ text: value }) })
+
+/** The selected layers go with the message, unless taken out with ×. */
+const layers = computed<MockLayerRef[]>(() =>
+  [...store.state.selectedIds]
+    .filter((id) => !draft.value.excludedLayers.includes(id))
+    .map((id) => ({ id, name: store.graph.getNode(id)?.name ?? '' }))
+    .filter((ref) => ref.name)
+)
+// A new selection brings every layer back in.
+watch(
+  () => [...store.state.selectedIds].join(),
+  () => {
+    if (draft.value.excludedLayers.length) update({ excludedLayers: [] })
+  }
+)
+
+function addFiles(list: FileList | File[] | null | undefined) {
+  const files = [...(list ?? [])]
+  if (!files.length) return
+  const added: MockAttachment[] = files.map((file) =>
+    file.type.startsWith('image/')
+      ? { name: file.name || 'image.png', kind: 'image', url: URL.createObjectURL(file) }
+      : { name: file.name, kind: 'file' }
+  )
+  update({ attachments: [...draft.value.attachments, ...added.filter((a) => !draft.value.attachments.some((b) => b.name === a.name))] })
+}
+function onPaste(event: ClipboardEvent) {
+  if (event.clipboardData?.files.length) {
+    event.preventDefault()
+    addFiles(event.clipboardData.files)
+  }
+}
+const dragging = ref(false)
+/**
+ * While an input method is composing (Japanese before it is confirmed), the text is not in the
+ * model yet, so the coloured copy behind cannot show it: show the input's own text instead.
+ */
+const composing = ref(false)
+function onDrop(event: DragEvent) {
+  dragging.value = false
+  if (event.dataTransfer?.files.length) addFiles(event.dataTransfer.files)
+}
+
+/** How long the refusal stays when you send into a thread another machine is running. */
+const REFUSAL_MS = 3500
+const refused = computed(() => mockUI.lockRefused?.threadId === thread.id ? mockUI.lockRefused : null)
+function submit() {
+  if (!text.value.trim() && !draft.value.attachments.length) return
+  if (locked) {
+    // Nothing is lost: the message stays in the composer, to send once the run ends.
+    const at = Date.now()
+    mockUI.lockRefused = { threadId: thread.id, at }
+    setTimeout(() => {
+      if (mockUI.lockRefused?.at === at) mockUI.lockRefused = null
+    }, REFUSAL_MS)
+    return
+  }
+  send(thread, 'sskyt', layers.value)
+}
+
+const caret = ref(0)
+const highlighted = ref(0)
+const dismissedAt = ref<number | null>(null)
+const targets = computed(() => mentionTargets(store))
+const query = computed(() => mentionQuery(text.value, caret.value))
+
+/** A comment as `#` offers it: its pin's layer, its writer, and its words without link syntax. */
+type CommentOption = MockCommentRef & { layer: string }
+const plain = (body: string) => body.replace(/\[(@[^\]]+)\]\([^)]*\)/g, '$1')
+const commentOptions = computed<CommentOption[]>(() =>
+  comments.threads.value
+    .filter((c) => !c.deleted && !c.resolved)
+    .map((c) => ({ id: c.id, author: c.author, text: plain(c.text), layer: c.nodeName ?? '文書' }))
+)
+
+type Suggestion = { kind: 'person'; target: MentionTarget } | { kind: 'comment'; comment: CommentOption }
+const suggestions = computed<Suggestion[]>(() => {
+  const q = query.value
+  if (!q || dismissedAt.value === q.start) return []
+  if (q.sigil === '#') {
+    const needle = q.query.toLowerCase()
+    return commentOptions.value
+      .filter((c) => !draft.value.comments.some((d) => d.id === c.id))
+      .filter((c) => `${c.author} ${c.text} ${c.layer}`.toLowerCase().includes(needle))
+      .slice(0, 8)
+      .map((comment) => ({ kind: 'comment', comment }))
+  }
+  return suggestMentions(targets.value, q.query).map((target) => ({ kind: 'person', target }))
+})
+const segments = computed(() => splitMentions(text.value, targets.value))
+watch(() => query.value?.query, () => (highlighted.value = 0))
+
+const KIND_LABEL = { agent: 'エージェント', member: 'メンバー', layer: 'レイヤー' } as const
+const KIND_HINT = { agent: '依頼する', member: '通知する', layer: '' } as const
+
+function followCaret() {
+  caret.value = input.value?.selectionStart ?? text.value.length
+  if (dismissedAt.value !== null && query.value?.start !== dismissedAt.value) dismissedAt.value = null
+}
+
+function syncScroll() {
+  if (backdrop.value && input.value) backdrop.value.scrollTop = input.value.scrollTop
+}
+
+/** Picks a suggestion: a person goes into the text, a comment above it (its `#query` leaves). */
+function pick(choice: Suggestion) {
+  const q = query.value
+  if (!q) return
+  const before = text.value.slice(0, q.start)
+  const after = text.value.slice(caret.value).replace(/^\S*/, '').replace(/^ /, '')
+  const insert = choice.kind === 'person' ? `@${choice.target.name} ` : ''
+  if (choice.kind === 'comment') {
+    const { id, author, text: body } = choice.comment
+    update({ comments: [...draft.value.comments, { id, author, text: body }] })
+  }
+  text.value = before + insert + after
+  const at = before.length + insert.length
+  caret.value = at
+  void nextTick(() => {
+    input.value?.focus()
+    input.value?.setSelectionRange(at, at)
+  })
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
+  const count = suggestions.value.length
+  if (count === 0) {
+    // Enter sends, Shift+Enter starts a new line, as in the comment box.
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      submit()
+    }
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    highlighted.value = (highlighted.value + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
+  } else if (event.key === 'Tab' || event.key === 'Enter') {
+    const target = suggestions.value[highlighted.value]
+    if (target) pick(target)
+  } else if (event.key === 'Escape') {
+    dismissedAt.value = query.value?.start ?? null
+  } else {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+function memberColor(target: MentionTarget) {
+  return target.kind === 'member' ? target.color : undefined
+}
+
+const used = computed(() => thread.session?.contextUsed ?? 0)
+const total = computed(() => thread.session?.contextTotal ?? 200_000)
+const percent = computed(() => Math.min(100, Math.round((used.value / total.value) * 100)))
+const RING = 2 * Math.PI * 7
+const dash = computed(() => `${(percent.value / 100) * RING} ${RING}`)
+function shortCount(n: number) {
+  return n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}m` : `${Math.round(n / 1000)}k`
+}
+</script>
+
+<template>
+  <footer
+    class="relative border-t border-border p-2 text-xs data-[dragging]:bg-accent/10"
+    :data-dragging="dragging || undefined"
+    @dragover.prevent="dragging = true"
+    @dragleave="dragging = false"
+    @drop.prevent="onDrop"
+  >
+    <!-- What `@` (people) or `#` (comments) offers, just above the input -->
+    <ul
+      v-if="suggestions.length"
+      role="listbox"
+      class="absolute inset-x-2 bottom-full z-20 mb-1 max-h-64 overflow-auto rounded-md border border-border bg-panel py-1 shadow-xl"
+    >
+      <template v-for="(choice, i) in suggestions" :key="choice.kind === 'person' ? choice.target.kind + choice.target.name : choice.comment.id">
+        <li
+          v-if="choice.kind === 'person' && (i === 0 || (suggestions[i - 1].kind === 'person' && (suggestions[i - 1] as { target: MentionTarget }).target.kind !== choice.target.kind))"
+          class="px-2 pt-1.5 pb-0.5 text-[0.6rem] font-semibold tracking-wide text-muted"
+        >
+          {{ KIND_LABEL[choice.target.kind] }}<span class="ms-1 font-normal">· {{ KIND_HINT[choice.target.kind] }}</span>
+        </li>
+        <li v-else-if="choice.kind === 'comment' && i === 0" class="px-2 pt-1.5 pb-0.5 text-[0.6rem] font-semibold tracking-wide text-muted">
+          コメント<span class="ms-1 font-normal">· 入力欄の上に付ける</span>
+        </li>
+        <li
+          role="option"
+          :aria-selected="i === highlighted"
+          class="mx-1 flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 data-[on]:bg-accent/25"
+          :data-on="i === highlighted || undefined"
+          @mousedown.prevent="pick(choice)"
+          @mouseenter="highlighted = i"
+        >
+          <template v-if="choice.kind === 'person'">
+            <Avatar v-if="choice.target.kind === 'agent'" :name="choice.target.name" :color="choice.target.agent.color" ai size="sm" />
+            <span
+              v-else
+              class="flex size-4 items-center justify-center rounded-full text-[0.55rem] font-semibold text-white"
+              :style="{ background: memberColor(choice.target) }"
+            >{{ choice.target.name.slice(0, 1).toUpperCase() }}</span>
+            <span class="text-surface">{{ choice.target.name }}</span>
+            <span v-if="choice.target.kind === 'agent'" class="truncate text-muted">{{ AGENT_ROLES[choice.target.name] }}</span>
+            <span v-else-if="choice.target.kind === 'member' && choice.target.you" class="text-muted">あなた</span>
+          </template>
+          <template v-else>
+            <icon-lucide-message-circle class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-surface">{{ choice.comment.text }}</span>
+              <span class="block truncate text-2xs text-muted">{{ choice.comment.author }} · {{ choice.comment.layer }}</span>
+            </span>
+          </template>
+          <kbd v-if="i === highlighted" class="ms-auto shrink-0 rounded border border-border px-1 text-[0.6rem] text-muted">Tab</kbd>
+        </li>
+      </template>
+    </ul>
+
+    <!-- Everything but mentions goes above the input: images, files, the selection, comments -->
+    <MessageContext
+      class="mb-1.5"
+      :attachments="draft.attachments"
+      :layers="layers"
+      :comments="draft.comments"
+      removable
+      @remove-attachment="(name) => update({ attachments: draft.attachments.filter((a) => a.name !== name) })"
+      @remove-layer="(id) => update({ excludedLayers: [...draft.excludedLayers, id] })"
+      @remove-comment="(id) => update({ comments: draft.comments.filter((c) => c.id !== id) })"
+    />
+    <input ref="picker" type="file" multiple class="hidden" @change="addFiles(($event.target as HTMLInputElement).files); ($event.target as HTMLInputElement).value = ''" />
+
+    <!-- Sent while another machine runs it: a pill over the conversation, light so it stands out -->
+    <Transition
+      enter-from-class="opacity-0 translate-y-2 scale-90"
+      leave-to-class="opacity-0"
+      enter-active-class="transition duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+      leave-active-class="transition duration-300"
+    >
+      <div
+        v-if="refused"
+        :key="refused.at"
+        role="status"
+        class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-surface py-1 ps-1 pe-3 text-2xs font-medium whitespace-nowrap text-panel shadow-[0_6px_24px_rgb(0_0_0/0.5)]"
+      >
+        <RunnerMark :user="thread.runner?.user ?? ''" running inverted />
+        別のマシンのエージェントが実行中
+      </div>
+    </Transition>
+
+    <!-- Mentions are drawn behind the input, which shows only its caret over them -->
+    <div class="relative rounded-lg bg-input">
+      <div
+        ref="backdrop"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 overflow-hidden rounded-lg border border-transparent px-2 py-1.5 text-xs break-words whitespace-pre-wrap text-surface"
+        :class="composing ? 'invisible' : ''"
+      >
+        <template v-for="(segment, i) in segments" :key="i">
+          <span
+            v-if="'target' in segment"
+            class="rounded-sm font-medium"
+            :class="segment.target.kind === 'layer' ? 'bg-hover' : segment.target.kind === 'member' ? 'bg-accent/25 text-primary' : ''"
+            :style="segment.target.kind === 'agent' ? { background: `${segment.target.agent.color}55` } : {}"
+          >{{ segment.text }}</span>
+          <template v-else>{{ segment.text }}</template>
+        </template>
+        <span>&#8203;</span>
+      </div>
+      <textarea
+        ref="input"
+        v-model="text"
+        class="relative block min-h-10 w-full resize-none rounded-lg border border-border bg-transparent px-2 py-1.5 text-xs break-words caret-[var(--color-surface)] outline-none placeholder:text-muted focus:border-panel-focus"
+        :class="composing ? 'text-surface' : 'text-transparent'"
+        rows="2"
+        :placeholder="'指示を入力(@ でエージェント・メンバー、# でコメント、/ でコマンド)'"
+        @input="followCaret"
+        @click="followCaret"
+        @keyup="followCaret"
+        @keydown="onKeydown"
+        @scroll="syncScroll"
+        @paste="onPaste"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
+      />
+    </div>
+
+    <div ref="menus" class="mt-1 flex items-center gap-0.5 text-2xs whitespace-nowrap text-muted">
+      <!-- Attach -->
+      <button type="button" class="rounded p-1 hover:bg-hover hover:text-surface" title="ファイルを添付(ドロップや貼り付けでも付けられます)" @click="picker?.click()">
+        <icon-lucide-plus class="size-3.5" aria-hidden="true" />
+      </button>
+
+      <!-- Narrow (docked): the three in one button, opening one menu -->
+      <div v-if="compact" class="min-w-0 flex-1">
+        <button type="button" class="flex max-w-full items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="モデル · Effort · 権限モード" @click="openMenu = openMenu === 'all' ? null : 'all'">
+          <span class="truncate">{{ session.model }} · {{ session.effort }} · {{ MODES.find((m) => m.value === session.mode)?.label }}</span>
+        </button>
+        <div v-if="openMenu === 'all'" class="absolute inset-x-2 bottom-full z-10 mb-1 rounded-md border border-border bg-panel py-1 shadow-xl">
+          <div class="flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-[0.6rem] text-muted"><icon-lucide-asterisk class="size-3" aria-hidden="true" />モデル</div>
+          <button v-for="m in MODELS_FOR" :key="m" type="button" class="flex w-full items-center gap-2 px-2 py-1 text-start text-surface hover:bg-hover" @click="session.model = m">
+            <icon-lucide-check class="size-3" :class="session.model === m ? '' : 'invisible'" aria-hidden="true" />{{ m }}
+          </button>
+          <div class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"><icon-lucide-brain class="size-3" aria-hidden="true" />Effort</div>
+          <div class="flex px-2 py-1">
+            <button
+              v-for="e in EFFORTS_FOR"
+              :key="e.value"
+              type="button"
+              class="flex-1 basis-0 border border-border py-0.5 text-center text-[0.6rem] text-muted first:rounded-s last:rounded-e hover:text-surface data-[on]:bg-accent data-[on]:text-white"
+              :data-on="session.effort === e.value || undefined"
+              @click="session.effort = e.value"
+            >{{ e.label }}</button>
+          </div>
+          <div class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"><icon-lucide-shield-check class="size-3" aria-hidden="true" />権限モード</div>
+          <button v-for="m in MODES" :key="m.value" type="button" class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.mode = m.value">
+            <icon-lucide-check class="mt-0.5 size-3 shrink-0" :class="session.mode === m.value ? '' : 'invisible'" aria-hidden="true" />
+            <span><span class="text-surface">{{ m.label }}</span><br /><span class="text-muted">{{ m.hint }}</span></span>
+          </button>
+        </div>
+      </div>
+      <template v-else>
+      <!-- Model -->
+      <div class="relative">
+        <button type="button" class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="モデル" @click="openMenu = openMenu === 'model' ? null : 'model'">
+          <icon-lucide-asterisk class="size-3.5" aria-hidden="true" />
+          <span>{{ session.model }}</span>
+          <icon-lucide-chevron-down class="size-3" aria-hidden="true" />
+        </button>
+        <ul v-if="openMenu === 'model'" class="absolute bottom-full start-0 z-10 mb-1 w-36 rounded-md border border-border bg-panel py-1 shadow-xl">
+          <li v-for="m in MODELS_FOR" :key="m">
+            <button type="button" class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.model = m; openMenu = null">
+              <icon-lucide-check class="size-3" :class="session.model === m ? '' : 'invisible'" aria-hidden="true" />{{ m }}
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Effort -->
+      <div class="relative">
+        <button type="button" class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="Effort(思考の深さ)" @click="openMenu = openMenu === 'effort' ? null : 'effort'">
+          <icon-lucide-brain class="size-3.5" aria-hidden="true" />
+          <span>{{ session.effort }}</span>
+          <icon-lucide-chevron-down class="size-3" aria-hidden="true" />
+        </button>
+        <ul v-if="openMenu === 'effort'" class="absolute bottom-full start-0 z-10 mb-1 w-28 rounded-md border border-border bg-panel py-1 shadow-xl">
+          <li v-for="e in EFFORTS_FOR" :key="e.value">
+            <button type="button" class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.effort = e.value; openMenu = null">
+              <icon-lucide-check class="size-3" :class="session.effort === e.value ? '' : 'invisible'" aria-hidden="true" />{{ e.label }}
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Permission mode -->
+      <div class="relative">
+        <button type="button" class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="権限モード" @click="openMenu = openMenu === 'mode' ? null : 'mode'">
+          <icon-lucide-shield-check class="size-3.5" aria-hidden="true" />
+          <span>{{ MODES.find((m) => m.value === session.mode)?.label }}</span>
+          <icon-lucide-chevron-down class="size-3" aria-hidden="true" />
+        </button>
+        <ul v-if="openMenu === 'mode'" class="absolute bottom-full start-0 z-10 mb-1 w-56 rounded-md border border-border bg-panel py-1 shadow-xl">
+          <li v-for="m in MODES" :key="m.value">
+            <button type="button" class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.mode = m.value; openMenu = null">
+              <icon-lucide-check class="mt-0.5 size-3 shrink-0" :class="session.mode === m.value ? '' : 'invisible'" aria-hidden="true" />
+              <span><span class="text-surface">{{ m.label }}</span><br /><span class="text-muted">{{ m.hint }}</span></span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      </template>
+      <span v-if="!compact" class="flex-1" />
+
+      <!-- Context window ring -->
+      <div class="relative" @pointerenter="showContext = true" @pointerleave="showContext = false">
+        <button type="button" class="flex items-center rounded p-1 hover:bg-hover" :title="`コンテキストウィンドウ ${percent}% 使用`">
+          <svg viewBox="0 0 18 18" class="size-4 -rotate-90">
+            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="2" />
+            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" :stroke-dasharray="dash" :class="percent > 85 ? 'text-error' : percent > 60 ? 'text-warning' : 'text-surface'" />
+          </svg>
+        </button>
+        <div v-if="showContext" class="absolute end-0 bottom-full z-10 mb-1 w-52 rounded-md border border-border bg-panel p-3 text-xs shadow-xl">
+          <div class="font-semibold text-surface">コンテキストウィンドウ</div>
+          <div class="mt-1 text-surface">{{ percent }}% 使用</div>
+          <div class="text-muted">{{ shortCount(used) }} / {{ shortCount(total) }} トークン</div>
+          <div class="mt-1 text-muted">セッションコスト: {{ thread.session?.sessionCost ?? thread.usage.cost }}</div>
+        </div>
+      </div>
+
+      <!-- Send -->
+      <button type="button" class="rounded-full bg-accent p-1.5 text-white disabled:opacity-40" title="送信" :disabled="!text.trim() && !draft.attachments.length" @click="submit">
+        <icon-lucide-arrow-up class="size-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  </footer>
+</template>

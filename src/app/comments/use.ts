@@ -12,12 +12,15 @@ import {
   resolveCommentThread
 } from '@open-pencil/scene-graph/comments'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
+import type { CommentThread } from '@open-pencil/scene-graph'
 
 import { useCollabIdentity } from '@/app/collab/identity'
 import { roomForStore } from '@/app/collab/rooms'
 import { useActiveEditorStoreRef } from '@/app/editor/active-store'
 import type { PagePoint } from '@/app/editor/pages/point'
 import { setCommentsOnCanvas } from '@/app/settings/preferences/apply'
+import { appRuntimeConfig } from '@/app/runtime/config'
+import { mockMentionPeople } from '@/app/threads/mock/mentions'
 import {
   appPreferences,
   updateCommentPreferences,
@@ -99,6 +102,7 @@ export const useComments = createGlobalState(() => {
 
   /** Whom a comment may name: the people the server lets see the document; nobody elsewhere. */
   function mentionable(): Promise<readonly MentionPerson[]> {
+    if (appRuntimeConfig.mockThreads) return Promise.resolve(mockMentionPeople())
     return kept.value?.people() ?? Promise.resolve([])
   }
 
@@ -151,6 +155,12 @@ export const useComments = createGlobalState(() => {
     const store = documentComments.store()
     if (!store || !canComment.value) return
     update(threadId, (thread) => ({ ...thread, ...commentAnchor(store.graph, thread.pageId, at) }))
+  }
+
+  /** The threads mock's own comments, written as other people would have; one with the same ID is replaced. */
+  function seedMockThread(thread: CommentThread) {
+    if (!appRuntimeConfig.mockThreads) return
+    mutate((current) => [...current.filter((t) => t.id !== thread.id), thread])
   }
 
   function reply(threadId: string, text: string) {
@@ -231,6 +241,7 @@ export const useComments = createGlobalState(() => {
     confirmDelete,
     deleteReply,
     focusThread,
-    toggleOnCanvas
+    toggleOnCanvas,
+    seedMockThread
   }
 })

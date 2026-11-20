@@ -10,6 +10,8 @@ export interface AppRuntimeConfig {
   showRulers: boolean
   collaborationTransport: CollaborationTransportMode
   collaborationRelayURL: string | null
+  /** Development only: shows the threads UI with fake data (`?mock=threads`). */
+  mockThreads: boolean
 }
 
 export function parseAppRuntimeConfig(search: string): AppRuntimeConfig {
@@ -21,7 +23,8 @@ export function parseAppRuntimeConfig(search: string): AppRuntimeConfig {
     showChrome: !params.has('no-chrome'),
     showRulers: !params.has('no-rulers'),
     collaborationTransport: params.get('collabTransport') === 'test' ? 'test' : 'default',
-    collaborationRelayURL: params.get('collabRelay')
+    collaborationRelayURL: params.get('collabRelay'),
+    mockThreads: import.meta.env.DEV && params.get('mock') === 'threads'
   }
 }
 

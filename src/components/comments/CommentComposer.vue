@@ -20,6 +20,8 @@ import {
   type PickedMention
 } from '@/app/comments/mentions/links'
 import PersonAvatar from '@/components/presence/PersonAvatar.vue'
+import MockMentionOption from '@/components/threads/MockMentionOption.vue'
+import { appRuntimeConfig } from '@/app/runtime/config'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
 
@@ -230,7 +232,8 @@ defineExpose({ focus })
         @mousedown.prevent="pick(person)"
         @mouseenter="highlighted = index"
       >
-        <PersonAvatar :name="person.name" :color="who.color(undefined)" size="sm" />
+        <MockMentionOption v-if="appRuntimeConfig.mockThreads" :account="person.id" />
+        <PersonAvatar v-else :name="person.name" :color="who.color(undefined)" size="sm" />
         <span class="truncate">{{ person.name }}</span>
       </li>
     </ul>

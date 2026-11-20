@@ -12,6 +12,8 @@ import AppDropdownMenuRoot from '@/components/ui/menu/AppDropdownMenuRoot.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
 import MenuScrollArea from '@/components/ui/menu/MenuScrollArea.vue'
 import PanelHeader from '@/components/ui/panel/PanelHeader.vue'
+import { appRuntimeConfig } from '@/app/runtime/config'
+import CommentThreadLinks from '@/components/threads/CommentThreadLinks.vue'
 
 import CommentComposer from './CommentComposer.vue'
 import CommentMessage from './CommentMessage.vue'
@@ -107,6 +109,7 @@ defineExpose({ focus: () => composer.value?.focus() })
         :at="thread.createdAt"
         :text="thread.text"
       />
+      <CommentThreadLinks v-if="appRuntimeConfig.mockThreads" :comment-id="thread.id" />
       <CommentMessage
         v-for="entry in replies"
         :key="entry.id"

@@ -45,6 +45,7 @@ import SelectionToolbar from '@/components/figjam/SelectionToolbar.vue'
 import PreparationOverlay from '@/components/preparation/canvas/PreparationOverlay.vue'
 import FollowFrame from '@/components/presence/FollowFrame.vue'
 import StatusLabelMenu from '@/components/statuses/StatusLabelMenu.vue'
+import ThreadsLayer from '@/components/threads/ThreadsLayer.vue'
 import AppDropOverlay from '@/components/ui/feedback/AppDropOverlay.vue'
 import AppContextMenuRoot from '@/components/ui/menu/AppContextMenuRoot.vue'
 import AppPopoverRoot from '@/components/ui/overlay/AppPopoverRoot.vue'
@@ -396,6 +397,11 @@ const cursor = computed(() =>
           @stop="followView.stop"
         />
         <CommentsLayer v-if="isActivePane" :canvas-el="canvasRef" :drawn="drawnView" />
+        <ThreadsLayer
+          v-if="isActivePane && appRuntimeConfig.mockThreads"
+          :canvas-el="canvasRef"
+          :drawn="drawnView"
+        />
         <PreparationOverlay
           v-if="store.state.preparation && store.state.preparation.kind !== 'font-retry'"
           :preparation="store.state.preparation"

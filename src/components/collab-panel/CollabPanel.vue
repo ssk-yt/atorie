@@ -8,6 +8,8 @@ import CollabAvatarStack from '@/components/collab-panel/CollabAvatarStack.vue'
 import CollabSharePopover from '@/components/collab-panel/CollabSharePopover.vue'
 import { provideCollabPanel } from '@/components/collab-panel/context'
 import VoiceCallControl from '@/components/voice-call/VoiceCallControl.vue'
+import { appRuntimeConfig } from '@/app/runtime/config'
+import InboxBell from '@/components/threads/InboxBell.vue'
 
 const collab = provideCollabPanel()
 const store = useEditorStore()
@@ -20,6 +22,7 @@ const cloud = computed(() => isCloudBinding(store.getStorageBinding()))
     <CollabAvatarStack />
     <VoiceCallControl v-if="collab.state.inRoom" :people="collab.callRows" />
     <div class="flex-1" />
+    <InboxBell v-if="appRuntimeConfig.mockThreads" />
     <CloudShareButton v-if="cloud" />
     <CollabSharePopover v-else />
   </div>
