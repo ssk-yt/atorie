@@ -106,6 +106,11 @@ export const threadRecordSchema = v.object({
   anchors: v.pipe(v.array(shortText(128)), v.maxLength(64)),
   title: shortText(200),
   summary: v.optional(shortText(2000)),
+  /**
+   * How the agent said its run ends (`set_thread_summary`), for the Companion to use when it does
+   * and then clear: awaiting the person, or done.
+   */
+  endState: v.optional(v.picklist(['complete', 'awaitingInput'])),
   state: threadStateSchema,
   stateReason: v.optional(shortText(200)),
   origin: threadOriginSchema,
@@ -140,7 +145,13 @@ export const threadPatchSchema = v.partial(
 export type ThreadPatch = v.InferOutput<typeof threadPatchSchema>
 
 /** Fields a patch removes: JSON carries no `undefined`, so removing one is said outright. */
-export const threadClearableSchema = v.picklist(['runner', 'stateReason', 'archived', 'summary'])
+export const threadClearableSchema = v.picklist([
+  'runner',
+  'stateReason',
+  'archived',
+  'summary',
+  'endState'
+])
 export type ThreadClearable = v.InferOutput<typeof threadClearableSchema>
 
 /** `data.thread.patch`: set `patch`, then remove `clear`. */

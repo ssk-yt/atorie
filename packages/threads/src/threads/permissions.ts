@@ -81,6 +81,8 @@ export function decide(
     if (context.mode === 'auto' && !ALWAYS_ASK.has(tool)) return { behavior: 'allow' }
     return { behavior: 'ask' }
   }
+  // Reading one of the agent's skills; which ones it has is the CLI's to enforce.
+  if (toolName === 'Skill') return { behavior: 'allow' }
   const access = FILE_TOOLS[toolName]
   if (access) {
     const path = pathOf(input)

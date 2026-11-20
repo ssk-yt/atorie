@@ -232,8 +232,9 @@ function onFilesPicked(event: Event) {
 const canStop = computed(
   () =>
     threadsLive &&
-    (thread.state === 'active' || thread.state === 'awaitingInput' || !!thread.waiting) &&
-    (!thread.runner || thread.runner.mine) &&
+    // Waiting in line here, or running here (a run waiting on a permission box is still running).
+    (!!thread.waiting ||
+      ((thread.state === 'active' || thread.state === 'awaitingInput') && !!thread.runner?.mine)) &&
     !text.value.trim() &&
     draft.value.attachments.length === 0
 )

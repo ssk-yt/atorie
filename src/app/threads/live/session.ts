@@ -36,7 +36,7 @@ import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
 import { keepLocally, keepPrefsLocally } from './local'
-import { liveModels, loadModels, modelLabel } from './models'
+import { liveModels, loadModels, loadSkills, modelLabel } from './models'
 import { commentRef, storeAttachments } from './outgoing'
 import { openThreadsRoom, type ThreadsRoom } from './room'
 import { followScheduler, setRunning } from './scheduler'
@@ -375,6 +375,7 @@ export async function companion(): Promise<CompanionClient | null> {
     listen(client)
     followScheduler(client)
     void loadModels(client)
+    void loadSkills(client)
   }
   return client
 }
@@ -526,7 +527,7 @@ export function threadAgentIdentity(chat: string): { name: string; color: Color 
   return { name: thread.agent.name, color: parseColor(thread.agent.color) }
 }
 
-export { liveModels, menuModels, modelLabel } from './models'
+export { liveModels, liveSkills, menuModels, modelLabel } from './models'
 
 /**
  * Puts threads away or brings them back in the document's threads (04 §1.2 `archived`): the app
@@ -561,6 +562,16 @@ export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
   const opened = openThreadsRoom(documentId)
   await opened.ready
   return opened
+}
+
+/**
+ * The editor a thread's MCP session works in, by its chat (the thread's hex): the open document,
+ * when the thread is one of its threads. Its calls go there without naming a document.
+ */
+export function threadChatStore(chat: string | undefined): EditorStore | undefined {
+  if (!chat || !room?.thread(`t_${chat}`)) return undefined
+  const store = useActiveEditorStoreRef().value
+  return store && threadsDocumentId(store) === room.documentId ? store : undefined
 }
 
 /** The document whose threads are open, if any. */

@@ -7,3 +7,4 @@ The Companion: one local process per machine that runs agent threads with the us
 - Never read, copy, or forward CLI credentials, e-mail addresses, or account IDs; `CliStatus` carries only whether a CLI is found and logged in and its plan name (`src/clis/claude.ts`).
 - Validate every frame with the Valibot schemas in `src/protocol/schema.ts`; malformed input gets a JSON-RPC error, never a throw that ends the socket.
 - stdout carries only the ready line; logs go to stderr.
+- A thread's agent reaches only OpenPencil's MCP server and the bundled plugin in `src/plugin`: never the person's own settings, CLAUDE.md, hooks, or claude.ai connectors (`queryOptions` in `src/runners/claude.ts`).

@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { companionRuntime } from '@/app/threads/companion/runtime'
 import { threadsLive } from '@/app/threads/enabled'
 import { deleteAgentLive, saveAgentLive } from '@/app/threads/live/agents'
-import { ensureLiveRoom, liveModels, menuModels } from '@/app/threads/live/session'
+import { ensureLiveRoom, liveModels, liveSkills, menuModels } from '@/app/threads/live/session'
 import {
   agentDef,
   agentDefs,
@@ -146,11 +146,18 @@ function has(list: 'tools' | 'skills', id: string) {
   })
 }
 const toolSwitches = TOOL_GROUPS.map((g) => ({ ...g, on: has('tools', g.id) }))
-const skillSwitches = SKILLS.map((id) => ({
-  id,
-  label: id.replace('openfigma/', ''),
-  on: has('skills', id)
-}))
+// Live, the skills the Companion ships; with a hint of what each is for.
+const skillSwitches = computed(() =>
+  (threadsLive
+    ? liveSkills().map((skill) => ({ id: skill.id, hint: skill.description }))
+    : SKILLS.map((id) => ({ id, hint: '' }))
+  ).map(({ id, hint }) => ({
+    id,
+    hint,
+    label: id.replace('openfigma/', ''),
+    on: has('skills', id)
+  }))
+)
 
 const runtime = computed({
   get: () => form.value.runtime,
@@ -366,6 +373,7 @@ async function remove() {
                   :key="skill.id"
                   as="label"
                   :label="skill.label"
+                  :description="skill.hint || undefined"
                 >
                   <AppSwitch v-model="skill.on.value" :label="skill.label" />
                 </SettingsRow>

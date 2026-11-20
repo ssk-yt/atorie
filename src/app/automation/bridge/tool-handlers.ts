@@ -15,6 +15,7 @@ import {
 import { limitToSelection } from '@/app/automation/bridge/selection-scope'
 import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { useLibraryService } from '@/app/libraries'
+import { answerThreadTool, THREAD_TOOLS } from '@/app/threads/live/tools'
 
 type FigmaFactory = (
   store: AutomationTarget['store'],
@@ -73,6 +74,9 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
   ): Promise<{ result: unknown; edited: boolean }> {
     const def = ALL_TOOLS.find((t) => t.name === toolName && isToolExposed(t, 'mcp'))
     if (!def) throw new Error(`Unknown tool: ${toolName}`)
+    // A thread's agent acting on its own thread (fork), known by its chat: the app answers.
+    if (session?.chat && THREAD_TOOLS.has(toolName))
+      return { result: answerThreadTool(session.chat, def, toolArgs), edited: false }
     const store = target.store
     const libraryService = useLibraryService()
     libraryService.bindEditor(store)

@@ -53,7 +53,7 @@ function designerTemplate(): AgentDef {
     effort: 'medium',
     mode: 'auto',
     abilities: ['read', 'edit', 'export', 'comment', 'threads'],
-    skills: [],
+    skills: ['openfigma/review', 'openfigma/comment-triage'],
     orchestrates: false,
     replyPolicy: 'never',
     maxTurns: 40,

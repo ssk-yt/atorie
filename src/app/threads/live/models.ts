@@ -42,6 +42,36 @@ export function modelLabel(id: string): string {
   return models.find((model) => model.id === id || model.aliases.includes(id))?.label ?? id
 }
 
+/** A skill an agent can be given, as the Companion lists it (03 §2.4 `skills.list`). */
+export interface LiveSkill {
+  id: string
+  name: string
+  description: string
+}
+
+const skillSchema = v.object({ id: v.string(), name: v.string(), description: v.string() })
+const skills = reactive<LiveSkill[]>([])
+
+/** The skills the Agents dialog offers; empty until the Companion has said. */
+export function liveSkills(): readonly LiveSkill[] {
+  return skills
+}
+
+/** Asks the Companion once which skills it can give an agent, for the Agents dialog. */
+export async function loadSkills(client: CompanionClient) {
+  try {
+    const answer = v.safeParse(
+      v.object({ skills: v.array(skillSchema) }),
+      await client.request('skills.list', {})
+    )
+    if (!answer.success) return
+    skills.length = 0
+    for (const skill of answer.output.skills) skills.push(skill)
+  } catch (error) {
+    console.warn('[threads] could not list the skills', error)
+  }
+}
+
 /** Asks the Companion once which models its Claude Code offers, for the composer's menu. */
 export async function loadModels(client: CompanionClient) {
   try {

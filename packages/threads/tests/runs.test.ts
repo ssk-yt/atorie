@@ -149,3 +149,26 @@ describe('keeping the CLI up', () => {
     await until(() => service.warm().length === 0)
   })
 })
+
+describe('ending as the agent says', () => {
+  test('a run the agent marked as waiting on the person ends waiting, and the mark is cleared', async () => {
+    const { app, notifications, service } = setup(() => [
+      { tool: 'mcp__openpencil__eval', input: { code: '1' } },
+      { say: 'Which color do you want?' }
+    ])
+    await startThread(service, ID)
+    await until(() => notifications.some((n) => n.method === 'permission.request'))
+    // What the app writes when the agent calls set_thread_summary with state awaitingInput.
+    const record = app.threads.get(ID)
+    if (!record) throw new Error('no record')
+    app.threads.set(ID, { ...record, summary: 'Asked for a color', endState: 'awaitingInput' })
+    const request = notifications.find((n) => n.method === 'permission.request')
+    if (request?.method !== 'permission.request') throw new Error('no request')
+    service.respondPermission({ requestId: request.params.requestId, behavior: 'allow' })
+    await until(() => notifications.some((n) => n.method === 'run.ended'))
+    await until(() => app.threads.get(ID)?.state === 'awaitingInput')
+    expect(app.threads.get(ID)?.endState).toBeUndefined()
+    expect(app.threads.get(ID)?.summary).toBe('Asked for a color')
+    await service.closeAll()
+  })
+})

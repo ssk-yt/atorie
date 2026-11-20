@@ -120,6 +120,7 @@ export function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
     `- Anchor layer IDs: ${record.anchors.length > 0 ? record.anchors.join(', ') : 'none (the whole document)'}`,
     '- Edit the document only through the openpencil MCP tools. Never use subagents.',
     '- Answer in the language the person writes in.',
+    '- When you finish, call set_thread_summary with what you did; set state to awaitingInput if the person must answer before you can go on.',
     agent.instructions ? `\n${agent.instructions}` : ''
   ].join('\n')
 }

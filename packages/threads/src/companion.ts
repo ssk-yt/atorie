@@ -135,6 +135,7 @@ export function createCompanion(options: CompanionOptions = {}) {
       'threads.interrupt',
       (params) => threads().interrupt(parse(threadsInterruptParamsSchema, params).id)
     ],
+    ['skills.list', () => threads().skills()],
     ['threads.typing', (params) => threads().typing(parse(threadsTypingParamsSchema, params))],
     ['ui.focus', (params) => threads().focus(parse(uiFocusParamsSchema, params))],
     ['settings.get', () => ({ settings: { maxParallel: threads().scheduler.ceiling } })],

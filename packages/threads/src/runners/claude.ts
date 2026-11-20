@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os'
 
 import type { ModelOption } from '#threads/protocol/schema'
+import { BUNDLED_PLUGIN } from '#threads/threads/skills'
 import {
   query,
   type EffortLevel,
@@ -24,7 +25,7 @@ import type {
 } from './types'
 
 /** Built-in tools a thread's agent may use; `canUseTool` keeps them in its working folder (03 §1.5). */
-const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep']
+const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill']
 /** Never given: delegation goes through other threads, not subagents (02 §2.9). */
 const NEVER = ['Agent', 'Task', 'Bash', 'WebFetch', 'WebSearch']
 /** What a tool's result summary keeps of its text. */
@@ -225,6 +226,9 @@ function queryOptions(
     strictMcpConfig: true,
     settings: { disableClaudeAiConnectors: true },
     includePartialMessages: true,
+    // OpenFigma's own skills, and only those the agent turns on (04 §3.3).
+    plugins: [{ type: 'local', path: BUNDLED_PLUGIN, skipMcpDiscovery: true }],
+    skills: input.skills,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },
     tools: BUILT_IN_TOOLS,
     allowedTools: input.allowedTools,

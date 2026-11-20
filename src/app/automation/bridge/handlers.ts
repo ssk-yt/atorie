@@ -31,6 +31,7 @@ import {
 } from '@/app/automation/bridge/target'
 import { createAutomationToolHandler } from '@/app/automation/bridge/tool-handlers'
 import type { EditorStore } from '@/app/editor/active-store'
+import { threadChatStore } from '@/app/threads/live/session'
 
 type FigmaFactory = (store: EditorStore, pageId?: string, signal?: AbortSignal) => FigmaAPI
 
@@ -145,7 +146,8 @@ function resolveAgentTarget(store: EditorStore, args: UnknownRecord): Automation
   // Once an app chat is gone, a late call from its agent must name a document rather than land
   // in whatever tab is in front.
   const chat = readAgentSession(args.agent)?.chat
-  const chatStore = agentChatStore(chat)
+  // An app chat's document, or an OpenFigma thread's (fork).
+  const chatStore = agentChatStore(chat) ?? threadChatStore(chat)
   const namesDocument = typeof args.document_id === 'string' && args.document_id.length > 0
   if (chat !== undefined && !chatStore && !namesDocument) {
     throw new Error(

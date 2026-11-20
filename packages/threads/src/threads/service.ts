@@ -38,6 +38,7 @@ import {
 import { createProcessIO, type Warm } from './process-io'
 import { createRecords } from './records'
 import { createScheduler, waitReason, type Scheduler } from './scheduler'
+import { bundledSkills, cliSkillNames, type SkillInfo } from './skills'
 
 export type { DocumentChannel } from './context'
 
@@ -122,6 +123,10 @@ export function createThreadService(options: ThreadServiceOptions) {
   })
   const { noteFallback, permit, written, eventsFor } = io
 
+  let bundled: Promise<SkillInfo[]> | null = null
+  /** The bundled skills, read once. */
+  const skills = () => (bundled ??= bundledSkills())
+
   let offered: Promise<ModelOption[]> | null = null
   /** The models this machine's CLI offers, asked once; asked again after a failure. */
   async function listModels(): Promise<ModelOption[]> {
@@ -196,6 +201,7 @@ export function createThreadService(options: ThreadServiceOptions) {
           .map((tool) => OPENPENCIL_PREFIX + tool),
         canUseTool: (toolName, input, { signal }) => permit(warm, toolName, input, signal),
         maxTurns: agent.maxTurns,
+        skills: cliSkillNames(agent.skills, await skills()),
         transcript: {
           load: async () =>
             history.length > 0
@@ -350,9 +356,11 @@ export function createThreadService(options: ThreadServiceOptions) {
         error: outcome.error
       }
     })
-    const state = outcome.result === 'error' ? 'error' : 'complete'
     try {
-      await patch(channel, documentId, threadId, {}, ['runner'])
+      // The agent may have said it waits on the person (`set_thread_summary`).
+      const said = (await readThread(channel, documentId, threadId).catch(() => null))?.endState
+      const state = outcome.result === 'error' ? 'error' : (said ?? 'complete')
+      await patch(channel, documentId, threadId, {}, ['runner', 'endState'])
       await setState(channel, documentId, threadId, state, outcome.error)
     } catch (error) {
       process.stderr.write(`[threads] could not record the end of ${threadId}: ${String(error)}\n`)
@@ -505,6 +513,9 @@ export function createThreadService(options: ThreadServiceOptions) {
         throw new RPCError(RPC_ERROR.badState, 'The request was already answered or timed out')
       return { ok: true }
     },
+
+    /** The skills an agent can be given (03 §2.4 `skills.list`). */
+    skills: async () => ({ skills: await skills() }),
 
     /** The models this machine's CLI offers (03 §2.4 `models.list`). */
     models: async () => ({ models: await listModels() }),
