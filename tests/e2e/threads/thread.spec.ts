@@ -112,3 +112,27 @@ test('a file sent with a message reaches the agent in its working folder', async
   await expect(threadWindow()).toContainText('attachments/notes.md (text/markdown, 7 bytes)')
   await expect(threadWindow().locator('footer')).not.toContainText('notes.md')
 })
+
+test('a thread is found by what was said in it, put away, and brought back', async () => {
+  test.setTimeout(60_000)
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  await send('ふくろうの色を調べて')
+  await expect(threadWindow()).toContainText('受け取りました: ふくろうの色を調べて')
+
+  const search = panel().getByRole('textbox', { name: 'スレッドを検索' })
+  await search.fill('ふくろう')
+  const row = panel().getByRole('listitem').filter({ hasText: 'ふくろう' }).first()
+  await expect(row).toBeVisible()
+  await row.hover()
+  await row.getByRole('button', { name: 'アーカイブ' }).click()
+  await expect(panel().getByText('「ふくろう」に合うスレッドはありません')).toBeVisible()
+
+  await panel().getByRole('button', { name: 'アーカイブ済みのスレッド' }).click()
+  const archived = panel().getByRole('listitem').filter({ hasText: 'ふくろう' }).first()
+  await archived.getByRole('button', { name: '元に戻す' }).click()
+  await panel().getByRole('button', { name: 'スレッドに戻る' }).click()
+  await expect(panel().getByRole('listitem').filter({ hasText: 'ふくろう' }).first()).toBeVisible()
+  await search.fill('')
+})

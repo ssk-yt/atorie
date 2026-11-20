@@ -122,3 +122,14 @@ describe('a thread transcript as the window shows it', () => {
     expect(shown[0]?.comments).toEqual([{ id: 'c1', author: 'mika', text: 'Low contrast' }])
   })
 })
+
+describe('how long ago a thread moved', () => {
+  test('reads as the lists write it, so they can order by it', async () => {
+    const { ageLabel } = await import('@/app/threads/live/session')
+    expect(ageLabel(10_000)).toBe('たった今')
+    expect(ageLabel(5 * 60_000)).toBe('5 分前')
+    expect(ageLabel(3 * 3_600_000)).toBe('3 時間前')
+    expect(ageLabel(30 * 3_600_000)).toBe('昨日')
+    expect(ageLabel(80 * 3_600_000)).toBe('3 日前')
+  })
+})

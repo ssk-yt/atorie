@@ -141,6 +141,17 @@ function costLabel(usd: number): string {
   return `$${usd.toFixed(2)}`
 }
 
+/** How long ago a thread last moved, as the lists write it and order by (`mock/order.ts`). */
+export function ageLabel(ms: number): string {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return 'たった今'
+  if (minutes < 60) return `${minutes} 分前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 時間前`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? '昨日' : `${days} 日前`
+}
+
 function seconds(ms: number): string {
   return `${Math.max(1, Math.round(ms / 1000))}s`
 }
@@ -218,6 +229,7 @@ function project(
   thread.title = record.title
   thread.state = record.state
   thread.stateDetail = stateDetail(record)
+  thread.updatedAtLabel = ageLabel(Date.now() - Date.parse(record.updatedAt))
   thread.waiting = record.state === 'pending' && !!record.stateReason?.startsWith('waiting:')
   thread.pendingPermission = pendingPermissionOf(record.id)
   const usage = record.usage ?? { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 }
@@ -547,6 +559,22 @@ export function threadAgentIdentity(chat: string): { name: string; color: Color 
 }
 
 export { liveModels, menuModels, modelLabel } from './models'
+
+/**
+ * Puts threads away or brings them back in the document's threads (04 §1.2 `archived`): the app
+ * writes it itself, without the Companion. A thread running now is left as it is.
+ */
+export function setArchivedLive(ids: string[], archived: { by: string; at: string } | null) {
+  if (!room) return
+  for (const id of ids) {
+    const record = room.thread(id)
+    if (!record || record.state === 'active' || record.state === 'awaitingInput') continue
+    const next: ThreadRecord = { ...record, updatedAt: new Date().toISOString() }
+    if (archived) next.archived = archived
+    else delete next.archived
+    room.putThread(next)
+  }
+}
 
 /** The document whose threads are open, if any. */
 export function liveDocumentId(): string | null {

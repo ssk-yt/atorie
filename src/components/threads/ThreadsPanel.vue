@@ -5,14 +5,13 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
 import { useLiveThreads } from '@/app/threads/live/session'
 import { agentDefs, editAgent, threadConfig } from '@/app/threads/mock/agents'
-import { archiveWithUndo } from '@/app/threads/mock/archive'
+import { archiveWithUndo, restoreArchived } from '@/app/threads/mock/archive'
 import { flyToBounds } from '@/app/threads/mock/camera'
 import { searchHits } from '@/app/threads/mock/order'
 import {
   canArchive,
   childrenOf,
   flashLine,
-  restoreThreads,
   MOCK_THREADS,
   mockUI,
   newThread,
@@ -83,7 +82,7 @@ const shownRoots = computed(() =>
 )
 
 function restore(thread: MockThread) {
-  restoreThreads([thread.id, ...childrenOf(thread.id, true).map((t) => t.id)])
+  restoreArchived([thread.id, ...childrenOf(thread.id, true).map((t) => t.id)])
 }
 function shownChildren(id: string) {
   const parent = MOCK_THREADS.find((t) => t.id === id)

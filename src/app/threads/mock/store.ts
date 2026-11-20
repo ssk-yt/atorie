@@ -903,9 +903,9 @@ export function roots(archived = false): MockThread[] {
   return MOCK_THREADS.filter((thread) => !thread.parent && !!thread.archived === archived)
 }
 
-/** A thread that is working right now cannot be put away; stop it first. */
+/** A thread at work, or waiting to start, is not put away (04 §1.2). */
 export function canArchive(thread: MockThread) {
-  return thread.state !== 'active'
+  return thread.state !== 'active' && thread.state !== 'awaitingInput' && !thread.waiting
 }
 
 /**
