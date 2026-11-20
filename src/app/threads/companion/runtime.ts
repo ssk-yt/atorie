@@ -34,19 +34,23 @@ export const companionRuntime = reactive<CompanionRuntime>({
 
 let client: CompanionClient | null = null
 
+/** The dev server's Companion token; undefined where no build defines it, as in unit tests. */
+const DEV_TOKEN: string | null =
+  typeof __OPENFIGMA_THREADS_TOKEN__ === 'string' ? __OPENFIGMA_THREADS_TOKEN__ : null
+
 /** The Companion this page can reach, or null when none was started for it. */
 function companionEndpoint(): { url: string; token: string } | null {
-  if (__OPENFIGMA_THREADS_TOKEN__ === null) return null
+  if (DEV_TOKEN === null) return null
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   return {
     url: `${scheme}://${location.host}${DEV_COMPANION_PATH}`,
-    token: __OPENFIGMA_THREADS_TOKEN__
+    token: DEV_TOKEN
   }
 }
 
 /** Whether this build can reach a Companion at all (the dev server starts one). */
 export function companionConfigured(): boolean {
-  return __OPENFIGMA_THREADS_TOKEN__ !== null
+  return DEV_TOKEN !== null
 }
 
 /**
