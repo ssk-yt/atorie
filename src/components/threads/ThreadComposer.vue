@@ -9,6 +9,7 @@ import { useCollab } from '@/app/collab/use'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
+import { sendBlockedReason } from '@/app/threads/live/availability'
 import { placeWindow, typingLive } from '@/app/threads/live/hints'
 import {
   chooseLiveSetting,
@@ -242,8 +243,13 @@ function stop() {
   void interruptLive(thread)
 }
 
+/** Why this machine cannot send now: no Companion, another version, no Claude Code. */
+const blocked = computed(() => (threadsLive ? sendBlockedReason() : null))
+
 function submit() {
   if (!text.value.trim() && !draft.value.attachments.length) return
+  // The message stays in the composer until it can go.
+  if (blocked.value) return
   if (locked) {
     // Nothing is lost: the message stays in the composer, to send once the run ends.
     const at = Date.now()
@@ -788,12 +794,15 @@ function shortCount(n: number) {
           <icon-lucide-square class="size-3.5 fill-current" aria-hidden="true" /></button
       ></Tip>
       <!-- Send -->
-      <Tip v-else label="送信"
+      <!-- Dimmed when this machine cannot run it now; the hover says why (03 §2.1) -->
+      <Tip v-else :label="blocked ?? '送信'"
         ><button
           aria-label="送信"
           type="button"
-          class="rounded-full bg-accent p-1.5 text-white disabled:opacity-40"
+          class="rounded-full bg-accent p-1.5 text-white disabled:opacity-40 aria-disabled:opacity-40"
           :disabled="!text.trim() && !draft.attachments.length"
+          :aria-disabled="!!blocked || undefined"
+          data-test-id="thread-send"
           @click="submit"
         >
           <icon-lucide-arrow-up class="size-3.5" aria-hidden="true" /></button

@@ -1,0 +1,39 @@
+import { reactive } from 'vue'
+
+import type { RunSettings } from '@open-pencil/threads/protocol'
+
+import type { MockLine, MockToolCall } from '@/app/threads/mock/store'
+
+/* What this tab knows of the threads beyond the shared data: what the Companion streams. */
+
+/** A run in progress, as its notifications stream it, until its lines are in the transcript. */
+export interface LiveRun {
+  runId: string
+  text: string
+  tools: (MockToolCall & { callId: string })[]
+  startedAt: number
+}
+
+export const live = reactive({
+  documentId: null as string | null,
+  runs: new Map<string, LiveRun>(),
+  /** How long each finished run took, shown under its reply (05 §6). */
+  durations: new Map<string, number>(),
+  /**
+   * Messages sent and not yet in the transcript: the CLI writes a message only once it starts,
+   * seconds later, and until then it shows from here, so sending never looks lost.
+   */
+  sending: new Map<string, MockLine>(),
+  /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
+  permissions: new Map<string, LivePermission[]>(),
+  /** Model, effort and mode chosen in a composer, sent with the thread's next message. */
+  choices: new Map<string, RunSettings>()
+})
+
+/** A tool call waiting for the person: what it is, and when it is denied on its own. */
+export interface LivePermission {
+  requestId: string
+  toolName: string
+  input: Record<string, unknown>
+  deadline: number
+}

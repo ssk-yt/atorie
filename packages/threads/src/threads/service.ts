@@ -5,6 +5,7 @@ import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   transcriptLineSchema,
   type AgentDef,
+  type CLIStatus,
   type ModelOption,
   type OutgoingMessage,
   type RunSettings,
@@ -70,6 +71,11 @@ export interface ThreadServiceOptions {
   scheduler?: Scheduler
   /** How long a CLI stays up after a turn; tests shorten it. */
   grace?: Partial<typeof GRACE_MS>
+  /**
+   * Whether Claude Code is here and logged in, looked at again when it was not: a run needs it
+   * (03 §2.3 `-32004`). Without it, the runner is trusted.
+   */
+  cliStatus?: () => Promise<CLIStatus>
 }
 
 /** What the Companion's log says about a thread's processes, to see the grace period work. */
@@ -381,6 +387,17 @@ export function createThreadService(options: ThreadServiceOptions) {
       await setState(channel, documentId, threadId, 'error', String(error)).catch(() => undefined)
   }
 
+  /** Refuses before anything is written when Claude Code is missing or logged out (03 §2.3). */
+  async function requireCLI() {
+    const cli = await options.cliStatus?.()
+    if (!cli || (cli.found && cli.loggedIn)) return
+    throw new RPCError(
+      RPC_ERROR.cliMissing,
+      cli.found ? 'Claude Code is not logged in' : 'Claude Code is not installed',
+      { cli: 'claude', loggedIn: cli.loggedIn }
+    )
+  }
+
   /**
    * A message for a thread: it waits for the scheduler, then runs. The answer comes at once; the
    * thread shows it waits (`pending` with the reason) until its turn starts.
@@ -394,6 +411,7 @@ export function createThreadService(options: ThreadServiceOptions) {
   ) {
     if (runs.has(record.id))
       throw new RPCError(RPC_ERROR.busy, 'This thread is already running', { reason: 'running' })
+    await requireCLI()
     const channel = channelOf(documentId)
     const agent = await readAgent(channel, documentId, record.agent)
     const runId = newRunId()
@@ -435,6 +453,7 @@ export function createThreadService(options: ThreadServiceOptions) {
 
   return {
     async create(params: ThreadsCreateParams) {
+      await requireCLI()
       const channel = channelOf(params.documentId)
       const agent = await readAgent(channel, params.documentId, params.agent)
       const now = new Date().toISOString()

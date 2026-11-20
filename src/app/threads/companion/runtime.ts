@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { reactive } from 'vue'
 
+import { BACKOFF, backoffDelay } from '@open-pencil/std/timing'
 import {
   helloResultSchema,
   PROTOCOL_VERSION,
@@ -23,16 +24,38 @@ export interface CompanionRuntime {
   hello: HelloResult | null
   /** Why it is unavailable, for the hover text. */
   reason: string | null
+  /** Counts connections made, so what listens on one can tell a new one came (03 §2.1). */
+  connections: number
 }
 
 /** The connection to this machine's Companion, which the threads UI reads. */
 export const companionRuntime = reactive<CompanionRuntime>({
   status: 'idle',
   hello: null,
-  reason: null
+  reason: null,
+  connections: 0
 })
 
 let client: CompanionClient | null = null
+/** Failed tries since the last connection, for how long the next waits. */
+let attempts = 0
+let retry: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * Tries again after a lost or failed connection, waiting longer each time (03 §2.1: the app
+ * reconnects and subscribes again). A version mismatch is not tried again: only an update helps.
+ */
+function reconnectLater(identity: { peerId: string; userName: string }) {
+  if (retry || companionRuntime.status === 'mismatch') return
+  retry = setTimeout(
+    () => {
+      retry = null
+      void startCompanion(identity)
+    },
+    backoffDelay(attempts, BACKOFF.reconnect)
+  )
+  attempts += 1
+}
 
 /** The dev server's Companion token; undefined where no build defines it, as in unit tests. */
 const DEV_TOKEN: string | null =
@@ -78,6 +101,7 @@ export async function startCompanion(identity: {
         client = null
         companionRuntime.status = 'unavailable'
         companionRuntime.reason = 'Companion との接続が切れました'
+        reconnectLater(identity)
       },
       DATA_HANDLERS
     )
@@ -92,12 +116,15 @@ export async function startCompanion(identity: {
     companionRuntime.status = 'connected'
     companionRuntime.reason = null
     client = connected
+    attempts = 0
+    companionRuntime.connections += 1
     return connected
   } catch (error) {
     const mismatch = error instanceof RPCError && error.code === RPC_ERROR.protocolMismatch
     companionRuntime.status = mismatch ? 'mismatch' : 'unavailable'
     const detail = error instanceof Error ? error.message : String(error)
     companionRuntime.reason = mismatch ? 'アプリと Companion の版が合いません' : detail
+    reconnectLater(identity)
     return null
   }
 }

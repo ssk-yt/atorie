@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { companionRuntime } from '@/app/threads/companion/runtime'
+import { companionHint } from '@/app/threads/live/availability'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 /**
@@ -45,5 +46,9 @@ const STATUS_LABEL = {
         }}</span>
       </div>
     </template>
+    <!-- What to do when this machine cannot run threads now -->
+    <p v-if="companionHint()" class="text-2xs text-warning" data-test-id="companion-hint">
+      {{ companionHint() }}
+    </p>
   </div>
 </template>

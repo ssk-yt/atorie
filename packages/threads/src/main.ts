@@ -19,14 +19,23 @@ const dataRoot =
   process.env.OPENFIGMA_THREADS_DATA ||
   join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'openfigma')
 const mcpURL = process.env.OPENFIGMA_MCP_URL
+const scripted = process.env.OPENFIGMA_THREADS_RUNNER === 'scripted'
 const companion = createCompanion({
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
-  runner:
-    process.env.OPENFIGMA_THREADS_RUNNER === 'scripted'
-      ? scriptedRunner(echoScript, {
-          startMs: Number(process.env.OPENFIGMA_THREADS_SCRIPT_START_MS ?? 0)
+  runner: scripted
+    ? scriptedRunner(echoScript, {
+        startMs: Number(process.env.OPENFIGMA_THREADS_SCRIPT_START_MS ?? 0)
+      })
+    : claudeRunner(),
+  // The stand-in is always there and logged in, wherever Claude Code is or is not.
+  ...(scripted
+    ? {
+        detectCLIs: async () => ({
+          claude: { found: true, loggedIn: true, version: 'scripted' },
+          codex: { found: false, loggedIn: false }
         })
-      : claudeRunner(),
+      }
+    : {}),
   workRoot: join(dataRoot, 'threads'),
   mcp: mcpURL ? { url: mcpURL, token: process.env.OPENFIGMA_MCP_TOKEN || null } : null
 })

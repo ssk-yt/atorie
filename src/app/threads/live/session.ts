@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { reactive, watch } from 'vue'
+import { watch } from 'vue'
 
 import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
@@ -17,7 +17,7 @@ import {
 import { useCollabIdentity } from '@/app/collab/identity'
 import { useActiveEditorStoreRef, type EditorStore } from '@/app/editor/active-store'
 import type { CompanionClient } from '@/app/threads/companion/client'
-import { startCompanion } from '@/app/threads/companion/runtime'
+import { companionClient, companionRuntime, startCompanion } from '@/app/threads/companion/runtime'
 import {
   AGENTS,
   MOCK_THREADS,
@@ -25,61 +25,29 @@ import {
   type MockCommentRef,
   type MockLayerRef,
   type MockLine,
-  type MockThread,
-  type MockToolCall
+  type MockThread
 } from '@/app/threads/mock/store'
 
 import { keepConfig, showAgents } from './agents'
 import { blobURL } from './blobs'
-import { displayLines, toolDetail, toolName } from './display'
+import { displayLines, toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
 import { keepLocally, keepPrefsLocally } from './local'
 import { liveModels, loadModels, loadSkills, modelLabel } from './models'
+import { listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
 import { openThreadsRoom, type ThreadsRoom } from './room'
 import { followScheduler, setRunning } from './scheduler'
+import { live } from './state'
 import { unsentThreads } from './unsent'
 
 /** This page's peer, as the lock and the Companion name it; new each time the app opens. */
 const PEER_ID = randomHex(8)
 
-/** A run in progress, as its notifications stream it, until its lines are in the transcript. */
-interface LiveRun {
-  runId: string
-  text: string
-  tools: (MockToolCall & { callId: string })[]
-  startedAt: number
-}
-
-const live = reactive({
-  documentId: null as string | null,
-  runs: new Map<string, LiveRun>(),
-  /** How long each finished run took, shown under its reply (05 §6). */
-  durations: new Map<string, number>(),
-  /**
-   * Messages sent and not yet in the transcript: the CLI writes a message only once it starts,
-   * seconds later, and until then it shows from here, so sending never looks lost.
-   */
-  sending: new Map<string, MockLine>(),
-  /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
-  permissions: new Map<string, LivePermission[]>(),
-  /** Model, effort and mode chosen in a composer, sent with the thread's next message. */
-  choices: new Map<string, RunSettings>()
-})
-
-/** A tool call waiting for the person: what it is, and when it is denied on its own. */
-interface LivePermission {
-  requestId: string
-  toolName: string
-  input: Record<string, unknown>
-  deadline: number
-}
-
 let room: ThreadsRoom | null = null
 let stopObserving: (() => void) | null = null
-let started = false
 
 /** Replaces a reactive list's items in place, one at a time (a spread call has a size limit). */
 function replaceItems<T>(list: T[], items: readonly T[]) {
@@ -270,114 +238,38 @@ function openRoom(documentId: string | null) {
   })()
 }
 
-const notificationSchema = v.object({ threadId: threadIdSchema, runId: v.optional(v.string()) })
-
-function listen(client: CompanionClient) {
-  const runOf = (params: unknown) => {
-    const parsed = v.safeParse(notificationSchema, params)
-    return parsed.success ? { ...parsed.output, run: live.runs.get(parsed.output.threadId) } : null
-  }
-  client.on('run.started', (params) => {
-    const at = runOf(params)
-    if (!at?.runId) return
-    live.runs.set(at.threadId, { runId: at.runId, text: '', tools: [], startedAt: Date.now() })
-    setRunning(live.runs.size)
-    refresh()
-  })
-  client.on('message.delta', (params) => {
-    const at = runOf(params)
-    const delta = v.safeParse(v.object({ kind: v.string(), text: v.string() }), params)
-    if (!at?.run || !delta.success || delta.output.kind !== 'text') return
-    at.run.text += delta.output.text
-    refresh()
-  })
-  client.on('tool.called', (params) => {
-    const at = runOf(params)
-    const call = v.safeParse(
-      v.object({ callId: v.string(), name: v.string(), input: v.unknown() }),
-      params
-    )
-    if (!at?.run || !call.success) return
-    // A paragraph break between the text before a tool call and the text after it.
-    if (at.run.text && !at.run.text.endsWith('\n\n')) at.run.text += '\n\n'
-    at.run.tools.push({
-      callId: call.output.callId,
-      name: toolName(call.output.name),
-      detail: toolDetail(call.output.input),
-      status: 'running',
-      input: JSON.stringify(call.output.input, null, 2)
-    })
-    refresh()
-  })
-  client.on('tool.result', (params) => {
-    const at = runOf(params)
-    const result = v.safeParse(
-      v.object({ callId: v.string(), ok: v.boolean(), summary: v.string() }),
-      params
-    )
-    const call = result.success
-      ? at?.run?.tools.find((tool) => tool.callId === result.output.callId)
-      : undefined
-    if (!call || !result.success) return
-    call.status = result.output.ok ? 'ok' : 'error'
-    call.output = result.output.summary
-    refresh()
-  })
-  client.on('run.ended', (params) => {
-    const at = runOf(params)
-    const ended = v.safeParse(v.object({ durationMs: v.number() }), params)
-    if (!at?.runId) return
-    if (ended.success) live.durations.set(at.runId, ended.output.durationMs)
-    live.runs.delete(at.threadId)
-    live.permissions.delete(at.threadId)
-    setRunning(live.runs.size)
-    refresh()
-  })
-  client.on('permission.request', (params) => {
-    const request = v.safeParse(permissionRequestSchema, params)
-    if (!request.success) return
-    const { threadId, requestId, toolName, input, deadline } = request.output
-    const open = live.permissions.get(threadId) ?? []
-    if (open.some((entry) => entry.requestId === requestId)) return
-    open.push({ requestId, toolName, input, deadline: Date.parse(deadline) })
-    live.permissions.set(threadId, open)
-    refresh()
-  })
-  client.on('permission.resolved', (params) => {
-    const resolved = v.safeParse(
-      v.object({ threadId: threadIdSchema, requestId: v.string() }),
-      params
-    )
-    if (!resolved.success) return
-    const { threadId, requestId } = resolved.output
-    const open = (live.permissions.get(threadId) ?? []).filter(
-      (entry) => entry.requestId !== requestId
-    )
-    if (open.length > 0) live.permissions.set(threadId, open)
-    else live.permissions.delete(threadId)
-    refresh()
-  })
-}
-
-const permissionRequestSchema = v.object({
-  threadId: threadIdSchema,
-  requestId: v.string(),
-  toolName: v.string(),
-  input: v.record(v.string(), v.unknown()),
-  deadline: v.string()
-})
-
 export async function companion(): Promise<CompanionClient | null> {
   const identity = useCollabIdentity()
   const client = await startCompanion({ peerId: PEER_ID, userName: identity.name.value })
-  if (client && !started) {
-    started = true
-    listen(client)
-    followScheduler(client)
-    void loadModels(client)
-    void loadSkills(client)
-  }
+  if (client) wire(client)
   return client
+}
+
+/** The connection the session listens on; a new one after a reconnect is listened on afresh. */
+let wired: CompanionClient | null = null
+
+/**
+ * Listens on a connection and asks it what the composer and the dialog offer. After a reconnect
+ * the Companion has forgotten this tab: the open document is subscribed again, and runs it
+ * reported before are no longer known to be going.
+ */
+function wire(client: CompanionClient) {
+  if (wired === client) return
+  const again = wired !== null
+  wired = client
+  listen(client, refresh)
+  followScheduler(client)
+  void loadModels(client)
+  void loadSkills(client)
+  if (!again) return
+  live.runs.clear()
+  live.permissions.clear()
+  setRunning(0)
+  refresh()
+  if (live.documentId)
+    void client
+      .request('threads.subscribe', { documentId: live.documentId })
+      .catch((error: unknown) => console.warn('[threads] subscribe again', error))
 }
 
 /**
@@ -400,6 +292,14 @@ export function useLiveThreads() {
       if (client && live.documentId)
         await client.request('threads.subscribe', { documentId: live.documentId })
     })()
+    // A connection made by a reconnect, when nothing here asked for it.
+    watch(
+      () => companionRuntime.connections,
+      () => {
+        const client = companionClient()
+        if (client) wire(client)
+      }
+    )
   }
 }
 

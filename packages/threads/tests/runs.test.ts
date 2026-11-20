@@ -172,3 +172,19 @@ describe('ending as the agent says', () => {
     await service.closeAll()
   })
 })
+
+describe('without Claude Code', () => {
+  for (const [said, status] of [
+    ['is not installed', { found: false, loggedIn: false }],
+    ['is not logged in', { found: true, loggedIn: false }]
+  ] as const)
+    test(`refuses to run when it ${said}`, async () => {
+      const { app, service } = setup(undefined, { cliStatus: async () => status })
+      await expect(startThread(service, ID)).rejects.toMatchObject({
+        code: -32004,
+        data: { cli: 'claude', loggedIn: false }
+      })
+      // Nothing is written: the thread stays unsent in the app.
+      expect(app.threads.has(ID)).toBe(false)
+    })
+})

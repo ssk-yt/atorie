@@ -57,6 +57,14 @@ export function createCompanion(options: CompanionOptions = {}) {
   const detectCLIs =
     options.detectCLIs ??
     (async () => ({ claude: await claudeStatus(), codex: { found: false, loggedIn: false } }))
+  // What the CLIs were when last looked at; a missing or logged-out one is looked at again.
+  let clis: Promise<{ claude: CLIStatus; codex: CLIStatus }> | null = null
+  const currentCLIs = async () => {
+    const known = clis ? await clis : null
+    if (known?.claude.found && known.claude.loggedIn) return known
+    clis = detectCLIs()
+    return clis
+  }
   const connections = new Set<Connection>()
   const writers = new Map<string, Connection>()
   const subscribers = new Map<string, Set<Connection>>()
@@ -72,6 +80,7 @@ export function createCompanion(options: CompanionOptions = {}) {
         },
         workRoot: options.workRoot ?? '/tmp/openfigma-threads',
         mcp: options.mcp ?? null,
+        cliStatus: async () => (await currentCLIs()).claude,
         readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(options.mcp ?? null),
         permissionTimeoutMs: options.permissionTimeoutMs,
         get peer() {
@@ -108,7 +117,7 @@ export function createCompanion(options: CompanionOptions = {}) {
         return {
           protocol: PROTOCOL_VERSION,
           companionVersion: COMPANION_VERSION,
-          clis: await detectCLIs(),
+          clis: await currentCLIs(),
           limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL }
         }
       }
