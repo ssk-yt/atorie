@@ -2,6 +2,7 @@ import { claudeStatus } from '#threads/clis/claude'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   helloParamsSchema,
+  modelsListParamsSchema,
   permissionRespondParamsSchema,
   PROTOCOL_VERSION,
   threadsCreateParamsSchema,
@@ -130,6 +131,14 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'threads.interrupt',
       (params) => threads().interrupt(parse(threadsInterruptParamsSchema, params).id)
+    ],
+    [
+      'models.list',
+      (params) => {
+        // Codex is not wired yet (03 §3.3): it offers nothing.
+        if (parse(modelsListParamsSchema, params).cli !== 'claude') return { models: [] }
+        return threads().models()
+      }
     ],
     [
       'permission.respond',

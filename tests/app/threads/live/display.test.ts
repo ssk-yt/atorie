@@ -77,4 +77,21 @@ describe('a thread transcript as the window shows it', () => {
     )
     expect(shown[1]?.tools?.[0]?.status).toBe('error')
   })
+
+  test("words a model fallback the Companion noted, by the models' names", () => {
+    const shown = displayLines(
+      [
+        line('system', [], {
+          raw: '{"type":"system"}',
+          notice: { kind: 'modelFallback', from: 'claude-opus-9', to: 'claude-opus-5-5' }
+        })
+      ],
+      'designer',
+      () => undefined,
+      (id) => (id === 'claude-opus-5-5' ? 'Opus 5.5' : id)
+    )
+    expect(shown).toEqual([
+      { role: 'system', author: '', text: 'claude-opus-9 が使えないため Opus 5.5 で実行' }
+    ])
+  })
 })

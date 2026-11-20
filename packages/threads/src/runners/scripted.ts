@@ -1,4 +1,27 @@
+import type { ModelOption } from '#threads/protocol/schema'
+
 import type { Runner, RunEvents, RunInput, RunResult, SessionEntry } from './types'
+
+/** The models the stand-in offers: two, so a test can pick one and see a missing one replaced. */
+export const SCRIPTED_MODELS: ModelOption[] = [
+  {
+    id: 'scripted-large',
+    label: 'Scripted L',
+    aliases: ['large'],
+    efforts: ['low', 'medium', 'high'],
+    defaultEffort: 'medium'
+  },
+  {
+    id: 'scripted-small',
+    label: 'Scripted S',
+    aliases: ['small'],
+    efforts: ['low', 'medium'],
+    defaultEffort: 'low'
+  }
+]
+/** Tokens the stand-in counts per character it reads or writes, for the context ring. */
+const TOKENS_PER_CHAR = 50
+const SCRIPTED_WINDOW = 200_000
 
 /** One thing a scripted agent does: say some text, or call a tool and get its result. */
 export type ScriptStep =
@@ -24,6 +47,7 @@ export function scriptedRunner(
   // How long it takes to start before it writes anything, as a CLI takes seconds to.
   const startMs = options.startMs ?? 0
   return {
+    models: async () => SCRIPTED_MODELS,
     start(input: RunInput, events: RunEvents) {
       const stop = new AbortController()
       const wait = () =>
@@ -89,6 +113,15 @@ export function scriptedRunner(
             ])
           ])
         }
+        // Context grows with the conversation, so the ring moves from run to run.
+        const written = input.prompt.length * TOKENS_PER_CHAR
+        events.usage({
+          inputTokens: written,
+          outputTokens: written,
+          costUsd: 0.01,
+          contextUsed: Math.min(SCRIPTED_WINDOW, (history.length + 2) * 1000 + written),
+          contextWindow: SCRIPTED_WINDOW
+        })
         return { result: 'success' }
       })()
       return {

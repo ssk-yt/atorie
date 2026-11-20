@@ -117,6 +117,17 @@ export const threadRecordSchema = v.object({
     codex: v.optional(v.object({ id: shortText(128) }))
   }),
   archived: v.optional(v.object({ by: shortText(128), at: v.string() })),
+  /** What the thread's runs used, and how full its context was after the last one (05 §5.5). */
+  usage: v.optional(
+    v.object({
+      inputTokens: v.number(),
+      outputTokens: v.number(),
+      costUsd: v.number(),
+      runs: v.number(),
+      contextUsed: v.optional(v.number()),
+      contextWindow: v.optional(v.number())
+    })
+  ),
   createdBy: shortText(128),
   createdAt: v.string(),
   updatedAt: v.string()
@@ -171,7 +182,16 @@ export const transcriptLineSchema = v.object({
   ts: v.string(),
   raw: v.pipe(v.string(), v.maxLength(MAX_LINE_BYTES)),
   images: v.optional(v.array(shortText(64))),
-  attachments: v.optional(outgoingMessageSchema)
+  attachments: v.optional(outgoingMessageSchema),
+  /**
+   * A line the Companion wrote, not the CLI: the app words it, and it never goes back to the CLI
+   * on resume. `raw` holds an empty system entry.
+   */
+  notice: v.optional(
+    v.variant('kind', [
+      v.object({ kind: v.literal('modelFallback'), from: shortText(128), to: shortText(128) })
+    ])
+  )
 })
 export type TranscriptLine = v.InferOutput<typeof transcriptLineSchema>
 
@@ -226,6 +246,20 @@ export const threadsInterruptParamsSchema = v.object({
   documentId: shortText(128),
   id: threadIdSchema
 })
+
+/** One model a CLI offers on this machine (03 §2.4 `models.list`). */
+export const modelOptionSchema = v.object({
+  /** The canonical model ID (`claude-opus-5-5`). */
+  id: shortText(128),
+  label: shortText(64),
+  /** Short names the CLI also takes for it (`opus`). */
+  aliases: v.array(shortText(64)),
+  efforts: v.array(shortText(32)),
+  defaultEffort: v.optional(shortText(32))
+})
+export type ModelOption = v.InferOutput<typeof modelOptionSchema>
+
+export const modelsListParamsSchema = v.object({ cli: cliNameSchema })
 
 /** The person's answer to a permission box (03 §2.4 `permission.respond`). */
 export const permissionRespondParamsSchema = v.object({
@@ -294,6 +328,17 @@ export type ThreadNotification =
         callId: string
         ok: boolean
         summary: string
+      }
+    }
+  | {
+      method: 'context.usage'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        used: number
+        window: number
+        costUsd: number
       }
     }
   | {

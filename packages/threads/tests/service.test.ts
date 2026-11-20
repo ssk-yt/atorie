@@ -26,7 +26,7 @@ const AGENT: AgentDef = {
   description: 'test',
   color: '#7c3aed',
   runtime: 'claude',
-  model: 'claude-opus-5-5',
+  model: 'scripted-large',
   effort: 'medium',
   mode: 'auto',
   abilities: ['read', 'edit'],
@@ -107,6 +107,7 @@ function setup(
   const runner = scriptedRunner(script, { stepMs: 1 })
   const service = createThreadService({
     runner: {
+      models: runner.models,
       start: (input, events) => {
         inputs.push(input)
         return runner.start(input, events)
@@ -369,5 +370,83 @@ describe('permissions', () => {
     expect(() =>
       service.respondPermission({ requestId: 'q_00000000', behavior: 'allow' })
     ).toThrow()
+  })
+})
+
+describe('models and usage', () => {
+  test('a model this machine lacks runs on the nearest, and the conversation says so', async () => {
+    const { app, notifications, inputs, service } = setup()
+    await service.create({
+      documentId: DOC,
+      id: ID,
+      agent: AGENT.id,
+      anchors: [],
+      origin: { kind: 'user', by: 'sskyt' },
+      title: 'Opus',
+      author: 'sskyt',
+      firstMessage: { text: 'hi' },
+      settings: { model: 'claude-opus-5-5' }
+    })
+    await settle(notifications)
+    // The thread asks for claude-opus-5-5; the stand-in offers only its own two.
+    expect(inputs[0]?.model).toBe('scripted-large')
+    const started = notifications.find((n) => n.method === 'run.started')
+    expect(started?.method === 'run.started' && started.params.model).toBe('scripted-large')
+    const notice = (app.lines.get(ID) ?? []).find((line) => line.notice)
+    expect(notice?.notice).toEqual({
+      kind: 'modelFallback',
+      from: 'claude-opus-5-5',
+      to: 'scripted-large'
+    })
+    // The thread keeps the model it asked for.
+    expect(app.threads.get(ID)?.settings.model).toBe('claude-opus-5-5')
+
+    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'again' } })
+    await settle(notifications, 2)
+    // Notices never go back to the CLI.
+    const resumed = (await inputs[1]?.transcript.load()) ?? []
+    expect(resumed.some((entry) => entry.uuid === notice?.uuid)).toBe(false)
+  })
+
+  test('a chosen alias and an effort the model lacks are read as the model offers them', async () => {
+    const { notifications, inputs, service } = setup()
+    await service.create({
+      documentId: DOC,
+      id: ID,
+      agent: AGENT.id,
+      anchors: [],
+      origin: { kind: 'user', by: 'sskyt' },
+      title: 'Small',
+      author: 'sskyt',
+      firstMessage: { text: 'hi' },
+      settings: { model: 'small', effort: 'high' }
+    })
+    await settle(notifications)
+    expect(inputs[0]?.model).toBe('scripted-small')
+    expect(inputs[0]?.effort).toBe('low')
+    expect(
+      notifications.some((n) => n.method === 'message.completed' && n.params.line.notice)
+    ).toBe(false)
+  })
+
+  test("each run adds to the thread's usage and reports its context", async () => {
+    const { app, notifications, service } = setup()
+    await start(service, 'auto')
+    await settle(notifications)
+    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'more' } })
+    await settle(notifications, 2)
+    const usage = app.threads.get(ID)?.usage
+    expect(usage?.runs).toBe(2)
+    expect(usage?.costUsd).toBeCloseTo(0.02)
+    expect(usage?.contextWindow).toBe(200_000)
+    const reports = notifications.flatMap((n) => (n.method === 'context.usage' ? [n.params] : []))
+    expect(reports).toHaveLength(2)
+    expect(reports[1]?.used).toBeGreaterThan(reports[0]?.used ?? Infinity)
+  })
+
+  test('lists the models the CLI offers', async () => {
+    const { service } = setup()
+    const { models } = await service.models()
+    expect(models.map((model) => model.id)).toEqual(['scripted-large', 'scripted-small'])
   })
 })

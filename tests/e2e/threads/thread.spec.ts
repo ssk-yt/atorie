@@ -65,3 +65,35 @@ test('a call that needs permission waits for the box and goes on once answered',
   await expect(box).toBeHidden()
   await expect(threadWindow().getByText('eval の呼び出しが終わりました。')).toHaveCount(2)
 })
+
+test('the composer runs the next message on the chosen model, and the ring fills', async () => {
+  test.setTimeout(60_000)
+  await panel().getByText('スレッド', { exact: true }).click()
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  const footer = threadWindow().locator('footer')
+
+  // The stand-in offers two models; the agent's `opus` is not one of them.
+  await footer.getByRole('button', { name: 'opus' }).click()
+  await expect(footer.locator('ul').first()).toContainText('Scripted L')
+  await footer.locator('ul').first().getByRole('button', { name: 'Scripted S' }).click()
+  await expect(footer).toContainText('Scripted S')
+  await send('こんにちは')
+  await expect(threadWindow()).toContainText('受け取りました: こんにちは')
+  await expect(threadWindow()).not.toContainText('が使えないため')
+  await expect(footer.getByTestId('context-ring')).not.toHaveAttribute(
+    'aria-label',
+    'コンテキストウィンドウ 0% 使用'
+  )
+})
+
+test('a model this machine lacks runs on the nearest, and the conversation says so', async () => {
+  test.setTimeout(60_000)
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  await send('こんにちは')
+  await expect(threadWindow()).toContainText('opus が使えないため Scripted L で実行')
+  await expect(threadWindow()).toContainText('受け取りました: こんにちは')
+})

@@ -6,7 +6,14 @@ import { useCollabIdentity } from '@/app/collab/identity'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
-import { chooseLiveMode, interruptLive } from '@/app/threads/live/session'
+import {
+  chooseLiveSetting,
+  interruptLive,
+  liveModels,
+  liveSession,
+  menuModels,
+  modelLabel
+} from '@/app/threads/live/session'
 import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
   AGENT_ROLES,
@@ -42,10 +49,34 @@ const {
   compact = false
 } = defineProps<{ thread: MockThread; locked?: boolean; compact?: boolean }>()
 
-// The models and effort levels come from the CLI the thread's agent runs on.
+// The models and effort levels come from the CLI the thread's agent runs on: live, what this
+// machine's Claude Code offers; in the mock, a fixed list.
 const runtime = computed(() => runtimeOf(thread.agent.name))
-const MODELS_FOR = computed(() => MODELS[runtime.value])
-const EFFORTS_FOR = computed(() => EFFORTS[runtime.value])
+const MODELS_FOR = computed(() =>
+  threadsLive
+    ? menuModels(session.value.model).map((model) => ({ id: model.id, label: model.label }))
+    : MODELS[runtime.value].map((name) => ({ id: name, label: name }))
+)
+const EFFORTS_FOR = computed(() => {
+  if (!threadsLive) return EFFORTS[runtime.value]
+  const model = liveModels().find(
+    (option) => option.id === session.value.model || option.aliases.includes(session.value.model)
+  )
+  return (model?.efforts ?? EFFORTS.claude.map((effort) => effort.value)).map((effort) => ({
+    value: effort,
+    label: effort
+  }))
+})
+/** The chosen model's name: live models are chosen by ID. */
+const shownModel = computed(() =>
+  threadsLive ? modelLabel(session.value.model) : session.value.model
+)
+/** Whether a menu row is the chosen model (live, the thread may name it by an alias). */
+function isChosenModel(id: string) {
+  return threadsLive
+    ? modelLabel(session.value.model) === modelLabel(id)
+    : session.value.model === id
+}
 const MODES = [
   { value: 'auto', label: 'Auto', hint: '設計ツールは自動許可、それ以外は確認' },
   { value: 'ask', label: 'Ask', hint: '編集のたびに確認' },
@@ -53,11 +84,13 @@ const MODES = [
 ] as const
 
 const def = agentDef(thread.agent.name)
-const session = reactive({
+// The mock keeps its choices here; live ones go with the thread's next message.
+const mockSession = reactive({
   model: thread.session?.model ?? def?.model ?? MODELS[runtimeOf(thread.agent.name)][0],
   effort: (thread.session?.effort ?? def?.effort ?? 'medium') as string,
   mode: thread.session?.mode ?? 'auto'
 })
+const session = computed(() => (threadsLive ? liveSession(thread) : mockSession))
 const openMenu = ref<'model' | 'effort' | 'mode' | 'all' | null>(null)
 const menus = useTemplateRef<HTMLElement>('menus')
 onClickOutside(menus, () => {
@@ -153,20 +186,14 @@ const FOCUS_AFTER_OPEN_MS = 60
 const refused = computed(() =>
   mockUI.lockRefused?.threadId === thread.id ? mockUI.lockRefused : null
 )
-/** A choice from the model, effort, or mode menu, which then closes. */
-function choose(key: 'model' | 'effort' | 'mode', value: string) {
-  if (key === 'mode') {
-    if (value === 'auto' || value === 'ask' || value === 'plan') session.mode = value
-  } else session[key] = value
-  openMenu.value = null
+/** A choice from the model, effort, or mode menu; `close` closes the menu after it. */
+function choose(key: 'model' | 'effort' | 'mode', value: string, close = true) {
+  if (threadsLive) chooseLiveSetting(thread, key, value)
+  else if (key === 'mode') {
+    if (value === 'auto' || value === 'ask' || value === 'plan') mockSession.mode = value
+  } else mockSession[key] = value
+  if (close) openMenu.value = null
 }
-// The mode goes with the next message; model and effort follow in 2-2.
-watch(
-  () => session.mode,
-  (mode) => {
-    if (threadsLive) chooseLiveMode(thread, mode)
-  }
-)
 
 /** Files picked with +: added, and the input cleared so the same file can be picked again. */
 function onFilesPicked(event: Event) {
@@ -504,7 +531,7 @@ function shortCount(n: number) {
             @click="openMenu = openMenu === 'all' ? null : 'all'"
           >
             <span class="truncate"
-              >{{ session.model }} · {{ session.effort }} ·
+              >{{ shownModel }} · {{ session.effort }} ·
               {{ MODES.find((m) => m.value === session.mode)?.label }}</span
             >
           </button></Tip
@@ -518,16 +545,16 @@ function shortCount(n: number) {
           </div>
           <button
             v-for="m in MODELS_FOR"
-            :key="m"
+            :key="m.id"
             type="button"
             class="flex w-full items-center gap-2 px-2 py-1 text-start text-surface hover:bg-hover"
-            @click="session.model = m"
+            @click="choose('model', m.id, false)"
           >
             <icon-lucide-check
               class="size-3"
-              :class="session.model === m ? '' : 'invisible'"
+              :class="isChosenModel(m.id) ? '' : 'invisible'"
               aria-hidden="true"
-            />{{ m }}
+            />{{ m.label }}
           </button>
           <div
             class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"
@@ -541,7 +568,7 @@ function shortCount(n: number) {
               type="button"
               class="flex-1 basis-0 border border-border py-0.5 text-center text-[0.6rem] text-muted first:rounded-s last:rounded-e hover:text-surface data-[on]:bg-accent data-[on]:text-white"
               :data-on="session.effort === e.value || undefined"
-              @click="session.effort = e.value"
+              @click="choose('effort', e.value, false)"
             >
               {{ e.label }}
             </button>
@@ -556,7 +583,7 @@ function shortCount(n: number) {
             :key="m.value"
             type="button"
             class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover"
-            @click="session.mode = m.value"
+            @click="choose('mode', m.value, false)"
           >
             <icon-lucide-check
               class="mt-0.5 size-3 shrink-0"
@@ -580,24 +607,24 @@ function shortCount(n: number) {
               @click="openMenu = openMenu === 'model' ? null : 'model'"
             >
               <icon-lucide-asterisk class="size-3.5" aria-hidden="true" />
-              <span>{{ session.model }}</span>
+              <span>{{ shownModel }}</span>
               <icon-lucide-chevron-down class="size-3" aria-hidden="true" /></button
           ></Tip>
           <ul
             v-if="openMenu === 'model'"
             class="absolute bottom-full inset-s-0 z-10 mb-1 w-36 rounded-md border border-border bg-panel py-1 shadow-xl"
           >
-            <li v-for="m in MODELS_FOR" :key="m">
+            <li v-for="m in MODELS_FOR" :key="m.id">
               <button
                 type="button"
                 class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover"
-                @click="choose('model', m)"
+                @click="choose('model', m.id)"
               >
                 <icon-lucide-check
                   class="size-3"
-                  :class="session.model === m ? '' : 'invisible'"
+                  :class="isChosenModel(m.id) ? '' : 'invisible'"
                   aria-hidden="true"
-                />{{ m }}
+                />{{ m.label }}
               </button>
             </li>
           </ul>
@@ -675,33 +702,36 @@ function shortCount(n: number) {
 
       <!-- Context window ring -->
       <div class="relative" @pointerenter="showContext = true" @pointerleave="showContext = false">
-        <Tip :label="`コンテキストウィンドウ ${percent}% 使用`"
-          ><button type="button" class="flex items-center rounded p-1 hover:bg-hover">
-            <svg viewBox="0 0 18 18" class="size-4 -rotate-90">
-              <circle
-                cx="9"
-                cy="9"
-                r="7"
-                fill="none"
-                stroke="currentColor"
-                stroke-opacity="0.25"
-                stroke-width="2"
-              />
-              <circle
-                cx="9"
-                cy="9"
-                r="7"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                :stroke-dasharray="dash"
-                :class="
-                  percent > 85 ? 'text-error' : percent > 60 ? 'text-warning' : 'text-surface'
-                "
-              />
-            </svg></button
-        ></Tip>
+        <!-- No tooltip: hovering opens the fuller popover below -->
+        <button
+          type="button"
+          class="flex items-center rounded p-1 hover:bg-hover"
+          :aria-label="`コンテキストウィンドウ ${percent}% 使用`"
+          data-test-id="context-ring"
+        >
+          <svg viewBox="0 0 18 18" class="size-4 -rotate-90">
+            <circle
+              cx="9"
+              cy="9"
+              r="7"
+              fill="none"
+              stroke="currentColor"
+              stroke-opacity="0.25"
+              stroke-width="2"
+            />
+            <circle
+              cx="9"
+              cy="9"
+              r="7"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              :stroke-dasharray="dash"
+              :class="percent > 85 ? 'text-error' : percent > 60 ? 'text-warning' : 'text-surface'"
+            />
+          </svg>
+        </button>
         <div
           v-if="showContext"
           class="absolute inset-e-0 bottom-full z-10 mb-1 w-52 rounded-md border border-border bg-panel p-3 text-xs shadow-xl"

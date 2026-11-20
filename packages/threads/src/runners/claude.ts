@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os'
+
+import type { ModelOption } from '#threads/protocol/schema'
 import {
   query,
   type EffortLevel,
@@ -7,7 +10,7 @@ import {
   type SessionStore
 } from '@anthropic-ai/claude-agent-sdk'
 
-import type { Runner, RunEvents, RunInput, RunResult } from './types'
+import type { Runner, RunEvents, RunInput, RunResult, RunUsage } from './types'
 
 /** Built-in tools a thread's agent may use; `canUseTool` keeps them in its working folder (03 §1.5). */
 const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep']
@@ -63,6 +66,84 @@ function reportMessage(message: SDKMessage, events: RunEvents) {
   }
 }
 
+const num = (value: unknown) => (typeof value === 'number' ? value : 0)
+
+/** The context after an assistant message: everything it read, cached or not, and what it wrote. */
+function contextOf(message: SDKMessage): number | null {
+  if (message.type !== 'assistant') return null
+  const usage: unknown = message.message.usage
+  if (!isRecord(usage)) return null
+  return (
+    num(usage.input_tokens) +
+    num(usage.cache_read_input_tokens) +
+    num(usage.cache_creation_input_tokens) +
+    num(usage.output_tokens)
+  )
+}
+
+/** The run's totals from its result, with the context the last turn left. */
+function usageOf(message: SDKMessage, contextUsed: number): RunUsage | null {
+  if (message.type !== 'result') return null
+  const usage: Record<string, unknown> = isRecord(message.usage) ? message.usage : {}
+  let contextWindow = 0
+  for (const model of Object.values(message.modelUsage))
+    contextWindow = Math.max(contextWindow, model.contextWindow)
+  return {
+    inputTokens:
+      num(usage.input_tokens) +
+      num(usage.cache_read_input_tokens) +
+      num(usage.cache_creation_input_tokens),
+    outputTokens: num(usage.output_tokens),
+    costUsd: message.total_cost_usd,
+    contextUsed,
+    contextWindow
+  }
+}
+
+/**
+ * The models Claude Code offers this login, newest first, each once: the CLI lists a model under
+ * its alias (`opus`) and again under its ID, and `default` repeats one of them.
+ */
+async function claudeModels(executable?: string): Promise<ModelOption[]> {
+  const abort = new AbortController()
+  const closed = new Promise<void>((resolve) => {
+    abort.signal.addEventListener('abort', () => resolve(), { once: true })
+  })
+  // A session that never sends a message: it only answers what the CLI offers.
+  async function* idle(): AsyncGenerator<SDKUserMessage> {
+    await closed
+    yield* []
+  }
+  const options: Options = { abortController: abort, settingSources: [], cwd: tmpdir() }
+  if (executable) options.pathToClaudeCodeExecutable = executable
+  const session = query({ prompt: idle(), options })
+  try {
+    const listed = await session.supportedModels()
+    const byId = new Map<string, ModelOption>()
+    for (const model of listed) {
+      if (model.value === 'default') continue
+      const id = model.resolvedModel ?? model.value
+      const efforts = model.supportedEffortLevels ?? []
+      const known = byId.get(id)
+      if (known) {
+        if (model.value !== id && !known.aliases.includes(model.value))
+          known.aliases.push(model.value)
+        continue
+      }
+      byId.set(id, {
+        id,
+        label: model.displayName,
+        aliases: model.value === id ? [] : [model.value],
+        efforts,
+        ...(efforts.includes('medium') ? { defaultEffort: 'medium' } : {})
+      })
+    }
+    return [...byId.values()]
+  } finally {
+    abort.abort()
+  }
+}
+
 const EFFORTS = new Set<string>(['low', 'medium', 'high', 'xhigh', 'max'])
 const isEffort = (value: string): value is EffortLevel => EFFORTS.has(value)
 
@@ -115,6 +196,7 @@ function queryOptions(
  */
 export function claudeRunner(options: { executable?: string } = {}): Runner {
   return {
+    models: () => claudeModels(options.executable),
     start(input: RunInput, events: RunEvents) {
       const abort = new AbortController()
       const store: SessionStore = {
@@ -146,8 +228,12 @@ export function claudeRunner(options: { executable?: string } = {}): Runner {
       })
       const done = (async (): Promise<RunResult> => {
         try {
+          let contextUsed = 0
           for await (const message of stream) {
             reportMessage(message, events)
+            contextUsed = contextOf(message) ?? contextUsed
+            const usage = usageOf(message, contextUsed)
+            if (usage) events.usage(usage)
             if (message.type === 'result') {
               if (message.subtype === 'success') return { result: 'success' }
               if (message.subtype === 'error_max_turns') return { result: 'maxTurns' }

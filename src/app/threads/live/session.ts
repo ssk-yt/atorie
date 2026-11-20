@@ -5,9 +5,12 @@ import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { randomHex } from '@open-pencil/std/random'
 import {
+  modelOptionSchema,
   permissionModeSchema,
   threadIdSchema,
+  type ModelOption,
   type PermissionMode,
+  type RunSettings,
   type ThreadRecord,
   type TranscriptLine
 } from '@open-pencil/threads/protocol'
@@ -54,8 +57,10 @@ const live = reactive({
   sending: new Map<string, MockLine>(),
   /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
   permissions: new Map<string, LivePermission[]>(),
-  /** Modes chosen in a composer, sent with the thread's next message (`RunSettings`). */
-  modes: new Map<string, PermissionMode>()
+  /** Model, effort and mode chosen in a composer, sent with the thread's next message. */
+  choices: new Map<string, RunSettings>(),
+  /** The models this machine's Claude Code offers (03 §2.4 `models.list`). */
+  models: [] as ModelOption[]
 })
 
 /** A tool call waiting for the person: what it is, and when it is denied on its own. */
@@ -102,37 +107,82 @@ function stateDetail(record: ThreadRecord): string {
   return reason ?? record.summary ?? STATE_DETAIL[record.state]
 }
 
-/** The mode a thread's agent starts in, when the thread has not chosen one. */
-function agentMode(record: ThreadRecord): PermissionMode {
-  return room?.agents().find((agent) => agent.id === record.agent)?.mode ?? 'auto'
+/** How large a context the ring assumes before a run has said. */
+const DEFAULT_CONTEXT_WINDOW = 200_000
+
+/**
+ * The model, effort and mode a thread's next message runs with (05 §5.5): what its composer chose,
+ * else what the thread ran with, else its agent's.
+ */
+export function liveSession(thread: MockThread): {
+  model: string
+  effort: string
+  mode: PermissionMode
+} {
+  const record = room?.thread(thread.id) ?? null
+  const agents = room?.agents() ?? []
+  const agent =
+    agents.find((candidate) => candidate.id === record?.agent) ??
+    agents.find((candidate) => candidate.name === thread.agent.name)
+  const fallback: Required<RunSettings> = {
+    model: agent?.model ?? 'opus',
+    effort: agent?.effort ?? 'medium',
+    mode: agent?.mode ?? 'auto'
+  }
+  return { ...fallback, ...record?.settings, ...live.choices.get(thread.id) }
 }
 
-function sessionDefaults(): NonNullable<MockThread['session']> {
-  return {
-    model: '',
-    effort: '',
-    mode: 'auto',
-    contextUsed: 0,
-    contextTotal: 200_000,
-    sessionCost: '$0.00'
+/** Claude's model families, strongest first, as the composer's menu orders them. */
+const FAMILIES = ['fable', 'opus', 'sonnet', 'haiku']
+
+/** The models the CLI offers; empty until the Companion has said. */
+export function liveModels(): readonly ModelOption[] {
+  return live.models
+}
+
+/**
+ * The models the composer's menu offers (05 §5.5): the newest of each family, strongest first,
+ * and the chosen one if it is an older model. The CLI lists the newest of a family first.
+ */
+export function menuModels(chosen: string): ModelOption[] {
+  // A model of no known family is a family of its own, after the known ones.
+  const rank = (model: ModelOption) => {
+    const index = FAMILIES.findIndex((name) => model.id.includes(name))
+    return index === -1 ? FAMILIES.length : index
   }
+  const newest = new Map<string, ModelOption>()
+  for (const model of live.models) {
+    const family = FAMILIES.find((name) => model.id.includes(name)) ?? model.id
+    if (!newest.has(family)) newest.set(family, model)
+  }
+  const menu = [...newest.values()].toSorted((a, b) => rank(a) - rank(b))
+  const current = live.models.find((model) => model.id === chosen || model.aliases.includes(chosen))
+  if (current && !menu.includes(current)) menu.push(current)
+  return menu
+}
+
+/** A model's name in the menu, by its ID or an alias. */
+export function modelLabel(id: string): string {
+  return live.models.find((model) => model.id === id || model.aliases.includes(id))?.label ?? id
+}
+
+function costLabel(usd: number): string {
+  return `$${usd.toFixed(2)}`
 }
 
 function seconds(ms: number): string {
   return `${Math.max(1, Math.round(ms / 1000))}s`
 }
 
-/** One thread as the window shows it: its record, its transcript, and the run streaming now. */
-function project(
-  record: ThreadRecord,
-  lines: TranscriptLine[],
-  target: MockThread | undefined
-): MockThread {
-  const agent = AGENTS[record.agentName] ?? { name: record.agentName, color: '#64748b' }
+/**
+ * A thread's conversation as the window shows it: the transcript, a message being sent, and the
+ * reply streaming now.
+ */
+function shownLines(record: ThreadRecord, lines: TranscriptLine[], agentName: string): MockLine[] {
   const run = live.runs.get(record.id)
   const graph = useActiveEditorStoreRef().value?.graph
   const layerName = (id: string) => graph?.getNode(id)?.name
-  const shown = displayLines(lines, agent.name, layerName).filter(
+  const shown = displayLines(lines, agentName, layerName, modelLabel).filter(
     (line) => !run || line.runId !== run.runId
   )
   for (const line of shown) {
@@ -149,13 +199,37 @@ function project(
   if (run) {
     shown.push({
       role: 'assistant',
-      author: agent.name,
+      author: agentName,
       text: run.text,
       tools: run.tools,
       streaming: true,
       runId: run.runId
     })
   }
+  return shown
+}
+
+/** The permission box a thread shows: its oldest open request. */
+function pendingPermissionOf(threadId: string): MockThread['pendingPermission'] {
+  const permission = live.permissions.get(threadId)?.[0]
+  if (!permission) return undefined
+  return {
+    tool: toolName(permission.toolName),
+    code: permissionCode(permission.input),
+    secondsLeft: Math.max(0, Math.ceil((permission.deadline - Date.now()) / 1000)),
+    deadline: permission.deadline,
+    requestId: permission.requestId
+  }
+}
+
+/** One thread as the window shows it: its record, its transcript, and the run streaming now. */
+function project(
+  record: ThreadRecord,
+  lines: TranscriptLine[],
+  target: MockThread | undefined
+): MockThread {
+  const agent = AGENTS[record.agentName] ?? { name: record.agentName, color: '#64748b' }
+  const shown = shownLines(record, lines, agent.name)
   const thread: MockThread = target ?? {
     id: record.id,
     agent,
@@ -172,18 +246,18 @@ function project(
   thread.title = record.title
   thread.state = record.state
   thread.stateDetail = stateDetail(record)
-  const permission = live.permissions.get(record.id)?.[0]
-  thread.pendingPermission = permission
-    ? {
-        tool: toolName(permission.toolName),
-        code: permissionCode(permission.input),
-        secondsLeft: Math.max(0, Math.ceil((permission.deadline - Date.now()) / 1000)),
-        deadline: permission.deadline,
-        requestId: permission.requestId
-      }
-    : undefined
-  const mode = live.modes.get(record.id) ?? record.settings.mode ?? agentMode(record)
-  thread.session = { ...(thread.session ?? sessionDefaults()), mode }
+  thread.pendingPermission = pendingPermissionOf(record.id)
+  const usage = record.usage ?? { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 }
+  thread.session = {
+    ...liveSession(thread),
+    contextUsed: usage.contextUsed ?? 0,
+    contextTotal: usage.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    sessionCost: costLabel(usage.costUsd)
+  }
+  thread.usage = {
+    tokens: String(usage.inputTokens + usage.outputTokens),
+    cost: costLabel(usage.costUsd)
+  }
   thread.anchorNodeId = record.anchors[0]
   thread.lines = shown
   thread.runner = record.runner
@@ -343,8 +417,23 @@ async function companion(): Promise<CompanionClient | null> {
   if (client && !started) {
     started = true
     listen(client)
+    void loadModels(client)
   }
   return client
+}
+
+/** Asks the Companion once which models its Claude Code offers, for the composer's menu. */
+async function loadModels(client: CompanionClient) {
+  try {
+    const answer = v.safeParse(
+      v.object({ models: v.array(modelOptionSchema) }),
+      await client.request('models.list', { cli: 'claude' })
+    )
+    if (answer.success) replaceItems(live.models, answer.output.models)
+  } catch (error) {
+    // No list: the composer shows the thread's model by its ID and offers no others.
+    console.warn('[threads] could not list the models', error)
+  }
 }
 
 /**
@@ -389,12 +478,11 @@ export async function sendLive(
   if (!client) throw new Error('Companion に接続できません')
   await client.request('threads.subscribe', { documentId })
   const message = { text, layers: layers.map((layer) => layer.id) }
-  // A mode chosen since the last message goes with this one, and is kept in the thread from then.
-  const mode = live.modes.get(thread.id)
-  const settings = mode ? { mode } : undefined
+  // What was chosen since the last message goes with this one, and is kept in the thread from then.
+  const settings = live.choices.get(thread.id)
   if (opened.thread(thread.id)) {
     await client.request('threads.send', { documentId, id: thread.id, author, message, settings })
-    live.modes.delete(thread.id)
+    live.choices.delete(thread.id)
     return
   }
   const agent =
@@ -412,16 +500,35 @@ export async function sendLive(
     firstMessage: message,
     settings
   })
-  live.modes.delete(thread.id)
+  live.choices.delete(thread.id)
   // Only now is it kept in the document's threads; until then it showed from here.
   unsentThreads.delete(thread.id)
 }
 
-/** The permission mode chosen in a thread's composer; it goes with the next message. */
-export function chooseLiveMode(thread: MockThread, mode: string) {
-  const parsed = v.safeParse(permissionModeSchema, mode)
-  if (!parsed.success) return
-  live.modes.set(thread.id, parsed.output)
+/**
+ * A model, effort or mode chosen in a thread's composer; it goes with the next message. A model
+ * that does not take the chosen effort brings its own default with it.
+ */
+export function chooseLiveSetting(
+  thread: MockThread,
+  key: 'model' | 'effort' | 'mode',
+  value: string
+) {
+  const chosen: RunSettings = { ...live.choices.get(thread.id) }
+  if (key === 'mode') {
+    const parsed = v.safeParse(permissionModeSchema, value)
+    if (!parsed.success) return
+    chosen.mode = parsed.output
+  } else if (key === 'effort') {
+    chosen.effort = value
+  } else {
+    chosen.model = value
+    const model = live.models.find((option) => option.id === value)
+    const effort = liveSession(thread).effort
+    if (model && !model.efforts.includes(effort) && model.defaultEffort)
+      chosen.effort = model.defaultEffort
+  }
+  live.choices.set(thread.id, chosen)
   refresh()
 }
 

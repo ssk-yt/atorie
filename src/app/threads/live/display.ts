@@ -93,6 +93,14 @@ function extendReply(reply: MockLine, blocks: Block[], calls: Map<string, MockTo
   }
 }
 
+/** A line the Companion wrote, in words (03 §2.4, when a model is not available). */
+function noticeText(
+  notice: NonNullable<TranscriptLine['notice']>,
+  modelLabel: (id: string) => string
+): string {
+  return `${modelLabel(notice.from)} が使えないため ${modelLabel(notice.to)} で実行`
+}
+
 /**
  * A thread's shared transcript as the window shows it (05 §4.6): a person's message, then one
  * reply per run with its text and its tool calls, whose results are folded into the call.
@@ -101,12 +109,17 @@ function extendReply(reply: MockLine, blocks: Block[], calls: Map<string, MockTo
 export function displayLines(
   lines: readonly TranscriptLine[],
   agentName: string,
-  layerName: (id: string) => string | undefined = () => undefined
+  layerName: (id: string) => string | undefined = () => undefined,
+  modelLabel: (id: string) => string = (id) => id
 ): MockLine[] {
   const shown: MockLine[] = []
   const calls = new Map<string, MockToolCall>()
   let reply: MockLine | null = null
   for (const line of lines) {
+    if (line.notice) {
+      shown.push({ role: 'system', author: '', text: noticeText(line.notice, modelLabel) })
+      continue
+    }
     if (line.cli !== 'claude') continue
     const blocks = blocksOf(line.raw)
     if (line.type === 'user' && line.author !== undefined) {

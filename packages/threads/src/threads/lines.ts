@@ -70,8 +70,32 @@ export function shareableLines(
 export function sessionEntries(lines: readonly TranscriptLine[]): SessionEntry[] {
   const entries: SessionEntry[] = []
   for (const line of lines) {
+    // The Companion's own notices were never the CLI's.
+    if (line.notice) continue
     const parsed = v.safeParse(v.pipe(v.string(), v.parseJson(), entrySchema), line.raw)
     if (parsed.success) entries.push(parsed.output)
   }
   return entries
+}
+
+/** The last line the CLI wrote, which its next line links to (notices are not in its chain). */
+export function chainTip(lines: readonly TranscriptLine[]): string | null {
+  return lines.findLast((line) => !line.notice)?.uuid ?? null
+}
+
+/** A line the Companion writes into the transcript, for the app to word (`TranscriptLine.notice`). */
+export function noticeLine(
+  cli: CLIName,
+  runId: string,
+  notice: NonNullable<TranscriptLine['notice']>
+): TranscriptLine {
+  return {
+    uuid: crypto.randomUUID(),
+    cli,
+    type: 'system',
+    runId,
+    ts: new Date().toISOString(),
+    raw: '{"type":"system"}',
+    notice
+  }
 }

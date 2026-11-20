@@ -1,4 +1,4 @@
-import type { PermissionMode } from '#threads/protocol/schema'
+import type { ModelOption, PermissionMode } from '#threads/protocol/schema'
 
 /** One line of a CLI's session file, as the CLI writes it; the threads never interpret it. */
 export type SessionEntry = { type: string; uuid?: string } & Record<string, unknown>
@@ -50,6 +50,17 @@ export interface RunEvents {
   delta(messageId: string, kind: 'text' | 'thinking', text: string): void
   toolCalled(callId: string, name: string, input: unknown): void
   toolResult(callId: string, ok: boolean, summary: string): void
+  /** What the run used, once it ends, and how full the context is after it (05 §5.5). */
+  usage(report: RunUsage): void
+}
+
+export interface RunUsage {
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  /** Tokens in the context after the last turn: its input, cached or not, and its output. */
+  contextUsed: number
+  contextWindow: number
 }
 
 export interface RunHandle {
@@ -60,4 +71,6 @@ export interface RunHandle {
 /** Runs one turn of a thread with a coding-agent CLI. */
 export interface Runner {
   start(input: RunInput, events: RunEvents): RunHandle
+  /** The models the CLI offers on this machine, for the composer's menu (03 §2.4 `models.list`). */
+  models(): Promise<ModelOption[]>
 }

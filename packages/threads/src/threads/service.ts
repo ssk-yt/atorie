@@ -7,6 +7,7 @@ import {
   threadRecordSchema,
   transcriptLineSchema,
   type AgentDef,
+  type ModelOption,
   type OutgoingMessage,
   type PermissionMode,
   type RunSettings,
@@ -22,12 +23,14 @@ import type {
   Runner,
   RunHandle,
   RunResult,
+  RunUsage,
   SessionEntry
 } from '#threads/runners/types'
 import * as v from 'valibot'
 
 import { claudeSessionId, mcpChatId, newRunId } from './ids'
-import { sessionEntries, shareableLines } from './lines'
+import { chainTip, noticeLine, sessionEntries, shareableLines } from './lines'
+import { pickEffort, pickModel } from './models'
 import {
   ALWAYS_ASK,
   decide,
@@ -141,6 +144,74 @@ export function createThreadService(options: ThreadServiceOptions) {
   /** Tools allowed for the rest of a thread, on this machine only (03 §2.4 `remember: 'thread'`). */
   const remembered = new Map<string, Set<string>>()
   const rememberedIn = (threadId: string) => remembered.get(threadId) ?? new Set<string>()
+
+  let offered: Promise<ModelOption[]> | null = null
+  /** The models this machine's CLI offers, asked once; asked again after a failure. */
+  async function listModels(): Promise<ModelOption[]> {
+    offered ??= options.runner.models().catch(() => {
+      offered = null
+      return []
+    })
+    return offered
+  }
+
+  /** The model and effort a run uses: the requested ones, or the nearest this machine has. */
+  async function runModel(requested: string, effort: string | undefined) {
+    const { model, fallback } = pickModel(requested, await listModels())
+    return {
+      model: model?.id ?? requested,
+      effort: pickEffort(effort, model),
+      fallbackFrom: fallback ? requested : null
+    }
+  }
+
+  /** Adds up what the thread's runs used and shows how full its context is (05 §5.5). */
+  function recordUsage(
+    channel: DocumentChannel,
+    documentId: string,
+    record: ThreadRecord,
+    runId: string,
+    report: RunUsage
+  ) {
+    const before = record.usage ?? { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 }
+    const usage = {
+      inputTokens: before.inputTokens + report.inputTokens,
+      outputTokens: before.outputTokens + report.outputTokens,
+      costUsd: before.costUsd + report.costUsd,
+      runs: before.runs + 1,
+      contextUsed: report.contextUsed,
+      contextWindow: report.contextWindow
+    }
+    options.broadcast({
+      method: 'context.usage',
+      params: {
+        documentId,
+        threadId: record.id,
+        runId,
+        used: report.contextUsed,
+        window: report.contextWindow,
+        costUsd: usage.costUsd
+      }
+    })
+    void patch(channel, documentId, record.id, { usage }).catch(() => undefined)
+  }
+
+  /** Says in the conversation that the run uses another model than the thread's (03 §2.4). */
+  async function noteFallback(
+    channel: DocumentChannel,
+    documentId: string,
+    threadId: string,
+    runId: string,
+    from: string,
+    to: string
+  ) {
+    const line = noticeLine('claude', runId, { kind: 'modelFallback', from, to })
+    await channel.request('data.lines.append', { documentId, threadId, lines: [line] })
+    options.broadcast({
+      method: 'message.completed',
+      params: { documentId, threadId, runId, line }
+    })
+  }
 
   function channelOf(documentId: string): DocumentChannel {
     const channel = options.channel(documentId)
@@ -260,8 +331,11 @@ export function createThreadService(options: ThreadServiceOptions) {
     await mkdir(cwd, { recursive: true })
     const existing = await channel.request('data.lines.load', { documentId, threadId: record.id })
     const loaded = v.safeParse(v.object({ lines: v.array(transcriptLineSchema) }), existing)
-    const history = loaded.success ? loaded.output.lines : []
-    const { model, effort, mode } = settingsFor(settings, record, agent)
+    // What the CLI wrote before; the Companion's notices are not part of its session.
+    const history = (loaded.success ? loaded.output.lines : []).filter((line) => !line.notice)
+    const wanted = settingsFor(settings, record, agent)
+    const { model, effort, fallbackFrom } = await runModel(wanted.model, wanted.effort)
+    const mode = wanted.mode
     const readOnly = (await options.readOnlyTools?.()) ?? null
     // The first message shows the agent its anchors (FR-B07); later ones have them in the session.
     const images =
@@ -270,7 +344,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         : []
     let humanPending = true
     // The last shared line: each new one links to it (see `shareableLines`).
-    let tip = history.at(-1)?.uuid ?? null
+    let tip = chainTip(history)
 
     await patch(channel, documentId, record.id, {
       runner: { ...options.peer, since: new Date().toISOString() },
@@ -278,6 +352,7 @@ export function createThreadService(options: ThreadServiceOptions) {
       settings: { ...record.settings, ...settings }
     })
     await setState(channel, documentId, record, 'active')
+    if (fallbackFrom) await noteFallback(channel, documentId, record.id, runId, fallbackFrom, model)
     options.broadcast({
       method: 'run.started',
       params: { documentId, threadId: record.id, runId, cli: 'claude', model }
@@ -353,7 +428,8 @@ export function createThreadService(options: ThreadServiceOptions) {
           options.broadcast({
             method: 'tool.result',
             params: { documentId, threadId: record.id, runId, callId, ok, summary }
-          })
+          }),
+        usage: (report) => recordUsage(channel, documentId, record, runId, report)
       }
     )
     runs.set(record.id, { runId, handle })
@@ -446,6 +522,9 @@ export function createThreadService(options: ThreadServiceOptions) {
         throw new RPCError(RPC_ERROR.badState, 'The request was already answered or timed out')
       return { ok: true }
     },
+
+    /** The models this machine's CLI offers (03 §2.4 `models.list`). */
+    models: async () => ({ models: await listModels() }),
 
     /** Permission boxes still open in a document, sent again to a tab that subscribes. */
     openRequests: (documentId: string) => requests.openIn(documentId),
