@@ -1,0 +1,106 @@
+name: Fork CI
+
+# The fork's own checks. Upstream's workflows stay in the tree, so merges from upstream stay small,
+# but are disabled on this repository: they assume upstream's merge queue, images, and secrets.
+
+on:
+  push:
+    branches: [main, threads]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  threads:
+    name: Threads Companion and fork tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup/workspace
+      - name: Test the Companion and the fork's checks
+        run: bun test packages/threads/tests tools/checks/fork-lint/tests
+      - name: Typecheck the Companion
+        run: bun --filter @open-pencil/threads typecheck
+
+  quality:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup/workspace
+        with:
+          packages: 'true'
+      - name: Verify formatting
+        run: bun run format:check
+      - name: Lint the repository structure
+        run: bun run lint:structure
+      - name: Lint TypeScript and Vue against the fork's baseline
+        run: bun tools/checks/fork-lint/src/index.ts
+      - name: Typecheck the application and SDKs
+        run: bun run typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [app, cli, core, dom, fig, mcp, render, scene-graph, vue]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The quick shards' fixtures, kept in this repository's LFS store (upstream keeps its own).
+      - name: Restore test fixtures
+        id: fixtures
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tests/fixtures/gold-preview.fig
+            tests/fixtures/circle-text.fig
+            tests/fixtures/slots.fig
+            tests/fixtures/variable-override-precedence.fig
+            tests/fixtures/fonts
+          key: fixtures-${{ hashFiles('.gitattributes') }}-${{ hashFiles('tests/fixtures/fonts/**', 'tests/fixtures/*.fig') }}
+      - name: Pull test fixtures
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        env:
+          LFS_URL: https://github.com/${{ github.repository }}.git/info/lfs
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git -c lfs.url="$LFS_URL" -c http.extraheader="AUTHORIZATION: bearer $GITHUB_TOKEN" lfs pull --include="tests/fixtures/gold-preview.fig,tests/fixtures/circle-text.fig,tests/fixtures/slots.fig,tests/fixtures/variable-override-precedence.fig,tests/fixtures/fonts/*"
+      - uses: ./.github/actions/setup/workspace
+      - name: Build shared Core test dependency
+        run: bun --filter @open-pencil/core build
+      - name: Run ${{ matrix.group }} unit tests
+        run: bun tools/dev/unit-tests/src/run.ts "${{ matrix.group }}"
+
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup/workspace
+      - name: Validate commit messages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bun run check:commits --from "$BASE_SHA" --to "$HEAD_SHA" --verbose

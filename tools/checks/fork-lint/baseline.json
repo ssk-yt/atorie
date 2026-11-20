@@ -1,0 +1,78 @@
+{
+  "src/app/threads/mock/agents.ts": {
+    "typescript(no-unnecessary-condition)": 1
+  },
+  "src/app/threads/mock/anim.ts": {
+    "eslint(max-lines)": 1,
+    "typescript(no-unnecessary-type-assertion)": 1,
+    "typescript(no-unnecessary-condition)": 1
+  },
+  "src/app/threads/mock/inbox.ts": {
+    "typescript(no-unnecessary-type-assertion)": 1
+  },
+  "src/app/threads/mock/mentions.ts": {
+    "typescript(no-unnecessary-condition)": 2
+  },
+  "src/app/threads/mock/rewind.ts": {
+    "typescript(no-unnecessary-condition)": 1
+  },
+  "src/app/threads/mock/store.ts": {
+    "eslint(max-lines)": 1,
+    "typescript(no-unnecessary-type-assertion)": 6
+  },
+  "src/app/threads/mock/window-motion.ts": {
+    "typescript(no-unnecessary-type-assertion)": 1
+  },
+  "src/components/threads/AgentHoverCard.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/AnimCell.vue": {
+    "@open-pencil/vue(no-style-blocks)": 1
+  },
+  "src/components/threads/AnimConsole.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/AnimConsoleWindow.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/AnimRunningBar.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/BadgeThreadList.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/InboxBell.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/InboxList.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/MessageContext.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/MockSceneBar.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/NumberSlider.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/RunnerMark.vue": {
+    "@open-pencil/vue(no-raw-svg-in-templates)": 1
+  },
+  "src/components/threads/ShareThreadsNote.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/ThreadComposer.vue": {
+    "@open-pencil/vue(no-raw-svg-in-templates)": 1,
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/ThreadDock.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/ThreadsPanel.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  },
+  "src/components/threads/ThreadWindow.vue": {
+    "@open-pencil/vue(no-hardcoded-tip-labels)": 1
+  }
+}
