@@ -69,8 +69,8 @@ export function importThreadsFromDocument(graph: SceneGraph, room: ThreadsRoom) 
 
 /**
  * Keeps a copy of the threads in the document, which a save writes into the `.fig`, as comments
- * are kept: outside the undo history. Returns how to stop. A document shared through Cloud keeps
- * its threads in the threads sync room instead (06 §2.0), so it is not written there (phase 4).
+ * are kept: outside the undo history. Returns how to stop. A document kept in Cloud keeps
+ * its threads on this machine only, so none is written there (phase 3, 07 §6 3-3).
  */
 export function mirrorThreadsIntoDocument(graph: SceneGraph, room: ThreadsRoom): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
