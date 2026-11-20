@@ -2,8 +2,11 @@
 import { onClickOutside } from '@vueuse/core'
 import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 
+import { useCollabIdentity } from '@/app/collab/identity'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { threadsLive } from '@/app/threads/enabled'
+import { interruptLive } from '@/app/threads/live/session'
 import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
   AGENT_ROLES,
@@ -144,11 +147,40 @@ function onDrop(event: DragEvent) {
 
 /** How long the refusal stays when you send into a thread another machine is running. */
 const REFUSAL_MS = 3500
+const identity = useCollabIdentity()
 /** The window's opening motion is this long; the composer takes focus once it has landed. */
 const FOCUS_AFTER_OPEN_MS = 60
 const refused = computed(() =>
   mockUI.lockRefused?.threadId === thread.id ? mockUI.lockRefused : null
 )
+/** A choice from the model, effort, or mode menu, which then closes. */
+function choose(key: 'model' | 'effort' | 'mode', value: string) {
+  if (key === 'mode') {
+    if (value === 'auto' || value === 'ask' || value === 'plan') session.mode = value
+  } else session[key] = value
+  openMenu.value = null
+}
+
+/** Files picked with +: added, and the input cleared so the same file can be picked again. */
+function onFilesPicked(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return
+  addFiles(event.target.files)
+  event.target.value = ''
+}
+
+/** My own run is going: an empty composer offers to stop it instead of sending. */
+const canStop = computed(
+  () =>
+    threadsLive &&
+    thread.state === 'active' &&
+    (!thread.runner || thread.runner.mine) &&
+    !text.value.trim() &&
+    draft.value.attachments.length === 0
+)
+function stop() {
+  void interruptLive(thread)
+}
+
 function submit() {
   if (!text.value.trim() && !draft.value.attachments.length) return
   if (locked) {
@@ -160,7 +192,7 @@ function submit() {
     }, REFUSAL_MS)
     return
   }
-  send(thread, 'sskyt', layers.value)
+  send(thread, threadsLive ? identity.name.value : 'sskyt', layers.value)
 }
 
 const caret = ref(0)
@@ -376,16 +408,7 @@ function shortCount(n: number) {
       @remove-layer="(id) => update({ excludedLayers: [...draft.excludedLayers, id] })"
       @remove-comment="(id) => update({ comments: draft.comments.filter((c) => c.id !== id) })"
     />
-    <input
-      ref="picker"
-      type="file"
-      multiple
-      class="hidden"
-      @change="
-        addFiles(($event.target as HTMLInputElement).files)
-        ;($event.target as HTMLInputElement).value = ''
-      "
-    />
+    <input ref="picker" type="file" multiple class="hidden" @change="onFilesPicked" />
 
     <!-- Sent while another machine runs it: a pill over the conversation, light so it stands out -->
     <Transition
@@ -561,10 +584,7 @@ function shortCount(n: number) {
               <button
                 type="button"
                 class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover"
-                @click="
-                  session.model = m
-                  openMenu = null
-                "
+                @click="choose('model', m)"
               >
                 <icon-lucide-check
                   class="size-3"
@@ -596,10 +616,7 @@ function shortCount(n: number) {
               <button
                 type="button"
                 class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover"
-                @click="
-                  session.effort = e.value
-                  openMenu = null
-                "
+                @click="choose('effort', e.value)"
               >
                 <icon-lucide-check
                   class="size-3"
@@ -631,10 +648,7 @@ function shortCount(n: number) {
               <button
                 type="button"
                 class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover"
-                @click="
-                  session.mode = m.value
-                  openMenu = null
-                "
+                @click="choose('mode', m.value)"
               >
                 <icon-lucide-check
                   class="mt-0.5 size-3 shrink-0"
@@ -694,8 +708,18 @@ function shortCount(n: number) {
         </div>
       </div>
 
+      <!-- Stop: my own run is going and there is nothing to add to it (05 §5.6) -->
+      <Tip v-if="canStop" label="止める"
+        ><button
+          aria-label="止める"
+          type="button"
+          class="rounded-full bg-accent p-1.5 text-white"
+          @click="stop"
+        >
+          <icon-lucide-square class="size-3.5 fill-current" aria-hidden="true" /></button
+      ></Tip>
       <!-- Send -->
-      <Tip label="送信"
+      <Tip v-else label="送信"
         ><button
           aria-label="送信"
           type="button"

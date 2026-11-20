@@ -30,10 +30,10 @@ import { chunkFileNames, openPencilPwaPlugin } from './vite/pwa'
 import { rawMarkdownPlugin } from './vite/raw-markdown'
 import { createDevServerOptions } from './vite/server'
 import { thirdPartyNoticesPlugin } from './vite/third-party-notices'
-import { threadsCompanionPlugin, threadsDevToken } from './vite/threads'
+import { devAutomationRouteFor, threadsCompanionPlugin, threadsDevToken } from './vite/threads'
 
 const host = process.env.TAURI_DEV_HOST
-const automationRoute = localAutomationRoute(host)
+const automationRoute = devAutomationRouteFor(localAutomationRoute, host)
 
 export default defineConfig(async ({ command, mode }) => {
   // `--mode cloud` builds what a Cloud server serves on its own address: the editor and the
@@ -86,7 +86,7 @@ export default defineConfig(async ({ command, mode }) => {
       Icons({ compiler: 'vue3', customCollections: { ai: aiIconCollection() } }),
       Components({ resolvers: [IconsResolver({ prefix: 'icon', customCollections: ['ai'] })] }),
       automation ? openPencilAutomationPlugin(command, host) : undefined,
-      threadsCompanionPlugin(command, __dirname),
+      threadsCompanionPlugin(command, __dirname, host),
       vue(),
       metrics ? metricsBrandPlugin((outDir) => resolve(outDir, '..')) : openPencilPwaPlugin(),
       cloudSite ? cloudSitePlugin() : undefined,

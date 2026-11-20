@@ -6,6 +6,8 @@
  */
 import { reactive } from 'vue'
 
+import { threadsLive } from '@/app/threads/enabled'
+
 import { AGENT_ROLES } from './mentions'
 import { AGENTS } from './store'
 
@@ -116,6 +118,14 @@ export const agentDefs = reactive<AgentDef[]>([
       '依頼を重ならない単位に分け、それぞれ適したエージェントにスレッドを立てて任せます。自分では編集しません。'
   })
 ])
+
+// Outside the mock only the document's agents are shown; until the editor is wired (2-7), that
+// is the template the threads start with.
+if (threadsLive) {
+  const designer = agentDefs.find((def) => def.name === 'designer')
+  agentDefs.length = 0
+  if (designer) agentDefs.push(designer)
+}
 
 export function agentDef(name: string): AgentDef | undefined {
   return agentDefs.find((a) => a.name === name)

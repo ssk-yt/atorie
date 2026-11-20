@@ -38,6 +38,7 @@ import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 import { useFollowView } from '@/app/presence/follow-view'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { appPreferences } from '@/app/settings/preferences/store'
+import { threadsEnabled } from '@/app/threads/enabled'
 import CanvasEyedropperLoupe from '@/components/canvas/CanvasEyedropperLoupe.vue'
 import CommentsLayer from '@/components/comments/CommentsLayer.vue'
 import IssueMarkerTooltip from '@/components/design-check/IssueMarkerTooltip.vue'
@@ -398,7 +399,7 @@ const cursor = computed(() =>
         />
         <CommentsLayer v-if="isActivePane" :canvas-el="canvasRef" :drawn="drawnView" />
         <ThreadsLayer
-          v-if="isActivePane && appRuntimeConfig.mockThreads"
+          v-if="isActivePane && threadsEnabled"
           :canvas-el="canvasRef"
           :drawn="drawnView"
         />

@@ -71,12 +71,12 @@ function mcpFor(mcp: { url: string; token: string | null }, threadId: string) {
 }
 
 /** What the agent is told about its thread before every turn (04 §3.4). */
-function instructionsFor(record: ThreadRecord, agent: AgentDef, documentId: string): string {
+function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
   return [
     '# OpenFigma thread',
     `- Thread: ${record.id} (agent: ${agent.name})`,
-    `- Document: ${documentId}`,
-    `- Anchors: ${record.anchors.length > 0 ? record.anchors.join(', ') : 'the whole document'}`,
+    '- Document: the one open in OpenPencil; reach it with the openpencil tools (get_current_page, get_selection).',
+    `- Anchor layer IDs: ${record.anchors.length > 0 ? record.anchors.join(', ') : 'none (the whole document)'}`,
     '- Edit the document only through the openpencil MCP tools. Never use subagents.',
     '- Answer in the language the person writes in.',
     agent.instructions ? `\n${agent.instructions}` : ''
@@ -166,6 +166,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     const history = loaded.success ? loaded.output.lines : []
     const model = settings?.model ?? record.settings.model ?? agent.model
     let humanPending = true
+    // The last shared line: each new one links to it (see `shareableLines`).
+    let tip = history.at(-1)?.uuid ?? null
 
     await patch(channel, documentId, record.id, {
       runner: { ...options.peer, since: new Date().toISOString() },
@@ -189,19 +191,21 @@ export function createThreadService(options: ThreadServiceOptions) {
         effort: settings?.effort ?? record.settings.effort ?? agent.effort,
         mode: settings?.mode ?? record.settings.mode ?? agent.mode,
         cwd,
-        instructions: instructionsFor(record, agent, documentId),
+        instructions: instructionsFor(record, agent),
         mcp: options.mcp ? mcpFor(options.mcp, record.id) : null,
         allowedTools: [OPENPENCIL_TOOLS],
         maxTurns: agent.maxTurns,
         transcript: {
           load: async () => (history.length > 0 ? sessionEntries(history) : null),
           append: async (entries: SessionEntry[]) => {
-            const lines = shareableLines(
+            const shared = shareableLines(
               entries,
               humanPending
-                ? { cli: 'claude', runId, author, attachments: message }
-                : { cli: 'claude', runId }
+                ? { cli: 'claude', runId, tip, author, attachments: message }
+                : { cli: 'claude', runId, tip }
             )
+            tip = shared.tip
+            const lines = shared.lines
             if (lines.some((line) => line.author !== undefined)) humanPending = false
             if (lines.length === 0) return
             await channel.request('data.lines.append', { documentId, threadId: record.id, lines })

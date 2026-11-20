@@ -394,7 +394,16 @@ export interface AgentHandle {
 }
 
 /** Announce an agent working in this document under a callsign unique among visible agents. */
-export function addAgent(store: EditorStore, kind: AgentKind, model?: string): AgentHandle {
+/**
+ * Shows an agent at work. It takes a free callsign and color unless `identity` names it, as a
+ * thread's agent is named and colored by its definition (fork: threads).
+ */
+export function addAgent(
+  store: EditorStore,
+  kind: AgentKind,
+  model?: string,
+  identity?: { name: string; color: Color }
+): AgentHandle {
   const presence = presenceOf(store)
   const taken = new Set([
     ...presence.agents.value.map((agent) => agent.name),
@@ -402,12 +411,12 @@ export function addAgent(store: EditorStore, kind: AgentKind, model?: string): A
   ])
   const agent: AgentPresence = {
     id: randomHex(8),
-    name: pickCallsign(taken),
+    name: identity?.name ?? pickCallsign(taken),
     kind,
     model,
     status: 'idle'
   }
-  presence.colors.set(agent.id, freeColor(presence))
+  presence.colors.set(agent.id, identity?.color ?? freeColor(presence))
   presence.agents.value = [...presence.agents.value, agent]
   const current = () => presence.agents.value.find((entry) => entry.id === agent.id)
   const replace = (next: AgentPresence | null) => {

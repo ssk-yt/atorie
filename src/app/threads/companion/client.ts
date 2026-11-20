@@ -1,7 +1,12 @@
 import * as v from 'valibot'
 
 import { DEADLINE_MS } from '@open-pencil/std/timing'
-import { RPCError, rpcResponseSchema } from '@open-pencil/threads/protocol'
+import {
+  RPC_ERROR,
+  RPCError,
+  rpcRequestSchema,
+  rpcResponseSchema
+} from '@open-pencil/threads/protocol'
 
 /** A notification from the Companion: a JSON-RPC request without an id (03 §2.6). */
 const notificationSchema = v.object({
@@ -11,6 +16,9 @@ const notificationSchema = v.object({
 })
 const registeredSchema = v.object({ type: v.literal('registered') })
 const frameSchema = v.pipe(v.string(), v.parseJson())
+
+/** How the app answers one of the Companion's requests (`data.*`, 03 §2.5). */
+export type RequestHandler = (params: unknown) => Promise<unknown>
 
 export interface CompanionClient {
   /** Calls a method and resolves with its result; rejects with RPCError when it answers one. */
@@ -27,7 +35,8 @@ export interface CompanionClient {
 export function connectCompanion(
   url: string,
   token: string,
-  onClose: (code: number) => void
+  onClose: (code: number) => void,
+  handlers: Readonly<Partial<Record<string, RequestHandler>>> = {}
 ): Promise<CompanionClient> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url)
@@ -64,6 +73,29 @@ export function connectCompanion(
       close: () => socket.close()
     }
 
+    /** Answers a request of the Companion's with its handler's result, or with an error. */
+    async function answer(id: string | number, method: string, params: unknown) {
+      const handler = handlers[method]
+      if (!handler) {
+        socket.send(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id,
+            error: { code: RPC_ERROR.methodNotFound, message: `No method ${method}` }
+          })
+        )
+        return
+      }
+      try {
+        socket.send(JSON.stringify({ jsonrpc: '2.0', id, result: (await handler(params)) ?? null }))
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        socket.send(
+          JSON.stringify({ jsonrpc: '2.0', id, error: { code: RPC_ERROR.invalidInput, message } })
+        )
+      }
+    }
+
     socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'register', token })))
     socket.addEventListener('error', () => {
       if (!registered) reject(new Error('Could not reach the Companion'))
@@ -92,6 +124,11 @@ export function connectCompanion(
           registered = true
           resolve(client)
         }
+        return
+      }
+      const request = v.safeParse(rpcRequestSchema, frame.output)
+      if (request.success) {
+        void answer(request.output.id, request.output.method, request.output.params)
         return
       }
       const response = v.safeParse(rpcResponseSchema, frame.output)

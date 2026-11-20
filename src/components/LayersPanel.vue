@@ -7,7 +7,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
 
 import { appRuntimeConfig } from '@/app/runtime/config'
-import { companionConfigured } from '@/app/threads/companion/runtime'
+import { threadsEnabled } from '@/app/threads/enabled'
 import AppMenu from '@/components/shell/AppMenu.vue'
 import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
 import splitterTheme from '@/theme/splitter'
@@ -15,13 +15,11 @@ import splitterTheme from '@/theme/splitter'
 import AssetsPanel from './assets-panel/AssetsPanel.vue'
 import LayerTree from './LayerTree/LayerTree.vue'
 import PagesPanel from './PagesPanel.vue'
-import CompanionStatusPanel from './threads/CompanionStatusPanel.vue'
 import ThreadsPanel from './threads/ThreadsPanel.vue'
 
 const { menu, panels } = useI18n()
 const mockThreads = appRuntimeConfig.mockThreads
-// Outside the mock, the tab shows only whether the Companion answers until threads are wired.
-const threadsTab = mockThreads || companionConfigured()
+const threadsTab = threadsEnabled
 const activePanel = ref<'file' | 'assets' | 'threads'>(mockThreads ? 'threads' : 'file')
 const panelModel = computed({
   get: () => activePanel.value,
@@ -63,8 +61,7 @@ const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
       </SegmentedControl>
     </div>
     <AssetsPanel v-if="activePanel === 'assets'" />
-    <ThreadsPanel v-else-if="activePanel === 'threads' && mockThreads" />
-    <CompanionStatusPanel v-else-if="activePanel === 'threads'" />
+    <ThreadsPanel v-else-if="activePanel === 'threads'" />
     <SplitterGroup
       v-else
       direction="vertical"

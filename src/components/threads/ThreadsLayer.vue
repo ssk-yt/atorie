@@ -5,6 +5,8 @@ import type { ViewportTransform } from '@open-pencil/core/geometry'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { threadsLive } from '@/app/threads/enabled'
+import { useLiveThreads } from '@/app/threads/live/session'
 import { flyToBounds } from '@/app/threads/mock/camera'
 import { onFoldEnter, onFoldLeave } from '@/app/threads/mock/fold-motion'
 import { MEMBERS } from '@/app/threads/mock/mentions'
@@ -59,6 +61,8 @@ const { canvasEl, drawn = null } = defineProps<{
 }>()
 
 const store = useEditorStore()
+// Outside the mock, the list follows the open document's threads and the Companion.
+if (threadsLive) useLiveThreads()
 const comments = useComments()
 const placement = computed<ViewportTransform>(() => drawn ?? store.state)
 const groups = useAnchoredGroups(store)

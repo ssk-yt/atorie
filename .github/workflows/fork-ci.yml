@@ -49,6 +49,8 @@ jobs:
         run: bun run format:check
       - name: Lint the repository and its sources against the fork's baseline
         run: bun tools/checks/fork-lint/src/index.ts
+      - name: Compile every Vue component's template
+        run: bun tools/checks/fork-lint/src/compile-vue.ts
       - name: Typecheck the application and SDKs
         run: bun run typecheck
 

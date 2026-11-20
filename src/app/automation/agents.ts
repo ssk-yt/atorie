@@ -12,6 +12,7 @@ import {
 } from '@/app/presence/registry'
 import { MAX_NAME_LENGTH } from '@/app/presence/schema'
 import { createDeferred } from '@/app/runtime/deferred'
+import { threadAgentIdentity } from '@/app/threads/live/session'
 
 /** After this long without a tool call, a session's agent rests and leaves the canvas. */
 export const MCP_AGENT_IDLE_MS = 20_000
@@ -99,7 +100,12 @@ function sessionAgent(store: EditorStore, session: AgentSession): SessionAgent {
       chat: session.chat,
       store,
       subagent: session.subagent,
-      handle: addAgent(store, session.kind, session.client || undefined),
+      handle: addAgent(
+        store,
+        session.kind,
+        session.client || undefined,
+        session.chat ? (threadAgentIdentity(session.chat) ?? undefined) : undefined
+      ),
       kind: session.kind,
       replies: ++replyTokens
     }

@@ -1,21 +1,11 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-
-import { randomHex } from '@open-pencil/std/random'
-
-import { useCollabIdentity } from '@/app/collab/identity'
-import { companionRuntime, startCompanion } from '@/app/threads/companion/runtime'
+import { companionRuntime } from '@/app/threads/companion/runtime'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 /**
- * The threads tab outside the mock, until threads are wired (07 §3, phase 0): whether this
- * machine's Companion answers, and what it found of Claude Code.
+ * Whether this machine's Companion answers, and what it found of Claude Code, at the top of the
+ * threads tab outside the mock. The live session connects; this only shows it.
  */
-const identity = useCollabIdentity()
-
-onMounted(() => {
-  void startCompanion({ peerId: randomHex(8), userName: identity.name.value })
-})
 
 const STATUS_LABEL = {
   idle: '未接続',

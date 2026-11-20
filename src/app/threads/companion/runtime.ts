@@ -9,6 +9,8 @@ import {
   type HelloResult
 } from '@open-pencil/threads/protocol'
 
+import { DATA_HANDLERS } from '@/app/threads/live/data-handlers'
+
 import { connectCompanion, type CompanionClient } from './client'
 
 /** Where the dev server forwards to the Companion it started (`vite/threads.ts`). */
@@ -65,11 +67,16 @@ export async function startCompanion(identity: {
   }
   companionRuntime.status = 'connecting'
   try {
-    const connected = await connectCompanion(endpoint.url, endpoint.token, () => {
-      client = null
-      companionRuntime.status = 'unavailable'
-      companionRuntime.reason = 'Companion との接続が切れました'
-    })
+    const connected = await connectCompanion(
+      endpoint.url,
+      endpoint.token,
+      () => {
+        client = null
+        companionRuntime.status = 'unavailable'
+        companionRuntime.reason = 'Companion との接続が切れました'
+      },
+      DATA_HANDLERS
+    )
     const answer = await connected.request('companion.hello', {
       protocol: PROTOCOL_VERSION,
       appVersion: __OPENPENCIL_APP_VERSION__,
@@ -89,4 +96,9 @@ export async function startCompanion(identity: {
     companionRuntime.reason = mismatch ? 'アプリと Companion の版が合いません' : detail
     return null
   }
+}
+
+/** The connection to the Companion, once `startCompanion` has made it. */
+export function companionClient(): CompanionClient | null {
+  return client
 }

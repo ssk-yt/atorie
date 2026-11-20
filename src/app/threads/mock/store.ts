@@ -10,6 +10,8 @@ import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 import { propertiesTab } from '@/app/ai/chat/panel'
 import { getActiveEditorStoreOrNull, type EditorStore } from '@/app/editor/active-store'
+import { threadsLive } from '@/app/threads/enabled'
+import { markUnsent, newThreadId } from '@/app/threads/live/unsent'
 
 export type MockThreadState =
   | 'pending'
@@ -618,7 +620,14 @@ export function resetHistThread() {
 }
 
 /** Every thread; reactive, so threads agents start later show up everywhere at once. */
-export const MOCK_THREADS = reactive<MockThread[]>(FIXTURES)
+export const MOCK_THREADS = reactive<MockThread[]>(threadsLive ? [] : FIXTURES)
+
+// Outside the mock the roster comes from the document's agents; until they load, the template.
+// The fixtures above are built either way, from the full roster, and are not shown.
+if (threadsLive) {
+  for (const name of Object.keys(AGENTS))
+    if (name !== 'designer') Reflect.deleteProperty(AGENTS, name)
+}
 
 /**
  * What the scheduler shows (Q-07): runs against the ceiling, and the usage limits of each coding
@@ -626,29 +635,32 @@ export const MOCK_THREADS = reactive<MockThread[]>(FIXTURES)
  * model; Codex a 5-hour and a weekly one. An agent that is not installed shows nothing.
  */
 export const SCHEDULER = reactive({
-  running: 2,
+  running: threadsLive ? 0 : 2,
   ceiling: 3,
-  providers: [
-    {
-      id: 'claude',
-      name: 'Claude Code',
-      installed: true,
-      limits: [
-        { label: '5 時間', used: 62, resetsIn: '1h40m' },
-        { label: '7 日', used: 41, resetsIn: '3 日' },
-        { label: 'Fable · 7 日', used: 93, resetsIn: '3 日' }
+  // Outside the mock, usage limits come with the Companion's rate-limit notices (phase 2).
+  providers: threadsLive
+    ? []
+    : [
+        {
+          id: 'claude',
+          name: 'Claude Code',
+          installed: true,
+          limits: [
+            { label: '5 時間', used: 62, resetsIn: '1h40m' },
+            { label: '7 日', used: 41, resetsIn: '3 日' },
+            { label: 'Fable · 7 日', used: 93, resetsIn: '3 日' }
+          ]
+        },
+        {
+          id: 'codex',
+          name: 'Codex',
+          installed: true,
+          limits: [
+            { label: '5 時間', used: 15, resetsIn: '4h10m' },
+            { label: '7 日', used: 22, resetsIn: '5 日' }
+          ]
+        }
       ]
-    },
-    {
-      id: 'codex',
-      name: 'Codex',
-      installed: true,
-      limits: [
-        { label: '5 時間', used: 15, resetsIn: '4h10m' },
-        { label: '7 日', used: 22, resetsIn: '5 日' }
-      ]
-    }
-  ]
 })
 
 /** Which mock screen is showing; the scene bar sets it, and components react. */
@@ -797,7 +809,7 @@ export function newThread(
 ): MockThread {
   newThreadCount += 1
   const thread: MockThread = {
-    id: `t_new${newThreadCount}`,
+    id: threadsLive ? newThreadId() : `t_new${newThreadCount}`,
     agent: AGENTS[agentName] ?? AGENTS.designer,
     title: anchorName ? `${anchorName} について` : '新しいスレッド',
     state: 'pending',
@@ -809,6 +821,7 @@ export function newThread(
     usage: { tokens: '0', cost: '$0.00' },
     updatedAtLabel: '今'
   }
+  if (threadsLive) markUnsent(thread.id)
   MOCK_THREADS.unshift(thread)
   return thread
 }

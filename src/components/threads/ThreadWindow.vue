@@ -82,6 +82,18 @@ function flashed(el: unknown, text: string | undefined) {
   scrolledFor = mockUI.flash
   requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
 }
+
+/** Pressing the header brings the window forward and starts moving it. */
+function startDrag(event: PointerEvent) {
+  emit('focusWindow')
+  emit('dragStart', event)
+}
+
+/** Out of the dock, back where the window was. */
+function undockAndOpen() {
+  undockThread(thread.id)
+  openThread(thread.id)
+}
 </script>
 
 <template>
@@ -97,10 +109,7 @@ function flashed(el: unknown, text: string | undefined) {
     <header
       v-if="!docked"
       class="flex cursor-move items-center gap-2 border-b border-border px-3 py-2"
-      @pointerdown.stop="
-        emit('focusWindow')
-        emit('dragStart', $event)
-      "
+      @pointerdown.stop="startDrag"
     >
       <Avatar :name="thread.agent.name" :color="thread.agent.color" ai />
       <div class="min-w-0 flex-1">
@@ -228,10 +237,7 @@ function flashed(el: unknown, text: string | undefined) {
             aria-label="ドックを解除して元の位置に戻す"
             type="button"
             class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface"
-            @click="
-              undockThread(thread.id)
-              openThread(thread.id)
-            "
+            @click="undockAndOpen"
           >
             <icon-lucide-picture-in-picture-2
               v-if="mockUI.undockMark === 'A'"

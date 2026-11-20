@@ -19,16 +19,29 @@ const isShared = (type: string): type is SharedType => SHARED_TYPES.has(type)
 /**
  * The lines of a CLI's session that go into the shared transcript (04 §1.3): message lines only,
  * images replaced by a reference until blobs are wired, and nothing over the size limit.
+ *
+ * Claude Code chains each line to the one before it (`parentUuid`), and resumes by walking that
+ * chain back from the last line. The lines it is not shared (attachments, costs, titles) sit in
+ * that chain, so each shared line is re-linked to the shared line before it: a thread runs one turn
+ * at a time, so its shared lines are always one chain. `tip` is the last shared line so far.
  */
 export function shareableLines(
   entries: readonly SessionEntry[],
-  context: { cli: CLIName; runId: string; author?: string; attachments?: OutgoingMessage }
-): TranscriptLine[] {
+  context: {
+    cli: CLIName
+    runId: string
+    tip: string | null
+    author?: string
+    attachments?: OutgoingMessage
+  }
+): { lines: TranscriptLine[]; tip: string | null } {
   const lines: TranscriptLine[] = []
+  let tip = context.tip
   let first = true
   for (const entry of entries) {
     if (!isShared(entry.type) || 'attachment' in entry || typeof entry.uuid !== 'string') continue
-    const raw = JSON.stringify(entry).replace(
+    const linked = 'parentUuid' in entry ? { ...entry, parentUuid: tip } : entry
+    const raw = JSON.stringify(linked).replace(
       IMAGE_BLOCK,
       '{"type":"text","text":"[image omitted]"}'
     )
@@ -47,9 +60,10 @@ export function shareableLines(
       if (context.attachments) line.attachments = context.attachments
     }
     lines.push(line)
+    tip = entry.uuid
     if (entry.type === 'user') first = false
   }
-  return lines
+  return { lines, tip }
 }
 
 /** The session lines a transcript holds, as the CLI wrote them, for it to resume from. */

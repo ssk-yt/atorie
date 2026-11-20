@@ -2,6 +2,8 @@
 import { computed, reactive, ref } from 'vue'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { threadsLive } from '@/app/threads/enabled'
+import { useLiveThreads } from '@/app/threads/live/session'
 import { agentDefs, editAgent, threadConfig } from '@/app/threads/mock/agents'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import { flyToBounds } from '@/app/threads/mock/camera'
@@ -28,11 +30,14 @@ import Tip from '@/components/ui/overlay/Tip.vue'
 import AgentEditor from './AgentEditor.vue'
 import AgentHoverCard from './AgentHoverCard.vue'
 import Avatar from './Avatar.vue'
+import CompanionStatusPanel from './CompanionStatusPanel.vue'
 import RunnerMark from './RunnerMark.vue'
 import SearchSnippet from './SearchSnippet.vue'
 import StateMark from './StateMark.vue'
 
 const store = useEditorStore()
+// Outside the mock, the list follows the open document's threads and the Companion.
+if (threadsLive) useLiveThreads()
 
 const providers = computed(() => SCHEDULER.providers.filter((p) => p.installed))
 
@@ -174,6 +179,7 @@ function open(thread: MockThread) {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col text-xs">
+    <CompanionStatusPanel v-if="threadsLive" class="border-b border-border" />
     <!-- Runs, then each installed agent's usage limits as bars: grey, warning only near the limit -->
     <div class="flex flex-col gap-2 border-b border-border px-3 py-2 text-2xs text-muted">
       <Tip label="同時に動いているスレッドと上限"
