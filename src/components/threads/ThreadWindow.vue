@@ -14,6 +14,7 @@ import {
   type MockThread,
   undockThread
 } from '@/app/threads/mock/store'
+import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
@@ -300,7 +301,13 @@ function undockAndOpen() {
               >
               <RelatedThreadChip :thread-id="line.fromThread" :from-id="thread.id" compact />
             </div>
-            <p v-if="line.role !== 'system' && line.text">
+            <!-- A reply is Markdown, rendered as it streams, as the built-in chat renders it -->
+            <ChatMarkdown
+              v-if="line.role === 'assistant' && line.text"
+              :content="line.text"
+              :mode="line.streaming ? 'streaming' : 'static'"
+            />
+            <p v-else-if="line.role !== 'system' && line.text" class="whitespace-pre-wrap">
               <MentionText :text="line.text" /><span
                 v-if="line.streaming"
                 class="ms-0.5 inline-block h-3 w-0.5 translate-y-0.5 animate-pulse bg-surface/70"
