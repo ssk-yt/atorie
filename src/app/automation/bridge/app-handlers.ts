@@ -1,5 +1,7 @@
+import { readAgentSession } from '@/app/automation/agents'
 import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { isAutomationUndoLabel } from '@/app/automation/execution/editor'
+import { stepOwner, stepOwnerOf } from '@/app/automation/execution/owners'
 import { recentFiles } from '@/app/recent-files'
 import { readAutomationSettings, updateAutomationSettings } from '@/app/settings/automation'
 import { switchTab } from '@/app/tabs'
@@ -20,7 +22,7 @@ type HistoryDirection = 'undo' | 'redo'
 // The history is shared with the person in the editor, so automation steps back only
 // through its own changes, and only while they are on top. A path being edited or drawn records
 // its last change when undo runs, which would put the person's change on top, so it waits.
-function stepHistory(target: AutomationTarget, direction: HistoryDirection) {
+function stepHistory(target: AutomationTarget, direction: HistoryDirection, owner?: string) {
   const store = target.store
   if (store.state.nodeEditState) {
     throw new Error('The document is in vector edit mode; finish editing in the app first')
@@ -37,17 +39,32 @@ function stepHistory(target: AutomationTarget, direction: HistoryDirection) {
       `The ${change}${label ? ` ("${label}")` : ''} was made in the editor, not through automation; ${direction} it there`
     )
   }
+  // An agent steps back only through its own steps (03 §1.4): not another agent's, even on top.
+  const entry = direction === 'undo' ? store.undo.peekUndo() : store.undo.peekRedo()
+  if (owner && stepOwner(entry) !== owner) {
+    const change = direction === 'undo' ? 'last change' : 'last undone change'
+    throw new Error(
+      `The ${change}${label ? ` ("${label}")` : ''} was made by another agent; only its own changes can be ${direction === 'undo' ? 'undone' : 'redone'} here`
+    )
+  }
   if (direction === 'undo') store.undoAction()
   else store.redoAction()
   return { applied: true, label }
 }
 
-export async function handleUndo(target: AutomationTarget, _args: unknown): Promise<unknown> {
-  return { ok: true, result: stepHistory(target, 'undo') }
+/** The calling session's key, when the call comes from an agent's MCP session. */
+function callerOf(args: unknown): string | undefined {
+  const agent = typeof args === 'object' && args !== null ? Reflect.get(args, 'agent') : undefined
+  const session = readAgentSession(agent)
+  return session ? stepOwnerOf(session) : undefined
 }
 
-export async function handleRedo(target: AutomationTarget, _args: unknown): Promise<unknown> {
-  return { ok: true, result: stepHistory(target, 'redo') }
+export async function handleUndo(target: AutomationTarget, args: unknown): Promise<unknown> {
+  return { ok: true, result: stepHistory(target, 'undo', callerOf(args)) }
+}
+
+export async function handleRedo(target: AutomationTarget, args: unknown): Promise<unknown> {
+  return { ok: true, result: stepHistory(target, 'redo', callerOf(args)) }
 }
 
 export function handleGetSettings(): unknown {

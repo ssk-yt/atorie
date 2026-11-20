@@ -22,6 +22,7 @@ import {
   recordAgentEdit
 } from '@/app/automation/execution/editor'
 import { acquireDocumentEdit } from '@/app/automation/execution/lock'
+import { markStepOwner } from '@/app/automation/execution/owners'
 import type { EditorStore } from '@/app/editor/active-store'
 
 import { recordToolChange } from './changes/capture'
@@ -57,6 +58,8 @@ export interface EditorToolCall {
   signal?: AbortSignal
   /** False once the call's document closed, so a late edit is not drawn. */
   isLive?: () => boolean
+  /** Who the call's undo step belongs to (`stepOwnerOf`), for an agent's own `undo`. */
+  owner?: string
 }
 
 export const STOPPED_BEFORE_CALL = 'Stopped before this call ran; nothing was changed.'
@@ -134,6 +137,9 @@ async function editAndRecord(
     if (settled) return
     settled = true
     try {
+      // Still under the document's lock: a new step on top is this call's.
+      const step = store.undo.peekUndo()
+      if (call.owner && step && step !== undoBefore) markStepOwner(step, call.owner)
       if (reply && recorded.change) {
         await recordReplyCall(call, reply, recorded.change, undoBefore, viewPageId)
       }

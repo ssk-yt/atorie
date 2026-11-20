@@ -14,6 +14,7 @@ import {
 } from '@/app/automation/agents'
 import { limitToSelection } from '@/app/automation/bridge/selection-scope'
 import type { AutomationTarget } from '@/app/automation/bridge/target'
+import { stepOwnerOf } from '@/app/automation/execution/owners'
 import { useLibraryService } from '@/app/libraries'
 import { answerThreadTool, THREAD_TOOLS } from '@/app/threads/live/tools'
 
@@ -88,6 +89,7 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
       def,
       args: toolArgs,
       reply: replyOf(target, session),
+      owner: session ? stepOwnerOf(session) : undefined,
       signal
     })
     if (def.mutates) {
