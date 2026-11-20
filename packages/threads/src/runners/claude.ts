@@ -9,8 +9,19 @@ import {
   type SDKUserMessage,
   type SessionStore
 } from '@anthropic-ai/claude-agent-sdk'
+import * as v from 'valibot'
 
-import type { Runner, RunEvents, RunInput, RunResult, RunUsage } from './types'
+import { createInbox } from './inbox'
+import type {
+  RateLimitReport,
+  Runner,
+  RunEvents,
+  RunnerSession,
+  RunResult,
+  RunUsage,
+  SessionOptions,
+  TurnInput
+} from './types'
 
 /** Built-in tools a thread's agent may use; `canUseTool` keeps them in its working folder (03 §1.5). */
 const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep']
@@ -114,7 +125,13 @@ async function claudeModels(executable?: string): Promise<ModelOption[]> {
     await closed
     yield* []
   }
-  const options: Options = { abortController: abort, settingSources: [], cwd: tmpdir() }
+  const options: Options = {
+    abortController: abort,
+    settingSources: [],
+    strictMcpConfig: true,
+    settings: { disableClaudeAiConnectors: true },
+    cwd: tmpdir()
+  }
   if (executable) options.pathToClaudeCodeExecutable = executable
   const session = query({ prompt: idle(), options })
   try {
@@ -147,9 +164,53 @@ async function claudeModels(executable?: string): Promise<ModelOption[]> {
 const EFFORTS = new Set<string>(['low', 'medium', 'high', 'xhigh', 'max'])
 const isEffort = (value: string): value is EffortLevel => EFFORTS.has(value)
 
-/** The SDK options for one turn: the thread's session, its tools, and its MCP server. */
+/** The CLI's names for its usage limits, as the left panel names them (03 §2.6 `rateLimit`). */
+const LIMIT_WINDOWS: Record<string, string> = {
+  five_hour: '5h',
+  seven_day: '7d',
+  seven_day_opus: '7d:opus',
+  seven_day_sonnet: '7d:sonnet'
+}
+
+/**
+ * Each window of an untyped `unifiedWindows` the CLI sends beside the typed fields: every limit
+ * with its use, where the typed fields name only the one that changed.
+ */
+const unifiedWindowsSchema = v.record(
+  v.string(),
+  v.object({
+    utilization: v.optional(v.number()),
+    resetsAt: v.optional(v.number()),
+    status: v.optional(v.picklist(['allowed', 'allowed_warning', 'rejected']))
+  })
+)
+
+/** The usage limits a `rate_limit_event` reports, as the left panel names them. */
+export function rateLimitsOf(message: SDKMessage): RateLimitReport[] {
+  if (message.type !== 'rate_limit_event') return []
+  const info = message.rate_limit_info
+  const reports = new Map<string, RateLimitReport>()
+  const add = (
+    type: string,
+    limit: { status?: RateLimitReport['status']; utilization?: number; resetsAt?: number }
+  ) => {
+    const window = LIMIT_WINDOWS[type]
+    if (!window) return
+    const report: RateLimitReport = { window, status: limit.status ?? 'allowed' }
+    if (limit.utilization !== undefined) report.utilization = limit.utilization
+    // The CLI says seconds since the epoch.
+    if (limit.resetsAt !== undefined) report.resetsAt = limit.resetsAt * 1000
+    reports.set(window, { ...reports.get(window), ...report })
+  }
+  const unified = v.safeParse(unifiedWindowsSchema, Reflect.get(info, 'unifiedWindows'))
+  if (unified.success) for (const [type, limit] of Object.entries(unified.output)) add(type, limit)
+  if (info.rateLimitType) add(info.rateLimitType, info)
+  return [...reports.values()]
+}
+
+/** The SDK options for a thread's process: its session, its tools, and its MCP server. */
 function queryOptions(
-  input: RunInput,
+  input: SessionOptions,
   store: SessionStore,
   abort: AbortController,
   executable?: string
@@ -159,6 +220,10 @@ function queryOptions(
     cwd: input.cwd,
     sessionStore: store,
     settingSources: [],
+    // Only the OpenPencil server: the person's own claude.ai connectors never reach a thread's
+    // agent (03 §1.5), and connecting to them held each next turn for seconds.
+    strictMcpConfig: true,
+    settings: { disableClaudeAiConnectors: true },
     includePartialMessages: true,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },
     tools: BUILT_IN_TOOLS,
@@ -189,71 +254,114 @@ function queryOptions(
   return options
 }
 
+/** One turn's text and images as the SDK's user message. */
+function userMessage(sessionId: string, turn: TurnInput): SDKUserMessage {
+  const content = [
+    ...turn.images.map((image) => ({
+      type: 'image' as const,
+      source: {
+        type: 'base64' as const,
+        media_type: image.mediaType as 'image/png',
+        data: image.data
+      }
+    })),
+    { type: 'text' as const, text: turn.prompt }
+  ]
+  return {
+    type: 'user',
+    message: { role: 'user', content },
+    parent_tool_use_id: null,
+    session_id: sessionId
+  }
+}
+
+function resultOf(message: SDKMessage, interrupted: boolean): RunResult | null {
+  if (message.type !== 'result') return null
+  if (interrupted) return { result: 'interrupted' }
+  if (message.subtype === 'success') return { result: 'success' }
+  if (message.subtype === 'error_max_turns') return { result: 'maxTurns' }
+  return { result: 'error', error: message.subtype }
+}
+
 /**
- * Runs a thread's turn with the user's own Claude Code through the Agent SDK (03 §3.2). The
+ * A thread's Claude Code process (02 §2.2): started once, it takes a message per turn through the
+ * SDK's streaming input, and stays until closed, so the next message needs no start-up.
+ */
+function claudeSession(options: SessionOptions, executable?: string): RunnerSession {
+  const abort = new AbortController()
+  const inbox = createInbox<SDKUserMessage>()
+  const store: SessionStore = {
+    append: (_key, entries) => options.transcript.append(entries),
+    load: () => options.transcript.load()
+  }
+  const stream = query({
+    prompt: inbox.read(),
+    options: queryOptions(options, store, abort, executable)
+  })
+  // Set by `send`, so typed here rather than narrowed from its first value.
+  let turn = null as { finish(result: RunResult): void; interrupted: boolean } | null
+  let contextUsed = 0
+  const finish = (result: RunResult) => {
+    const current = turn
+    turn = null
+    current?.finish(result)
+  }
+  const ended = (async () => {
+    try {
+      for await (const message of stream) {
+        reportMessage(message, options.events)
+        for (const limit of rateLimitsOf(message)) options.events.rateLimit(limit)
+        contextUsed = contextOf(message) ?? contextUsed
+        const usage = usageOf(message, contextUsed)
+        if (usage) options.events.usage(usage)
+        const result = resultOf(message, turn?.interrupted ?? false)
+        if (result) finish(result)
+      }
+    } catch (error) {
+      if (!abort.signal.aborted)
+        finish({ result: 'error', error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      finish(
+        turn?.interrupted || abort.signal.aborted
+          ? { result: 'interrupted' }
+          : { result: 'error', error: 'Claude Code ended before the turn did' }
+      )
+    }
+  })()
+  return {
+    send(next) {
+      if (turn) throw new Error('A turn is already running in this session')
+      const done = new Promise<RunResult>((resolve) => {
+        turn = { finish: resolve, interrupted: false }
+      })
+      inbox.push(userMessage(options.sessionId, next))
+      return {
+        done,
+        async interrupt() {
+          if (turn) turn.interrupted = true
+          await stream.interrupt().catch(() => abort.abort())
+        }
+      }
+    },
+    setModel: (model) => stream.setModel(model),
+    setMode: (mode) => stream.setPermissionMode(SDK_PERMISSION_MODE[mode]),
+    async close() {
+      inbox.close()
+      abort.abort()
+      await ended
+    },
+    ended
+  }
+}
+
+/**
+ * Runs a thread's turns with the user's own Claude Code through the Agent SDK (03 §3.2). The
  * session goes to the shared transcript through `sessionStore`, so another machine can resume it;
  * filesystem settings stay unread, so the user's own CLAUDE.md and hooks do not reach the agent.
  */
 export function claudeRunner(options: { executable?: string } = {}): Runner {
   return {
     models: () => claudeModels(options.executable),
-    start(input: RunInput, events: RunEvents) {
-      const abort = new AbortController()
-      const store: SessionStore = {
-        append: (_key, entries) => input.transcript.append(entries),
-        load: () => input.transcript.load()
-      }
-      const content = [
-        ...input.images.map((image) => ({
-          type: 'image' as const,
-          source: {
-            type: 'base64' as const,
-            media_type: image.mediaType as 'image/png',
-            data: image.data
-          }
-        })),
-        { type: 'text' as const, text: input.prompt }
-      ]
-      async function* prompt(): AsyncGenerator<SDKUserMessage> {
-        yield {
-          type: 'user',
-          message: { role: 'user', content },
-          parent_tool_use_id: null,
-          session_id: input.sessionId
-        }
-      }
-      const stream = query({
-        prompt: prompt(),
-        options: queryOptions(input, store, abort, options.executable)
-      })
-      const done = (async (): Promise<RunResult> => {
-        try {
-          let contextUsed = 0
-          for await (const message of stream) {
-            reportMessage(message, events)
-            contextUsed = contextOf(message) ?? contextUsed
-            const usage = usageOf(message, contextUsed)
-            if (usage) events.usage(usage)
-            if (message.type === 'result') {
-              if (message.subtype === 'success') return { result: 'success' }
-              if (message.subtype === 'error_max_turns') return { result: 'maxTurns' }
-              return { result: 'error', error: message.subtype }
-            }
-          }
-          return abort.signal.aborted
-            ? { result: 'interrupted' }
-            : { result: 'error', error: 'The run ended without a result' }
-        } catch (error) {
-          if (abort.signal.aborted) return { result: 'interrupted' }
-          return { result: 'error', error: error instanceof Error ? error.message : String(error) }
-        }
-      })()
-      return {
-        done,
-        async interrupt() {
-          await stream.interrupt().catch(() => abort.abort())
-        }
-      }
-    }
+    open: (session) => claudeSession(session, options.executable)
   }
 }

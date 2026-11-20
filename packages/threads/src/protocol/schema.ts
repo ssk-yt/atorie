@@ -276,6 +276,29 @@ export type ModelOption = v.InferOutput<typeof modelOptionSchema>
 
 export const modelsListParamsSchema = v.object({ cli: cliNameSchema })
 
+/** Someone is typing in a thread: start its CLI now (03 §2.4 `threads.typing`). */
+export const threadsTypingParamsSchema = v.object({
+  documentId: shortText(128),
+  id: threadIdSchema,
+  typing: v.boolean()
+})
+
+/** Where a thread's window is, for how long its CLI stays up (03 §2.4 `ui.focus`). */
+export const uiFocusParamsSchema = v.object({
+  threadId: threadIdSchema,
+  /** Its window is open, floating or in the dock. */
+  open: v.boolean(),
+  /** And on screen: not scrolled away, folded, or behind another tab. */
+  visible: v.boolean(),
+  /** Its composer has the focus. */
+  focused: v.boolean()
+})
+
+/** This machine's settings the app may change (03 §2.4 `settings.set`). */
+export const settingsSetParamsSchema = v.object({
+  maxParallel: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(6)))
+})
+
 /** The person's answer to a permission box (03 §2.4 `permission.respond`). */
 export const permissionRespondParamsSchema = v.object({
   requestId: v.pipe(v.string(), v.regex(/^q_[0-9a-f]{8}$/)),
@@ -343,6 +366,17 @@ export type ThreadNotification =
         callId: string
         ok: boolean
         summary: string
+      }
+    }
+  | {
+      method: 'rateLimit'
+      params: {
+        cli: CLIName
+        /** `5h`, `7d`, or `7d:<model family>`. */
+        window: string
+        status: 'allowed' | 'allowed_warning' | 'rejected'
+        utilization?: number
+        resetsAt?: string
       }
     }
   | {

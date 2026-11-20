@@ -1,17 +1,15 @@
-export {
-  COMPANION_VERSION,
-  DEFAULT_MAX_PARALLEL,
-  createCompanion,
-  type CompanionOptions
-} from './companion'
+export { COMPANION_VERSION, createCompanion, type CompanionOptions } from './companion'
+export { DEFAULT_MAX_PARALLEL, createScheduler, type Scheduler } from './threads/scheduler'
 export { claudeRunner } from './runners/claude'
 export { scriptedRunner, type Script, type ScriptStep } from './runners/scripted'
 export type {
   Runner,
   RunEvents,
   RunHandle,
-  RunInput,
+  RunnerSession,
   RunResult,
+  SessionOptions,
+  TurnInput,
   SessionEntry,
   SessionTranscript
 } from './runners/types'

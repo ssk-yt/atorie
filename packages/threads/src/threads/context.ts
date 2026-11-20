@@ -1,0 +1,125 @@
+import {
+  commentsReadResultSchema,
+  layersReadResultSchema,
+  type AgentDef,
+  type RunSettings,
+  type ThreadRecord
+} from '#threads/protocol/schema'
+import * as v from 'valibot'
+
+import type { AttachmentSource } from './attachments'
+import type { BlobStore } from './blobs'
+import { mcpChatId } from './ids'
+
+/** Where this machine's app answers `data.*` for a document. */
+export interface DocumentChannel {
+  request(method: string, params: unknown): Promise<unknown>
+}
+
+/** Layer ID fields of tool inputs, for the outline of what the agent works on (05 §4.3). */
+const NODE_ID_FIELDS = ['id', 'ids', 'node_id', 'node_ids', 'parent_id', 'nodeId', 'nodeIds']
+
+export function nodeIdsOf(input: unknown): string[] {
+  if (typeof input !== 'object' || input === null) return []
+  const ids: string[] = []
+  for (const field of NODE_ID_FIELDS) {
+    const value: unknown = Reflect.get(input, field)
+    if (typeof value === 'string') ids.push(value)
+    else if (Array.isArray(value))
+      for (const item of value) if (typeof item === 'string') ids.push(item)
+  }
+  return ids
+}
+
+const snapshotSchema = v.object({
+  images: v.array(v.object({ mediaType: v.string(), data: v.string() }))
+})
+
+const blobAnswerSchema = v.union([
+  v.object({ mediaType: v.string(), data: v.string() }),
+  v.object({ missing: v.literal(true) })
+])
+
+/** The app's blobs and what it knows of layers and comments, through a document's tab. */
+export function documentIO(
+  channel: DocumentChannel,
+  documentId: string
+): { blobs: BlobStore; source: AttachmentSource } {
+  return {
+    blobs: {
+      async put(sha256, mediaType, data) {
+        await channel.request('data.blob.put', { documentId, sha256, mediaType, data })
+      },
+      async get(sha256) {
+        const answer = v.safeParse(
+          blobAnswerSchema,
+          await channel.request('data.blob.get', { documentId, sha256 })
+        )
+        return answer.success && 'data' in answer.output ? answer.output : null
+      }
+    },
+    source: {
+      async layers(nodeIds) {
+        const answer = await channel.request('canvas.layers.read', { documentId, nodeIds })
+        return v.parse(layersReadResultSchema, answer).layers
+      },
+      async comments(ids) {
+        const answer = await channel.request('data.comments.read', { documentId, ids })
+        return v.parse(commentsReadResultSchema, answer).comments
+      }
+    }
+  }
+}
+
+/** The anchors as the app renders them, or none when it cannot (03 §2.5 `canvas.snapshot`). */
+export async function anchorImages(
+  channel: DocumentChannel,
+  documentId: string,
+  nodeIds: string[]
+) {
+  try {
+    const parsed = v.safeParse(
+      snapshotSchema,
+      await channel.request('canvas.snapshot', { documentId, nodeIds })
+    )
+    return parsed.success ? parsed.output.images : []
+  } catch {
+    return []
+  }
+}
+
+/** The OpenPencil MCP server as one thread's agent reaches it: its session names the thread. */
+export function mcpFor(mcp: { url: string; token: string | null }, threadId: string) {
+  const headers: Record<string, string> = {
+    'x-openpencil-agent': 'thread',
+    'x-openpencil-chat': mcpChatId(threadId)
+  }
+  if (mcp.token) headers.Authorization = `Bearer ${mcp.token}`
+  return { url: mcp.url, headers }
+}
+
+/** A run's model, effort and mode: the message's, else the thread's, else its agent's. */
+export function settingsFor(
+  settings: RunSettings | undefined,
+  record: ThreadRecord,
+  agent: AgentDef
+) {
+  return {
+    model: settings?.model ?? record.settings.model ?? agent.model,
+    effort: settings?.effort ?? record.settings.effort ?? agent.effort,
+    mode: settings?.mode ?? record.settings.mode ?? agent.mode
+  }
+}
+
+/** What the agent is told about its thread before every turn (04 §3.4). */
+export function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
+  return [
+    '# OpenFigma thread',
+    `- Thread: ${record.id} (agent: ${agent.name})`,
+    '- Document: the one open in OpenPencil; reach it with the openpencil tools (get_current_page, get_selection).',
+    `- Anchor layer IDs: ${record.anchors.length > 0 ? record.anchors.join(', ') : 'none (the whole document)'}`,
+    '- Edit the document only through the openpencil MCP tools. Never use subagents.',
+    '- Answer in the language the person writes in.',
+    agent.instructions ? `\n${agent.instructions}` : ''
+  ].join('\n')
+}

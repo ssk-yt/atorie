@@ -17,7 +17,7 @@ import {
 import { useCollabIdentity } from '@/app/collab/identity'
 import { useActiveEditorStoreRef, type EditorStore } from '@/app/editor/active-store'
 import type { CompanionClient } from '@/app/threads/companion/client'
-import { startCompanion } from '@/app/threads/companion/runtime'
+import { companionClient, startCompanion } from '@/app/threads/companion/runtime'
 import {
   AGENTS,
   MOCK_THREADS,
@@ -36,6 +36,7 @@ import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { liveModels, loadModels, modelLabel } from './models'
 import { commentRef, storeAttachments } from './outgoing'
 import { openThreadsRoom, type ThreadsRoom } from './room'
+import { followScheduler, setLiveCeiling, setRunning, waitingDetail } from './scheduler'
 import { unsentThreads } from './unsent'
 
 /** This page's peer, as the lock and the Companion name it; new each time the app opens. */
@@ -106,7 +107,8 @@ function stateDetail(record: ThreadRecord): string {
   const reason = record.stateReason
   if (reason?.startsWith(PERMISSION_REASON))
     return `${reason.slice(PERMISSION_REASON.length)} の許可を待っています`
-  return reason ?? record.summary ?? STATE_DETAIL[record.state]
+  const waiting = reason ? waitingDetail(reason) : null
+  return waiting ?? reason ?? record.summary ?? STATE_DETAIL[record.state]
 }
 
 /** How large a context the ring assumes before a run has said. */
@@ -215,6 +217,7 @@ function project(
   thread.title = record.title
   thread.state = record.state
   thread.stateDetail = stateDetail(record)
+  thread.waiting = record.state === 'pending' && !!record.stateReason?.startsWith('waiting:')
   thread.pendingPermission = pendingPermissionOf(record.id)
   const usage = record.usage ?? { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 }
   thread.session = {
@@ -296,6 +299,7 @@ function listen(client: CompanionClient) {
     const at = runOf(params)
     if (!at?.runId) return
     live.runs.set(at.threadId, { runId: at.runId, text: '', tools: [], startedAt: Date.now() })
+    setRunning(live.runs.size)
     refresh()
   })
   client.on('message.delta', (params) => {
@@ -344,6 +348,7 @@ function listen(client: CompanionClient) {
     if (ended.success) live.durations.set(at.runId, ended.output.durationMs)
     live.runs.delete(at.threadId)
     live.permissions.delete(at.threadId)
+    setRunning(live.runs.size)
     refresh()
   })
   client.on('permission.request', (params) => {
@@ -386,6 +391,7 @@ async function companion(): Promise<CompanionClient | null> {
   if (client && !started) {
     started = true
     listen(client)
+    followScheduler(client)
     void loadModels(client)
   }
   return client
@@ -515,6 +521,60 @@ export async function respondLive(
 /** A message that failed to send stops showing as sent. */
 export function forgetSending(threadId: string) {
   live.sending.delete(threadId)
+}
+
+/** How many threads this machine runs at once (05 §11.1 全般). */
+export async function setMaxParallel(maxParallel: number) {
+  const client = await companion()
+  if (client) await setLiveCeiling(client, maxParallel)
+}
+
+/** When a thread was last said to be typed in, so it is said once in a while, not per key. */
+const typedAt = new Map<string, number>()
+const TYPING_EVERY_MS = 10_000
+
+/**
+ * Someone types in a thread's composer: its CLI starts now, so sending finds it up (02 §2.2,
+ * `threads.typing`). Only for a thread already in the document's threads.
+ */
+export function typingLive(thread: MockThread) {
+  const documentId = live.documentId
+  if (!documentId || !room?.thread(thread.id)) return
+  const last = typedAt.get(thread.id) ?? 0
+  if (Date.now() - last < TYPING_EVERY_MS) return
+  typedAt.set(thread.id, Date.now())
+  void (async () => {
+    const client = await companion()
+    await client?.request('threads.typing', { documentId, id: thread.id, typing: true })
+  })().catch((error: unknown) => console.warn('[threads] typing', error))
+}
+
+/** Where each thread's window is, as `ui.focus` tells the Companion (03 §2.4). */
+const places = new Map<string, { open: boolean; visible: boolean; focused: boolean }>()
+const placeTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const PLACE_SETTLE_MS = 200
+
+/**
+ * A thread's window opened, closed, folded, or its composer took or lost the focus: the
+ * Companion keeps the thread's CLI up for longer or shorter (02 §2.2, the grace period).
+ */
+export function placeWindow(
+  threadId: string,
+  place: Partial<{ open: boolean; visible: boolean; focused: boolean }>
+) {
+  const next = { open: false, visible: false, focused: false, ...places.get(threadId), ...place }
+  places.set(threadId, next)
+  clearTimeout(placeTimers.get(threadId))
+  // A window that opens and focuses at once says so once.
+  placeTimers.set(
+    threadId,
+    setTimeout(() => {
+      placeTimers.delete(threadId)
+      const client = companionClient()
+      if (!client || !v.is(threadIdSchema, threadId)) return
+      void client.request('ui.focus', { threadId, ...next }).catch(() => undefined)
+    }, PLACE_SETTLE_MS)
+  )
 }
 
 /** Stops the thread's run (05 §5.6, the stop button). */

@@ -15,7 +15,9 @@ import {
   liveModels,
   liveSession,
   menuModels,
-  modelLabel
+  modelLabel,
+  placeWindow,
+  typingLive
 } from '@/app/threads/live/session'
 import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
@@ -206,6 +208,11 @@ const FOCUS_AFTER_OPEN_MS = 60
 const refused = computed(() =>
   mockUI.lockRefused?.threadId === thread.id ? mockUI.lockRefused : null
 )
+/** The composer took or lost the focus: the thread's CLI stays up while it has it (02 §2.2). */
+function placeFocus(focused: boolean) {
+  if (threadsLive) placeWindow(thread.id, { focused })
+}
+
 /** A choice from the model, effort, or mode menu; `close` closes the menu after it. */
 function choose(key: 'model' | 'effort' | 'mode', value: string, close = true) {
   if (threadsLive) chooseLiveSetting(thread, key, value)
@@ -226,7 +233,7 @@ function onFilesPicked(event: Event) {
 const canStop = computed(
   () =>
     threadsLive &&
-    (thread.state === 'active' || thread.state === 'awaitingInput') &&
+    (thread.state === 'active' || thread.state === 'awaitingInput' || !!thread.waiting) &&
     (!thread.runner || thread.runner.mine) &&
     !text.value.trim() &&
     draft.value.attachments.length === 0
@@ -293,6 +300,7 @@ const KIND_HINT = { agent: '依頼する', member: '通知する', layer: '' } a
 
 function followCaret() {
   caret.value = input.value?.selectionStart ?? text.value.length
+  if (threadsLive && text.value) typingLive(thread)
   if (dismissedAt.value !== null && query.value?.start !== dismissedAt.value)
     dismissedAt.value = null
 }
@@ -527,6 +535,8 @@ function shortCount(n: number) {
         @keydown="onKeydown"
         @scroll="syncScroll"
         @paste="onPaste"
+        @focus="placeFocus(true)"
+        @blur="placeFocus(false)"
         @compositionstart="composing = true"
         @compositionend="composing = false"
       />

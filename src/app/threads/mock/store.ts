@@ -137,6 +137,8 @@ export interface MockThread {
   hop: number
   summary?: string
   runner?: { user: string; mine: boolean }
+  /** Waiting for its turn on this machine (02 §2.2): the queue, memory, or a usage limit. */
+  waiting?: boolean
   /** A tool call waiting for the person; live ones carry their request and deadline (epoch ms). */
   pendingPermission?: {
     tool: string

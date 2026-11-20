@@ -11,13 +11,16 @@ export interface SessionTranscript {
   append(entries: SessionEntry[]): Promise<void>
 }
 
-export interface RunInput {
+/**
+ * What a CLI process is started with. It lives across turns (02 §2.2, the grace period), so
+ * `canUseTool`, `events` and `transcript` are the session's: the service points them at the turn
+ * in progress.
+ */
+export interface SessionOptions {
   /** The CLI's own session ID for this thread (Claude: UUID v5 of the thread ID). */
   sessionId: string
   /** Whether the session has lines to resume from. */
   resume: boolean
-  prompt: string
-  images: { mediaType: string; data: string }[]
   model?: string
   effort?: string
   mode: PermissionMode
@@ -33,6 +36,13 @@ export interface RunInput {
   canUseTool: CanUseTool
   maxTurns: number
   transcript: SessionTranscript
+  events: RunEvents
+}
+
+/** One message a turn starts with. */
+export interface TurnInput {
+  prompt: string
+  images: { mediaType: string; data: string }[]
 }
 
 export type PermissionDecision = { behavior: 'allow' } | { behavior: 'deny'; message: string }
@@ -45,6 +55,17 @@ export type CanUseTool = (
 
 export type RunResult = { result: 'success' | 'error' | 'interrupted' | 'maxTurns'; error?: string }
 
+/** A usage limit as the CLI reports it (03 §2.6 `rateLimit`). */
+export interface RateLimitReport {
+  /** `5h`, `7d`, or `7d:<model family>`. */
+  window: string
+  status: 'allowed' | 'allowed_warning' | 'rejected'
+  /** 0..1, when the CLI says. */
+  utilization?: number
+  /** When it resets, as epoch milliseconds. */
+  resetsAt?: number
+}
+
 /** What a run reports while it goes: text as it streams, and the tools it calls. */
 export interface RunEvents {
   delta(messageId: string, kind: 'text' | 'thinking', text: string): void
@@ -52,6 +73,8 @@ export interface RunEvents {
   toolResult(callId: string, ok: boolean, summary: string): void
   /** What the run used, once it ends, and how full the context is after it (05 §5.5). */
   usage(report: RunUsage): void
+  /** A usage limit changed (05 §3.1). */
+  rateLimit(report: RateLimitReport): void
 }
 
 export interface RunUsage {
@@ -68,9 +91,22 @@ export interface RunHandle {
   interrupt(): Promise<void>
 }
 
-/** Runs one turn of a thread with a coding-agent CLI. */
+/** One CLI process for one thread, taking a message per turn until it is closed. */
+export interface RunnerSession {
+  /** Sends one message and runs the turn it starts; one turn at a time. */
+  send(turn: TurnInput): RunHandle
+  setModel(model: string): Promise<void>
+  setMode(mode: PermissionMode): Promise<void>
+  /** Ends the process. */
+  close(): Promise<void>
+  /** Settles when the process has ended, closed or on its own. */
+  readonly ended: Promise<void>
+}
+
+/** Runs a thread's turns with a coding-agent CLI. */
 export interface Runner {
-  start(input: RunInput, events: RunEvents): RunHandle
+  /** Starts the CLI for a thread: at once when a person starts typing (02 §2.2), or to send. */
+  open(options: SessionOptions): RunnerSession
   /** The models the CLI offers on this machine, for the composer's menu (03 §2.4 `models.list`). */
   models(): Promise<ModelOption[]>
 }

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { threadsLive } from '@/app/threads/enabled'
+import { setMaxParallel } from '@/app/threads/live/session'
 import { agentDefs, agentEditor, threadConfig } from '@/app/threads/mock/agents'
 import { mockUI, SCHEDULER } from '@/app/threads/mock/store'
 import SettingsGroup from '@/components/settings/layout/SettingsGroup.vue'
@@ -34,9 +36,13 @@ const maxHops = bounded(
   1,
   10
 )
+// Live, the Companion keeps it; the mock keeps it here.
 const ceiling = bounded(
   () => SCHEDULER.ceiling,
-  (n) => (SCHEDULER.ceiling = n),
+  (n) => {
+    if (threadsLive) void setMaxParallel(n)
+    else SCHEDULER.ceiling = n
+  },
   1,
   6
 )

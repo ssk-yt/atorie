@@ -50,6 +50,7 @@ process.stderr.write(
 )
 
 const shutdown = async () => {
+  await companion.close()
   await server.stop()
   process.exit(0)
 }

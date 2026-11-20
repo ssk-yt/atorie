@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useNow } from '@vueuse/core'
-import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
-import { respondLive } from '@/app/threads/live/session'
+import { placeWindow, respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import {
   AGENTS,
@@ -49,6 +49,17 @@ const locked = computed(
     (thread.state === 'active' || thread.state === 'awaitingInput')
 )
 const collapsed = computed(() => !docked && mockUI.collapsed.has(thread.id))
+// Open while shown, on screen unless folded: how long the thread's CLI stays up (02 §2.2).
+watch(
+  collapsed,
+  (folded) => {
+    if (threadsLive) placeWindow(thread.id, { open: true, visible: !folded })
+  },
+  { immediate: true }
+)
+onUnmounted(() => {
+  if (threadsLive) placeWindow(thread.id, { open: false, visible: false, focused: false })
+})
 function toggleCollapsed() {
   if (collapsed.value) mockUI.collapsed.delete(thread.id)
   else mockUI.collapsed.add(thread.id)

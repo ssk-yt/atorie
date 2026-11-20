@@ -1,0 +1,215 @@
+import type {
+  OutgoingMessage,
+  PermissionMode,
+  ThreadNotification,
+  ThreadRecord,
+  TranscriptLine
+} from '#threads/protocol/schema'
+import type {
+  PermissionDecision,
+  RateLimitReport,
+  RunnerSession,
+  RunUsage,
+  SessionEntry
+} from '#threads/runners/types'
+
+import { offloadEntry } from './blobs'
+import { nodeIdsOf, type documentIO, type DocumentChannel } from './context'
+import { noticeLine, shareableLines } from './lines'
+import { decide, denialMessage, OPENPENCIL_PREFIX, type PermissionRequests } from './permissions'
+import type { Records } from './records'
+
+/** The state reason while a run waits on a permission box; the app words it (05 §4.7). */
+export const PERMISSION_REASON_PREFIX = 'permission: '
+
+/** A turn in progress: who asked, what, and where its lines go. */
+export interface Turn {
+  runId: string
+  author: string
+  message: OutgoingMessage
+  mode: PermissionMode
+  /** The person's own line is not in the transcript yet. */
+  humanPending: boolean
+  started: number
+}
+
+/** A thread's CLI process, kept between turns (02 §2.2). */
+export interface Warm {
+  threadId: string
+  documentId: string
+  channel: DocumentChannel
+  record: ThreadRecord
+  session: RunnerSession
+  /** What the process was started with or set to since. */
+  model: string
+  effort: string | undefined
+  mode: PermissionMode
+  sessionId: string
+  cwd: string
+  /** The transcript when it started; empty means no turn has run yet. */
+  history: TranscriptLine[]
+  turns: number
+  readOnly: ReadonlySet<string> | null
+  io: ReturnType<typeof documentIO>
+  /** The last shared line, which the next links to (see `shareableLines`). */
+  tip: string | null
+  turn: Turn | null
+  /** Lines the CLI wrote while no turn ran, as it starts: they belong to the next turn. */
+  early: SessionEntry[]
+  grace: ReturnType<typeof setTimeout> | null
+  closed: boolean
+}
+
+/**
+ * What a thread's process does, as the tabs and the transcript get it: the lines it writes, the
+ * text and tools it streams, what it used, and the tool calls it asks to make.
+ */
+export function createProcessIO(options: {
+  broadcast(notification: ThreadNotification): void
+  records: Records
+  requests: PermissionRequests
+  /** Tools allowed for the rest of a thread on this machine (03 §2.4 `remember: 'thread'`). */
+  remembered: Map<string, Set<string>>
+  noteLimit(report: RateLimitReport): void
+}) {
+  const { patch, setState } = options.records
+  const { requests, remembered } = options
+  const rememberedIn = (threadId: string) => remembered.get(threadId) ?? new Set<string>()
+
+  /** Adds up what the thread's runs used and shows how full its context is (05 §5.5). */
+  function recordUsage(warm: Warm, runId: string, report: RunUsage) {
+    const before = warm.record.usage ?? { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 }
+    const usage = {
+      inputTokens: before.inputTokens + report.inputTokens,
+      outputTokens: before.outputTokens + report.outputTokens,
+      costUsd: before.costUsd + report.costUsd,
+      runs: before.runs + 1,
+      contextUsed: report.contextUsed,
+      contextWindow: report.contextWindow
+    }
+    warm.record = { ...warm.record, usage }
+    const { documentId, threadId } = warm
+    options.broadcast({
+      method: 'context.usage',
+      params: {
+        documentId,
+        threadId,
+        runId,
+        used: report.contextUsed,
+        window: report.contextWindow,
+        costUsd: usage.costUsd
+      }
+    })
+    void patch(warm.channel, documentId, threadId, { usage }).catch(() => undefined)
+  }
+
+  /** Says in the conversation that the run uses another model than the thread's (03 §2.4). */
+  async function noteFallback(warm: Warm, runId: string, from: string) {
+    const line = noticeLine('claude', runId, { kind: 'modelFallback', from, to: warm.model })
+    const { documentId, threadId } = warm
+    await warm.channel.request('data.lines.append', { documentId, threadId, lines: [line] })
+    options.broadcast({
+      method: 'message.completed',
+      params: { documentId, threadId, runId, line }
+    })
+  }
+
+  /**
+   * One tool call's permission (03 §1.5): the mode decides, or the person does through a box
+   * while the thread shows it waits on them.
+   */
+  async function permit(
+    warm: Warm,
+    toolName: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal
+  ): Promise<PermissionDecision> {
+    const turn = warm.turn
+    if (!turn) return { behavior: 'deny', message: 'No turn is running.' }
+    const { channel, documentId, threadId } = warm
+    const verdict = decide(toolName, input, {
+      mode: turn.mode,
+      cwd: warm.cwd,
+      readOnly: warm.readOnly,
+      remembered: rememberedIn(threadId)
+    })
+    if (verdict.behavior !== 'ask') return verdict
+    const tool = toolName.replace(OPENPENCIL_PREFIX, '')
+    const reason = PERMISSION_REASON_PREFIX + tool
+    await setState(channel, documentId, threadId, 'awaitingInput', reason).catch(() => undefined)
+    const runId = turn.runId
+    const outcome = await requests.ask({ documentId, threadId, runId }, toolName, input, signal)
+    // Back to work once nothing else in this run waits on the person.
+    if (requests.waitingIn(threadId) === 0 && warm.turn?.runId === runId)
+      await setState(channel, documentId, threadId, 'active').catch(() => undefined)
+    if (outcome.behavior === 'deny')
+      return { behavior: 'deny', message: denialMessage(outcome, tool) }
+    if (outcome.remember === 'thread')
+      remembered.set(threadId, rememberedIn(threadId).add(toolName))
+    return { behavior: 'allow' }
+  }
+
+  /** Lines the CLI wrote: shared with the turn they belong to, images and large results out. */
+  async function written(warm: Warm, entries: SessionEntry[]) {
+    const kept: SessionEntry[] = []
+    for (const entry of entries) kept.push((await offloadEntry(entry, warm.io.blobs)).entry)
+    const turn = warm.turn
+    if (!turn) {
+      for (const entry of kept) warm.early.push(entry)
+      return
+    }
+    const context = { cli: 'claude' as const, runId: turn.runId, tip: warm.tip }
+    const shared = shareableLines(
+      kept,
+      turn.humanPending ? { ...context, author: turn.author, attachments: turn.message } : context
+    )
+    warm.tip = shared.tip
+    const lines = shared.lines
+    if (lines.some((line) => line.author !== undefined)) turn.humanPending = false
+    if (lines.length === 0) return
+    const { documentId, threadId } = warm
+    await warm.channel.request('data.lines.append', { documentId, threadId, lines })
+    for (const line of lines) {
+      options.broadcast({
+        method: 'message.completed',
+        params: { documentId, threadId, runId: turn.runId, line }
+      })
+    }
+  }
+
+  /** What a process reports, sent to the tabs as the turn in progress's. */
+  function eventsFor(warm: Warm) {
+    const { documentId, threadId } = warm
+    const forTurn = (send: (runId: string) => void) => {
+      if (warm.turn) send(warm.turn.runId)
+    }
+    return {
+      delta: (messageId: string, kind: 'text' | 'thinking', text: string) => {
+        forTurn((runId) =>
+          options.broadcast({
+            method: 'message.delta',
+            params: { documentId, threadId, runId, messageId, kind, text }
+          })
+        )
+      },
+      toolCalled: (callId: string, name: string, input: unknown) =>
+        forTurn((runId) =>
+          options.broadcast({
+            method: 'tool.called',
+            params: { documentId, threadId, runId, callId, name, input, nodeIds: nodeIdsOf(input) }
+          })
+        ),
+      toolResult: (callId: string, ok: boolean, summary: string) =>
+        forTurn((runId) =>
+          options.broadcast({
+            method: 'tool.result',
+            params: { documentId, threadId, runId, callId, ok, summary }
+          })
+        ),
+      usage: (report: RunUsage) => forTurn((runId) => recordUsage(warm, runId, report)),
+      rateLimit: options.noteLimit
+    }
+  }
+
+  return { recordUsage, noteFallback, permit, written, eventsFor }
+}

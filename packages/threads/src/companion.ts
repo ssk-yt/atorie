@@ -5,6 +5,9 @@ import {
   modelsListParamsSchema,
   permissionRespondParamsSchema,
   PROTOCOL_VERSION,
+  settingsSetParamsSchema,
+  threadsTypingParamsSchema,
+  uiFocusParamsSchema,
   threadsCreateParamsSchema,
   threadsInterruptParamsSchema,
   threadsSendParamsSchema,
@@ -14,15 +17,13 @@ import {
 } from '#threads/protocol/schema'
 import type { Runner } from '#threads/runners/types'
 import type { Connection, MethodHandler } from '#threads/server/socket'
+import { DEFAULT_MAX_PARALLEL } from '#threads/threads/scheduler'
 import { createThreadService, type ThreadServiceOptions } from '#threads/threads/service'
 import { cachedReadOnlyTools } from '#threads/threads/tool-effects'
 import * as v from 'valibot'
 
 /** The Companion's own version, which `companion.hello` reports. */
 export const COMPANION_VERSION = '0.0.0'
-
-/** How many threads may run at once on this machine until settings say otherwise (C-07). */
-export const DEFAULT_MAX_PARALLEL = 3
 
 const subscribeParamsSchema = v.object({
   documentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128))
@@ -108,7 +109,7 @@ export function createCompanion(options: CompanionOptions = {}) {
           protocol: PROTOCOL_VERSION,
           companionVersion: COMPANION_VERSION,
           clis: await detectCLIs(),
-          limits: { maxParallel: DEFAULT_MAX_PARALLEL }
+          limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL }
         }
       }
     ],
@@ -120,9 +121,11 @@ export function createCompanion(options: CompanionOptions = {}) {
         set.add(connection)
         subscribers.set(documentId, set)
         if (!writers.has(documentId)) writers.set(documentId, connection)
-        // A tab opened (or reloaded) while a run waits on the person still shows the box.
+        // A tab opened (or reloaded) while a run waits on the person still shows the box, and
+        // the usage limits as last reported.
         for (const request of service?.openRequests(documentId) ?? [])
           connection.notify(request.method, request.params)
+        for (const limit of service?.limits() ?? []) connection.notify(limit.method, limit.params)
         return { writer: writers.get(documentId) === connection }
       }
     ],
@@ -131,6 +134,18 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'threads.interrupt',
       (params) => threads().interrupt(parse(threadsInterruptParamsSchema, params).id)
+    ],
+    ['threads.typing', (params) => threads().typing(parse(threadsTypingParamsSchema, params))],
+    ['ui.focus', (params) => threads().focus(parse(uiFocusParamsSchema, params))],
+    ['settings.get', () => ({ settings: { maxParallel: threads().scheduler.ceiling } })],
+    [
+      'settings.set',
+      (params) => {
+        // Kept until the Companion stops; the SQLite settings table keeps them for good (2-11).
+        const { maxParallel } = parse(settingsSetParamsSchema, params)
+        if (maxParallel !== undefined) threads().scheduler.setCeiling(maxParallel)
+        return { settings: { maxParallel: threads().scheduler.ceiling } }
+      }
     ],
     [
       'models.list',
@@ -148,6 +163,8 @@ export function createCompanion(options: CompanionOptions = {}) {
 
   return {
     methods,
+    /** Ends every thread's CLI, as the Companion stops. */
+    close: () => service?.closeAll() ?? Promise.resolve(),
     onConnect(connection: Connection) {
       connections.add(connection)
     },
