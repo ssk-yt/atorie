@@ -12,6 +12,8 @@ import { AGENT_ROLES } from './mentions'
 import { AGENTS } from './store'
 
 export interface AgentDef {
+  /** The ID the document's agents keep it under; names can change (04 §1.8). Absent in the mock. */
+  id?: string
   name: string
   description: string
   color: string
@@ -119,12 +121,12 @@ export const agentDefs = reactive<AgentDef[]>([
   })
 ])
 
-// Outside the mock only the document's agents are shown; until the editor is wired (2-7), that
-// is the template the threads start with.
+// Outside the mock the document's agents fill the list once its threads open (`live/agents.ts`);
+// until then, a document has the template every document starts with.
 if (threadsLive) {
   const designer = agentDefs.find((def) => def.name === 'designer')
   agentDefs.length = 0
-  if (designer) agentDefs.push(designer)
+  if (designer) agentDefs.push({ ...designer, model: 'opus' })
 }
 
 export function agentDef(name: string): AgentDef | undefined {

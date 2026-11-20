@@ -217,6 +217,16 @@ export const agentDefSchema = v.object({
 })
 export type AgentDef = v.InferOutput<typeof agentDefSchema>
 
+/** A document's thread rules, shared with everyone who edits it (04 §1.1 `threadConfig`). */
+export const threadConfigSchema = v.object({
+  /** How many times agents may pass a message on before a person speaks again (FR-D04). */
+  maxHops: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10)),
+  /** The agent a thread started with + gets. */
+  defaultAgent: agentIdSchema,
+  versionBeforeLargeRuns: v.boolean()
+})
+export type ThreadConfig = v.InferOutput<typeof threadConfigSchema>
+
 // ── Methods the app calls (03 §2.4) ─────────────────────────────────────────────────────
 
 export const threadsCreateParamsSchema = v.object({

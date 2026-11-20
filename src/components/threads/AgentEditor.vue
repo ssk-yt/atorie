@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { companionRuntime } from '@/app/threads/companion/runtime'
+import { threadsLive } from '@/app/threads/enabled'
+import { deleteAgentLive, saveAgentLive } from '@/app/threads/live/agents'
+import { ensureLiveRoom, liveModels, menuModels } from '@/app/threads/live/session'
 import {
   agentDef,
   agentDefs,
@@ -64,7 +68,8 @@ const blank = (): AgentDef => ({
   description: '',
   color: COLORS[agentDefs.length % COLORS.length],
   runtime: 'claude',
-  model: 'Opus 5.5',
+  // Live, the CLI's own short name, which follows its newest model.
+  model: threadsLive ? 'opus' : 'Opus 5.5',
   effort: 'medium',
   mode: 'auto',
   tools: ['read', 'edit', 'export', 'comment', 'threads'],
@@ -83,13 +88,21 @@ watch(
     if (!open) return
     const def = name ? agentDef(name) : undefined
     form.value = def ? { ...def, tools: [...def.tools], skills: [...def.skills] } : blank()
+    // An agent may name its model by the CLI's short name (`opus`); the menu lists it by ID.
+    const model = threadsLive
+      ? liveModels().find((option) => option.aliases.includes(form.value.model))
+      : undefined
+    if (model) form.value.model = model.id
   },
   { immediate: true }
 )
 
-const installed = computed(
-  () => new Set(SCHEDULER.providers.filter((p) => p.installed).map((p) => p.id))
-)
+// Live, the CLIs the Companion found on this machine.
+const installed = computed(() => {
+  if (!threadsLive) return new Set(SCHEDULER.providers.filter((p) => p.installed).map((p) => p.id))
+  const clis = companionRuntime.hello?.clis
+  return new Set((['claude', 'codex'] as const).filter((cli) => clis?.[cli].found))
+})
 const runtimeOptions = computed(() =>
   (['claude', 'codex'] as const).map((value) => ({
     value,
@@ -97,7 +110,11 @@ const runtimeOptions = computed(() =>
     disabled: !installed.value.has(value)
   }))
 )
-const modelOptions = computed(() => MODELS[form.value.runtime].map((m) => ({ value: m, label: m })))
+const modelOptions = computed(() =>
+  threadsLive
+    ? menuModels(form.value.model).map((m) => ({ value: m.id, label: m.label }))
+    : MODELS[form.value.runtime].map((m) => ({ value: m, label: m }))
+)
 const effortOptions = computed(() => EFFORTS[form.value.runtime])
 const MODES = [
   { value: 'auto', label: 'Auto', hint: '設計ツールは自動で許可し、それ以外は確認する' },
@@ -140,7 +157,8 @@ const runtime = computed({
   set: (value: string) => {
     if (value !== 'claude' && value !== 'codex') return
     form.value.runtime = value
-    if (!MODELS[value].includes(form.value.model)) form.value.model = MODELS[value][0]
+    if (!threadsLive && !MODELS[value].includes(form.value.model))
+      form.value.model = MODELS[value][0]
     // Each CLI names its levels differently: keep the level when the other has it, else medium.
     if (!EFFORTS[value].some((e) => e.value === form.value.effort)) form.value.effort = 'medium'
   }
@@ -161,20 +179,24 @@ function select(value: string | number) {
   editAgent(value === NEW ? null : String(value))
 }
 
-function save() {
+async function save() {
   if (nameError.value) return
   // The form is reactive, which structuredClone cannot copy: copy its fields instead.
-  saveAgent(
-    { ...form.value, tools: [...form.value.tools], skills: [...form.value.skills] },
-    agentEditor.name
-  )
-  agentEditor.name = form.value.name
+  const def = { ...form.value, tools: [...form.value.tools], skills: [...form.value.skills] }
+  // Live, everyone who edits the document gets it; the list follows from the document.
+  const room = threadsLive ? await ensureLiveRoom() : null
+  if (room) saveAgentLive(room, def)
+  else saveAgent(def, agentEditor.name)
+  agentEditor.name = def.name
 }
 
-function remove() {
-  if (!agentEditor.name) return
-  deleteAgent(agentEditor.name)
-  editAgent(agentDefs[0]?.name ?? null)
+async function remove() {
+  const name = agentEditor.name
+  if (!name) return
+  const room = threadsLive ? await ensureLiveRoom() : null
+  if (room) deleteAgentLive(room, name)
+  else deleteAgent(name)
+  editAgent(agentDefs.find((def) => def.name !== name)?.name ?? null)
 }
 </script>
 

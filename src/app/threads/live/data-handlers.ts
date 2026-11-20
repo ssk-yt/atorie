@@ -149,6 +149,10 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
     })
     return { comments }
   },
+  /** The document's thread rules, as a run starts (03 §2.5, the hop limit). */
+  async 'data.config.get'(params) {
+    return { config: (await room(params)).config() }
+  },
   async 'data.agent.get'(params) {
     const { id } = v.parse(idSchema, params)
     return { agent: (await room(params)).agent(id) }

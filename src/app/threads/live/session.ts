@@ -29,15 +29,17 @@ import {
   type MockToolCall
 } from '@/app/threads/mock/store'
 
+import { keepConfig, showAgents } from './agents'
 import { blobURL } from './blobs'
 import { displayLines, toolDetail, toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
+import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
 import { keepLocally, keepPrefsLocally } from './local'
 import { liveModels, loadModels, modelLabel } from './models'
 import { commentRef, storeAttachments } from './outgoing'
 import { openThreadsRoom, type ThreadsRoom } from './room'
-import { followScheduler, setRunning, waitingDetail } from './scheduler'
+import { followScheduler, setRunning } from './scheduler'
 import { unsentThreads } from './unsent'
 
 /** This page's peer, as the lock and the Companion name it; new each time the app opens. */
@@ -75,15 +77,6 @@ interface LivePermission {
   deadline: number
 }
 
-/** The prefix the Companion gives a state reason while a run waits on a permission box. */
-const PERMISSION_REASON = 'permission: '
-
-/** What the box shows of a call: the code for `eval`, otherwise its input. */
-function permissionCode(input: Record<string, unknown>): string {
-  if (typeof input.code === 'string') return input.code
-  return JSON.stringify(input, null, 2)
-}
-
 let room: ThreadsRoom | null = null
 let stopObserving: (() => void) | null = null
 let started = false
@@ -92,24 +85,6 @@ let started = false
 function replaceItems<T>(list: T[], items: readonly T[]) {
   list.length = 0
   for (const item of items) list.push(item)
-}
-
-const STATE_DETAIL: Record<ThreadRecord['state'], string> = {
-  pending: '待機',
-  active: '実行中',
-  awaitingInput: '入力待ち',
-  complete: '完了',
-  error: 'エラー',
-  readOnly: '読み取り専用',
-  closed: '閉じた'
-}
-
-function stateDetail(record: ThreadRecord): string {
-  const reason = record.stateReason
-  if (reason?.startsWith(PERMISSION_REASON))
-    return `${reason.slice(PERMISSION_REASON.length)} の許可を待っています`
-  const waiting = reason ? waitingDetail(reason) : null
-  return waiting ?? reason ?? record.summary ?? STATE_DETAIL[record.state]
 }
 
 /** How large a context the ring assumes before a run has said. */
@@ -135,25 +110,6 @@ export function liveSession(thread: MockThread): {
     mode: agent?.mode ?? 'auto'
   }
   return { ...fallback, ...record?.settings, ...live.choices.get(thread.id) }
-}
-
-function costLabel(usd: number): string {
-  return `$${usd.toFixed(2)}`
-}
-
-/** How long ago a thread last moved, as the lists write it and order by (`mock/order.ts`). */
-export function ageLabel(ms: number): string {
-  const minutes = Math.floor(ms / 60_000)
-  if (minutes < 1) return 'たった今'
-  if (minutes < 60) return `${minutes} 分前`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} 時間前`
-  const days = Math.floor(hours / 24)
-  return days === 1 ? '昨日' : `${days} 日前`
-}
-
-function seconds(ms: number): string {
-  return `${Math.max(1, Math.round(ms / 1000))}s`
 }
 
 /**
@@ -211,7 +167,11 @@ function project(
   lines: TranscriptLine[],
   target: MockThread | undefined
 ): MockThread {
-  const agent = AGENTS[record.agentName] ?? { name: record.agentName, color: '#64748b' }
+  // By its ID, so a renamed agent shows its new name; a deleted one, the name it had.
+  const current = room?.agent(record.agent)
+  const agent = current
+    ? { name: current.name, color: current.color }
+    : (AGENTS[record.agentName] ?? { name: record.agentName, color: '#64748b' })
   const shown = shownLines(record, lines, agent.name)
   const thread: MockThread = target ?? {
     id: record.id,
@@ -255,7 +215,7 @@ function project(
 /** Brings the thread list in line with the open document's threads, keeping each object. */
 function refresh() {
   if (!room) return
-  for (const agent of room.agents()) AGENTS[agent.name] = { name: agent.name, color: agent.color }
+  showAgents(room)
   const records = room.threads().toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
   const byId = new Map(MOCK_THREADS.map((thread) => [thread.id, thread]))
   const next = records.map((record) =>
@@ -286,10 +246,12 @@ function openRoom(documentId: string | null) {
   const stopRefreshing = opened.observe(refresh)
   let stopMirroring: (() => void) | null = null
   let stopKeeping: (() => void) | null = null
+  let stopConfig: (() => void) | null = null
   stopObserving = () => {
     stopRefreshing()
     stopMirroring?.()
     stopKeeping?.()
+    stopConfig?.()
   }
   void (async () => {
     await opened.ready
@@ -301,7 +263,10 @@ function openRoom(documentId: string | null) {
     }
     refresh()
     // What this device kept of the document's threads: unsent ones, drafts, windows, the dock.
-    if (live.documentId === documentId) stopKeeping = keepLocally(documentId)
+    if (live.documentId === documentId) {
+      stopKeeping = keepLocally(documentId)
+      stopConfig = keepConfig(opened)
+    }
   })()
 }
 
@@ -469,7 +434,10 @@ export async function sendLive(
     message.comments = attached.comments.map((comment) => comment.id)
   // What was chosen since the last message goes with this one, and is kept in the thread from then.
   const settings = live.choices.get(thread.id)
-  if (opened.thread(thread.id)) {
+  const record = opened.thread(thread.id)
+  if (record && !opened.agent(record.agent))
+    throw new Error(`エージェント「${record.agentName}」は削除されています`)
+  if (record) {
     await client.request('threads.send', { documentId, id: thread.id, author, message, settings })
     live.choices.delete(thread.id)
     return
@@ -576,7 +544,28 @@ export function setArchivedLive(ids: string[], archived: { by: string; at: strin
   }
 }
 
+/** The open document's threads, for what edits them directly (the Agents dialog). */
+export function liveRoom(): ThreadsRoom | null {
+  return room
+}
+
+/**
+ * The open document's threads, given an ID and opened first if it has none yet: editing its
+ * agents is the first thing some documents do with threads.
+ */
+export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
+  const store = useActiveEditorStoreRef().value
+  if (!store) return null
+  const documentId = ensureThreadsDocumentId(store)
+  if (live.documentId !== documentId) openRoom(documentId)
+  const opened = openThreadsRoom(documentId)
+  await opened.ready
+  return opened
+}
+
 /** The document whose threads are open, if any. */
 export function liveDocumentId(): string | null {
   return live.documentId
 }
+
+export { ageLabel } from './labels'

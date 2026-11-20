@@ -5,9 +5,11 @@ import * as Y from 'yjs'
 import { randomHex } from '@open-pencil/std/random'
 import {
   agentDefSchema,
+  threadConfigSchema,
   threadRecordSchema,
   transcriptLineSchema,
   type AgentDef,
+  type ThreadConfig,
   type ThreadRecord,
   type TranscriptLine
 } from '@open-pencil/threads/protocol'
@@ -30,6 +32,9 @@ export interface ThreadsRoom {
   agents(): AgentDef[]
   putAgent(agent: AgentDef): void
   removeAgent(id: string): void
+  /** The document's thread rules (04 §1.1), with the defaults for any not set yet. */
+  config(): ThreadConfig
+  putConfig(config: ThreadConfig): void
   /** Calls `listener` after any change to the threads, lines, or agents; returns how to stop. */
   observe(listener: () => void): () => void
 }
@@ -79,6 +84,7 @@ export function openThreadsRoom(documentId: string): ThreadsRoom {
 export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unknown>): ThreadsRoom {
   const threads = doc.getMap<unknown>('threads')
   const agents = doc.getMap<unknown>('agents')
+  const config = doc.getMap<unknown>('threadConfig')
   const lineArray = (threadId: string) => doc.getArray<unknown>(`threadLines:${threadId}`)
 
   const ready = (async () => {
@@ -110,6 +116,26 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
     agents: () => [...agents.values()].flatMap((value) => valid(agentDefSchema, value) ?? []),
     putAgent: (agent) => agents.set(agent.id, agent),
     removeAgent: (id) => agents.delete(id),
+    config() {
+      const fallback: ThreadConfig = {
+        maxHops: 3,
+        defaultAgent:
+          room.agents().find((agent) => agent.name === 'designer')?.id ??
+          room.agents().at(0)?.id ??
+          'a_00000000',
+        versionBeforeLargeRuns: true
+      }
+      return (
+        valid(threadConfigSchema, { ...fallback, ...Object.fromEntries(config.entries()) }) ??
+        fallback
+      )
+    },
+    putConfig(next) {
+      doc.transact(() => {
+        for (const [key, value] of Object.entries(next))
+          if (config.get(key) !== value) config.set(key, value)
+      })
+    },
     observe(listener) {
       doc.on('update', listener)
       return () => doc.off('update', listener)

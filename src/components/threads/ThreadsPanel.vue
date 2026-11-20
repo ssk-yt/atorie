@@ -425,6 +425,7 @@ function open(thread: MockThread) {
           v-for="def in agentDefs"
           :key="def.name"
           type="button"
+          :aria-label="def.name"
           class="rounded p-0.5 hover:bg-hover"
           @pointerenter="hoverAgent(def.name, $event)"
           @pointerleave="leaveAgent"
