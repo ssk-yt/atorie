@@ -1,0 +1,89 @@
+# OpenFigma's Cloud on this machine, for sharing designs over the tailnet (docs/07 §6, 3-1).
+# Upstream's published server, pinned to the version this fork is based on. Start it with up.sh,
+# which reads the secrets from ~/.config/openfigma/cloud.env and publishes the two HTTPS ports.
+#
+# The server shares the host's network: it reaches the object store at the same tailnet address
+# browsers upload to (object_storage.endpoint), which only the host resolves.
+name: openfigma-cloud
+
+services:
+  openpencil:
+    image: ghcr.io/open-pencil/cloud:0.17.0-beta.5
+    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      OPENPENCIL_CLOUD_CONFIG: /etc/openpencil/openpencil-cloud.toml
+      HOST: 127.0.0.1
+      PORT: '28496'
+      DATABASE_URL: postgresql://openpencil:${POSTGRES_PASSWORD:?}@127.0.0.1:28499/openpencil
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET to at least 32 random characters}
+      S3_ACCESS_KEY_ID: openpencil
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+    volumes:
+      - ./openfigma-cloud.toml:/etc/openpencil/openpencil-cloud.toml:ro
+    restart: unless-stopped
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.41
+    command: [server, -dir=/data, -s3, -s3.port=8333, -s3.config=/etc/seaweedfs/s3.json]
+    ports:
+      - '127.0.0.1:28497:8333'
+    volumes:
+      - storage:/data
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '8333']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  bucket:
+    image: amazon/aws-cli:2.27.49
+    network_mode: host
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: openpencil
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - >-
+        aws --endpoint-url http://127.0.0.1:28497 s3api head-bucket --bucket openpencil
+        || aws --endpoint-url http://127.0.0.1:28497 s3api create-bucket --bucket openpencil
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: openpencil
+      POSTGRES_USER: openpencil
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    ports:
+      - '127.0.0.1:28499:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U openpencil -d openpencil']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - database:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  # Sign-up mail (the verification links) lands here; its page is on this machine only.
+  mailpit:
+    image: axllent/mailpit:v1.31.0
+    environment:
+      MP_DISABLE_VERSION_CHECK: 'true'
+      MP_SMTP_DISABLE_RDNS: 'true'
+    ports:
+      - '127.0.0.1:28498:8025'
+      - '127.0.0.1:28493:1025'
+    restart: unless-stopped
+
+volumes:
+  database:
+  storage:
