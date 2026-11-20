@@ -6,11 +6,19 @@
  * turn before it undoable. In the app the agent's session resumes from the line before the turn,
  * so it forgets the turn too.
  */
+import { compact } from 'es-toolkit'
 import { reactive } from 'vue'
 
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 
-import { AGENTS, mockUI, type MockChange, type MockLayerRef, type MockLine, type MockThread } from './store'
+import {
+  AGENTS,
+  mockUI,
+  type MockChange,
+  type MockLayerRef,
+  type MockLine,
+  type MockThread
+} from './store'
 
 /** You, in the mock. */
 export const ME = 'sskyt'
@@ -36,7 +44,7 @@ export function lastTurn(thread: MockThread): MockLine[] {
 export function canUndoTurn(thread: MockThread, line: MockLine) {
   if (undoneOnce.has(thread.id)) return false
   const turn = lastTurn(thread)
-  const lastReply = thread.lines.filter((l) => l.role === 'assistant').at(-1)
+  const lastReply = thread.lines.findLast((l) => l.role === 'assistant')
   return turn.length > 1 && turn[0].author === ME && lastReply === line
 }
 
@@ -44,17 +52,27 @@ export function canUndoTurn(thread: MockThread, line: MockLine) {
  * Tools that reach outside the thread: comments others may already have read, and messages or
  * threads other agents may already have acted on. A turn that used one cannot be undone.
  */
-const OUTWARD_TOOLS = new Set(['add_comment', 'reply_to_comment', 'resolve_comment', 'post_to_thread', 'start_thread'])
+const OUTWARD_TOOLS = new Set([
+  'add_comment',
+  'reply_to_comment',
+  'resolve_comment',
+  'post_to_thread',
+  'start_thread'
+])
 
 /** What the last turn sent outside the thread, if anything; such a turn cannot be undone. */
 export function turnReachedOut(thread: MockThread): string[] {
-  return lastTurn(thread).flatMap((line) => (line.tools ?? []).filter((t) => OUTWARD_TOOLS.has(t.name)).map((t) => t.name))
+  return lastTurn(thread).flatMap((line) =>
+    (line.tools ?? []).filter((t) => OUTWARD_TOOLS.has(t.name)).map((t) => t.name)
+  )
 }
 
 /** Changes in the last turn that someone made again since. */
 export function turnConflicts(thread: MockThread): MockChange[] {
-  const runIds = new Set(lastTurn(thread).map((l) => l.runId).filter(Boolean))
-  return (thread.runs ?? []).filter((r) => runIds.has(r.id)).flatMap((r) => r.changes.filter((c) => c.changedSince))
+  const runIds = new Set(compact(lastTurn(thread).map((l) => l.runId)))
+  return (thread.runs ?? [])
+    .filter((r) => runIds.has(r.id))
+    .flatMap((r) => r.changes.filter((c) => c.changedSince))
 }
 
 export function undoTurn(thread: MockThread, which: 'all' | 'clean') {
@@ -62,11 +80,12 @@ export function undoTurn(thread: MockThread, which: 'all' | 'clean') {
   const turn = lastTurn(thread)
   const message = turn[0]
   if (!message) return
-  const runIds = new Set(turn.map((l) => l.runId).filter(Boolean))
+  const runIds = new Set(compact(turn.map((l) => l.runId)))
   for (const run of thread.runs ?? []) {
     if (!runIds.has(run.id)) continue
     run.undone = true
-    for (const change of run.changes) if (which === 'all' || !change.changedSince) change.reverted = true
+    for (const change of run.changes)
+      if (which === 'all' || !change.changedSince) change.reverted = true
   }
   thread.lines = thread.lines.slice(0, thread.lines.length - turn.length)
   mockUI.drafts.set(thread.id, {

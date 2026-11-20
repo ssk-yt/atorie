@@ -5,6 +5,10 @@ import type { ViewportTransform } from '@open-pencil/core/geometry'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { flyToBounds } from '@/app/threads/mock/camera'
+import { onFoldEnter, onFoldLeave } from '@/app/threads/mock/fold-motion'
+import { MEMBERS } from '@/app/threads/mock/mentions'
+import { mostUrgent } from '@/app/threads/mock/order'
 import {
   bringToFront,
   dockThreadAt,
@@ -17,12 +21,8 @@ import {
   useAnchoredGroups,
   type MockThreadState
 } from '@/app/threads/mock/store'
-
-import { flyToBounds } from '@/app/threads/mock/camera'
-import { MEMBERS } from '@/app/threads/mock/mentions'
-import { mostUrgent } from '@/app/threads/mock/order'
-import { onFoldEnter, onFoldLeave } from '@/app/threads/mock/fold-motion'
 import { onWindowEnter, onWindowLeave } from '@/app/threads/mock/window-motion'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import AnimBoardLayer from './AnimBoardLayer.vue'
 import AnimConsoleWindow from './AnimConsoleWindow.vue'
@@ -33,7 +33,9 @@ import StateMark from './StateMark.vue'
 import ThreadWindow from './ThreadWindow.vue'
 
 /** Below the fold zoom (when tried), windows are tags of one line rather than shrunken windows. */
-const folded = computed(() => mockUI.foldBelowZoom > 0 && placement.value.zoom < mockUI.foldBelowZoom)
+const folded = computed(
+  () => mockUI.foldBelowZoom > 0 && placement.value.zoom < mockUI.foldBelowZoom
+)
 /** A tag opens its window where it can be read: the camera glides to the layer at full zoom. */
 function unfold(threadId: string, nodeId: string | null) {
   mockUI.focused = threadId
@@ -109,7 +111,11 @@ const badges = computed(() =>
       const selected = store.state.selectedIds.has(group.nodeId)
       const active = group.threads.some((thread) => thread.state === 'active')
       const urgent = mostUrgent(group.threads)
-      const shown = selected || mockUI.listFor === group.nodeId || badgeHover.value === group.nodeId || hoveredAnchor.value === group.nodeId
+      const shown =
+        selected ||
+        mockUI.listFor === group.nodeId ||
+        badgeHover.value === group.nodeId ||
+        hoveredAnchor.value === group.nodeId
       return { ...group, ...at, selected, active, urgent, shown }
     })
     .filter((badge) => badge.shown)
@@ -117,13 +123,23 @@ const badges = computed(() =>
 
 /** The badge's words, on hover: how many, and the most urgent state among them. */
 function badgeTitle(count: number, urgent: MockThreadState) {
-  return urgent === 'complete' ? `${count} 本のスレッド · すべて完了` : `${count} 本のスレッド · ${STATE_LABEL[urgent]}あり`
+  return urgent === 'complete'
+    ? `${count} 本のスレッド · すべて完了`
+    : `${count} 本のスレッド · ${STATE_LABEL[urgent]}あり`
 }
 
 /** The layer an agent is touching right now, outlined so people see where it works. */
 const working = computed(() => {
   void store.state.sceneVersion
-  const out: { id: string; left: number; top: number; width: number; height: number; color: string | null; label: string | null }[] = []
+  const out: {
+    id: string
+    left: number
+    top: number
+    width: number
+    height: number
+    color: string | null
+    label: string | null
+  }[] = []
   for (const group of groups.value) {
     for (const thread of group.threads) {
       if (thread.state !== 'active' || !thread.workingChild) continue
@@ -132,7 +148,10 @@ const working = computed(() => {
       const b = store.graph.getAbsoluteBounds(id)
       const { left, top } = toLayer(b.x, b.y)
       // Someone else's agent: drawn in that person's colour (as their cursor is), and named.
-      const runner = thread.runner && !thread.runner.mine ? MEMBERS.find((m) => m.id === thread.runner?.user) : undefined
+      const runner =
+        thread.runner && !thread.runner.mine
+          ? MEMBERS.find((m) => m.id === thread.runner?.user)
+          : undefined
       out.push({
         id,
         left,
@@ -153,13 +172,23 @@ const windows = computed(() =>
     .filter((thread): thread is NonNullable<typeof thread> => !!thread)
     .map((thread) => {
       const first = threadAnchorId(store, thread)
-      const group = groups.value.find((g) => g.nodeId === first) ?? groups.value.find((g) => g.threads.includes(thread))
+      const group =
+        groups.value.find((g) => g.nodeId === first) ??
+        groups.value.find((g) => g.threads.includes(thread))
       const offset = mockUI.offsets.get(thread.id) ?? { dx: 24, dy: 0 }
-      const base = group ? { x: group.bounds.x + group.bounds.width, y: group.bounds.y } : (originPin(thread) ?? viewCenter())
+      const base = group
+        ? { x: group.bounds.x + group.bounds.width, y: group.bounds.y }
+        : (originPin(thread) ?? viewCenter())
       const at = toLayer(base.x + offset.dx, base.y + offset.dy)
       // Where it opens from, relative to its own corner: the badge, or the comment pin.
       const from = toLayer(base.x, base.y)
-      return { thread, ...at, nodeId: group?.nodeId ?? null, fromX: from.left - at.left, fromY: from.top - at.top }
+      return {
+        thread,
+        ...at,
+        nodeId: group?.nodeId ?? null,
+        fromX: from.left - at.left,
+        fromY: from.top - at.top
+      }
     })
 )
 
@@ -175,7 +204,10 @@ watch(
     const world = store.screenToCanvas(at.clientX - rect.left, at.clientY - rect.top)
     const nodeId = threadAnchorId(store, thread)
     const base = nodeId
-      ? (() => { const b = store.graph.getAbsoluteBounds(nodeId); return { x: b.x + b.width, y: b.y } })()
+      ? (() => {
+          const b = store.graph.getAbsoluteBounds(nodeId)
+          return { x: b.x + b.width, y: b.y }
+        })()
       : { x: 0, y: 0 }
     mockUI.offsets.set(thread.id, { dx: world.x - base.x, dy: world.y - base.y })
     openThread(thread.id)
@@ -262,85 +294,102 @@ function startDrag(event: PointerEvent, threadId: string) {
         :key="w.id"
         class="pointer-events-none absolute rounded-sm border-2 border-dashed"
         :class="w.color ? '' : 'border-accent/70'"
-        :style="{ left: `${w.left}px`, top: `${w.top}px`, width: `${w.width}px`, height: `${w.height}px`, borderColor: w.color ?? undefined }"
+        :style="{
+          left: `${w.left}px`,
+          top: `${w.top}px`,
+          width: `${w.width}px`,
+          height: `${w.height}px`,
+          borderColor: w.color ?? undefined
+        }"
       >
         <span
           v-if="w.label"
-          class="absolute -top-0.5 -left-0.5 -translate-y-full rounded-t-sm rounded-br-sm px-1 py-px text-[0.6rem] font-medium whitespace-nowrap text-white"
+          class="absolute -top-0.5 -inset-s-0.5 -translate-y-full rounded-t-sm rounded-ee-sm px-1 py-px text-[0.6rem] font-medium whitespace-nowrap text-white"
           :style="{ background: w.color ?? undefined }"
-        >{{ w.label }}</span>
+          >{{ w.label }}</span
+        >
       </div>
 
       <!-- Star badges -->
       <template v-for="badge in badges" :key="badge.nodeId">
-        <button
-          type="button"
-          class="pointer-events-auto absolute flex h-6 min-w-6 items-center gap-1 rounded-full border border-border bg-panel px-1.5 text-xs shadow-md hover:shadow-lg data-[active]:ring-2 data-[active]:ring-accent"
-          :style="{ left: `${badge.left}px`, top: `${badge.top}px`, transform: `translate(-50%, -50%) ${overlayScale(placement.zoom) ?? ''}` }"
-          :data-active="badge.selected || mockUI.listFor === badge.nodeId || undefined"
-          :title="badgeTitle(badge.threads.length, badge.urgent)"
-          @pointerenter="badgeHover = badge.nodeId"
-          @pointerleave="badgeHover = null"
-          @click.stop="toggleList(badge.nodeId)"
+        <Tip :label="badgeTitle(badge.threads.length, badge.urgent)"
+          ><button
+            type="button"
+            class="pointer-events-auto absolute flex h-6 min-w-6 items-center gap-1 rounded-full border border-border bg-panel px-1.5 text-xs shadow-md hover:shadow-lg data-[active]:ring-2 data-[active]:ring-accent"
+            :style="{
+              left: `${badge.left}px`,
+              top: `${badge.top}px`,
+              transform: `translate(-50%, -50%) ${overlayScale(placement.zoom) ?? ''}`
+            }"
+            :data-active="badge.selected || mockUI.listFor === badge.nodeId || undefined"
+            @pointerenter="badgeHover = badge.nodeId"
+            @pointerleave="badgeHover = null"
+            @click.stop="toggleList(badge.nodeId)"
+          >
+            <StateMark :state="badge.urgent" class="-ms-0.5" />
+            <span class="text-surface tabular-nums">{{ badge.threads.length }}</span>
+          </button></Tip
         >
-          <StateMark :state="badge.urgent" class="-ms-0.5" />
-          <span class="text-surface tabular-nums">{{ badge.threads.length }}</span>
-        </button>
 
         <!-- Collapsed thread list, springing open from its badge -->
         <Transition :css="false" @enter="onWindowEnter" @leave="onWindowLeave">
-        <div
-          v-if="mockUI.listFor === badge.nodeId"
-          class="pointer-events-auto absolute"
-          @wheel.stop
-          :style="{ left: `${badge.left + 16}px`, top: `${badge.top - 8}px`, transform: overlayScale(placement.zoom), transformOrigin: 'top left', zIndex: zIndexOf('list') }"
-          data-canvas-obstacle
-          @pointerdown="bringToFront('list')"
-        >
-          <BadgeThreadList :node-id="badge.nodeId" :threads="badge.threads" />
-        </div>
+          <div
+            v-if="mockUI.listFor === badge.nodeId"
+            class="pointer-events-auto absolute"
+            @wheel.stop
+            :style="{
+              left: `${badge.left + 16}px`,
+              top: `${badge.top - 8}px`,
+              transform: overlayScale(placement.zoom),
+              transformOrigin: 'top left',
+              zIndex: zIndexOf('list')
+            }"
+            data-canvas-obstacle
+            @pointerdown="bringToFront('list')"
+          >
+            <BadgeThreadList :node-id="badge.nodeId" :threads="badge.threads" />
+          </div>
         </Transition>
       </template>
 
       <!-- Floating windows -->
       <TransitionGroup :css="false" @enter="onWindowEnter" @leave="onWindowLeave">
-      <div
-        v-for="w in windows"
-        :key="w.thread.id"
-        class="pointer-events-none absolute"
-        :data-from-x="w.fromX"
-        :data-from-y="w.fromY"
-        :style="{ left: `${w.left}px`, top: `${w.top}px`, zIndex: zIndexOf(w.thread.id) }"
-      >
-        <!-- Window and tag swap in place, so the one going away never lags behind the canvas -->
-        <Transition :css="false" @enter="onFoldEnter" @leave="onFoldLeave">
-          <button
-            v-if="folded"
-            type="button"
-            data-fold-tag
-            class="pointer-events-auto absolute top-0 left-0 flex w-max max-w-56 origin-top-left items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 ps-0.5 pe-2 text-2xs text-surface shadow-lg hover:bg-hover"
-            :title="`${w.thread.title} を開く`"
-            data-canvas-obstacle
-            @click="unfold(w.thread.id, w.nodeId)"
-          >
-            <Avatar :name="w.thread.agent.name" :color="w.thread.agent.color" ai size="sm" />
-            <span class="truncate">{{ w.thread.title }}</span>
-            <StateMark :state="w.thread.state" />
-          </button>
-          <ThreadWindow
-            v-else
-            :data-thread-window="w.thread.id"
-            :thread="w.thread"
-            :focused="mockUI.focused === w.thread.id"
-            class="pointer-events-auto absolute top-0 left-0 origin-top-left"
-            @wheel.stop
-            :style="{ transform: overlayScale(placement.zoom) }"
-            data-canvas-obstacle
-            @focus-window="focusWindow(w.thread.id, w.nodeId)"
-            @drag-start="(e: PointerEvent) => startDrag(e, w.thread.id)"
-          />
-        </Transition>
-      </div>
+        <div
+          v-for="w in windows"
+          :key="w.thread.id"
+          class="pointer-events-none absolute"
+          :data-from-x="w.fromX"
+          :data-from-y="w.fromY"
+          :style="{ left: `${w.left}px`, top: `${w.top}px`, zIndex: zIndexOf(w.thread.id) }"
+        >
+          <!-- Window and tag swap in place, so the one going away never lags behind the canvas -->
+          <Transition :css="false" @enter="onFoldEnter" @leave="onFoldLeave">
+            <Tip v-if="folded" :label="`${w.thread.title} を開く`"
+              ><button
+                type="button"
+                data-fold-tag
+                class="pointer-events-auto absolute top-0 inset-s-0 flex w-max max-w-56 origin-top-left items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 ps-0.5 pe-2 text-2xs text-surface shadow-lg hover:bg-hover"
+                data-canvas-obstacle
+                @click="unfold(w.thread.id, w.nodeId)"
+              >
+                <Avatar :name="w.thread.agent.name" :color="w.thread.agent.color" ai size="sm" />
+                <span class="truncate">{{ w.thread.title }}</span>
+                <StateMark :state="w.thread.state" /></button
+            ></Tip>
+            <ThreadWindow
+              v-else
+              :data-thread-window="w.thread.id"
+              :thread="w.thread"
+              :focused="mockUI.focused === w.thread.id"
+              class="pointer-events-auto absolute top-0 inset-s-0 origin-top-left"
+              @wheel.stop
+              :style="{ transform: overlayScale(placement.zoom) }"
+              data-canvas-obstacle
+              @focus-window="focusWindow(w.thread.id, w.nodeId)"
+              @drag-start="(e: PointerEvent) => startDrag(e, w.thread.id)"
+            />
+          </Transition>
+        </div>
       </TransitionGroup>
     </div>
 

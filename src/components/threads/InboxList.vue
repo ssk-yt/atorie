@@ -2,12 +2,28 @@
 import { groupBy } from 'es-toolkit'
 import { computed, ref } from 'vue'
 
-import { useEditorStore } from '@/app/editor/active-store'
-import { dismiss, inbox, inboxShown, markAllRead, type InboxFilter, type InboxItem } from '@/app/threads/mock/inbox'
 import { propertiesTab } from '@/app/ai/chat/panel'
 import { useComments } from '@/app/comments/use'
+import { useEditorStore } from '@/app/editor/active-store'
 import { flyTo } from '@/app/threads/mock/camera'
-import { AGENTS, mockUI, openThread, threadAnchorId, threadById } from '@/app/threads/mock/store'
+import {
+  dismiss,
+  inbox,
+  inboxShown,
+  markAllRead,
+  type InboxFilter,
+  type InboxItem
+} from '@/app/threads/mock/inbox'
+import {
+  AGENTS,
+  FLASH_MS,
+  flashLine,
+  mockUI,
+  openThread,
+  threadAnchorId,
+  threadById
+} from '@/app/threads/mock/store'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
 import InboxKindIcon from './InboxKindIcon.vue'
@@ -43,7 +59,7 @@ const groups = computed(() => {
   const byDoc = groupBy(inboxShown.value, (item) => item.document ?? '')
   // The open document first, then the others as they come.
   return Object.entries(byDoc)
-    .toSorted(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : 0))
+    .toSorted(([a], [b]) => Number(b === '') - Number(a === ''))
     .map(([doc, items]) => ({ doc, items }))
 })
 
@@ -53,7 +69,6 @@ function color(item: InboxItem) {
 
 /** The item that just said it opens elsewhere, for a moment. */
 const elsewhere = ref<string | null>(null)
-const FLASH_MS = 2500
 
 /** Where a layer shows with room for its window beside it. */
 function reveal(nodeId: string) {
@@ -79,7 +94,9 @@ async function open(item: InboxItem) {
   if (item.commentQuote) {
     const quote = item.commentQuote
     const comment = comments.threads.value.find(
-      (c) => !c.deleted && (c.text.includes(quote) || c.replies.some((r) => !r.deleted && r.text.includes(quote)))
+      (c) =>
+        !c.deleted &&
+        (c.text.includes(quote) || c.replies.some((r) => !r.deleted && r.text.includes(quote)))
     )
     if (comment) {
       // One glide to the pin, at the layer's zoom when it has one; the card opens on arrival.
@@ -103,7 +120,9 @@ async function open(item: InboxItem) {
     propertiesTab.value = 'ai'
   }
   const nodeId = threadAnchorId(store, thread)
-  const origin = thread.originComment?.id ? comments.threads.value.find((c) => c.id === thread.originComment?.id) : undefined
+  const origin = thread.originComment?.id
+    ? comments.threads.value.find((c) => c.id === thread.originComment?.id)
+    : undefined
   if (nodeId) await flyTo(store, () => reveal(nodeId))
   else if (origin) {
     const pin = comments.pinPosition(origin)
@@ -112,45 +131,57 @@ async function open(item: InboxItem) {
   comments.closeCard()
   if (!pane) openThread(thread.id)
   if (item.quote) {
-    mockUI.flash = { threadId: thread.id, quote: item.quote }
-    setTimeout(() => mockUI.flash?.threadId === thread.id && (mockUI.flash = null), FLASH_MS)
+    flashLine(thread.id, item.quote)
   }
   emit('opened')
 }
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-col text-xs" :class="variant === 'panel' ? 'flex-1' : 'max-h-[70vh]'">
+  <div
+    class="flex min-h-0 flex-col text-xs"
+    :class="variant === 'panel' ? 'flex-1' : 'max-h-[70vh]'"
+  >
     <!-- Filters and actions -->
     <div class="flex shrink-0 items-center gap-0.5 border-b border-border px-2 py-1.5 text-muted">
       <span v-if="variant === 'popover'" class="me-2 font-semibold text-surface">受信箱</span>
-      <button
-        v-for="f in FILTERS"
-        :key="f.value"
-        type="button"
-        class="rounded p-1 hover:bg-hover hover:text-surface data-[on]:bg-hover data-[on]:text-surface"
-        :data-on="inbox.filter === f.value || undefined"
-        :title="f.title"
-        @click="inbox.filter = f.value"
-      >
-        <icon-lucide-inbox v-if="f.value === 'all'" class="size-3.5" aria-hidden="true" />
-        <icon-lucide-at-sign v-else-if="f.value === 'mention'" class="size-3.5" aria-hidden="true" />
-        <icon-lucide-reply v-else-if="f.value === 'reply'" class="size-3.5" aria-hidden="true" />
-        <icon-lucide-sparkles v-else class="size-3.5" aria-hidden="true" />
-      </button>
+      <Tip v-for="f in FILTERS" :key="f.value" :label="f.title"
+        ><button
+          :aria-label="f.title"
+          type="button"
+          class="rounded p-1 hover:bg-hover hover:text-surface data-[on]:bg-hover data-[on]:text-surface"
+          :data-on="inbox.filter === f.value || undefined"
+          @click="inbox.filter = f.value"
+        >
+          <icon-lucide-inbox v-if="f.value === 'all'" class="size-3.5" aria-hidden="true" />
+          <icon-lucide-at-sign
+            v-else-if="f.value === 'mention'"
+            class="size-3.5"
+            aria-hidden="true"
+          />
+          <icon-lucide-reply v-else-if="f.value === 'reply'" class="size-3.5" aria-hidden="true" />
+          <icon-lucide-sparkles v-else class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
       <span class="flex-1" />
-      <button
-        type="button"
-        class="rounded p-1 hover:bg-hover hover:text-surface data-[on]:bg-hover data-[on]:text-primary"
-        :data-on="inbox.onlyUnread || undefined"
-        title="未読だけ"
-        @click="inbox.onlyUnread = !inbox.onlyUnread"
-      >
-        <icon-lucide-mail class="size-3.5" aria-hidden="true" />
-      </button>
-      <button type="button" class="rounded p-1 hover:bg-hover hover:text-surface" title="すべて既読にする" @click="markAllRead">
-        <icon-lucide-check-check class="size-3.5" aria-hidden="true" />
-      </button>
+      <Tip label="未読だけ"
+        ><button
+          aria-label="未読だけ"
+          type="button"
+          class="rounded p-1 hover:bg-hover hover:text-surface data-[on]:bg-hover data-[on]:text-primary"
+          :data-on="inbox.onlyUnread || undefined"
+          @click="inbox.onlyUnread = !inbox.onlyUnread"
+        >
+          <icon-lucide-mail class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
+      <Tip label="すべて既読にする"
+        ><button
+          aria-label="すべて既読にする"
+          type="button"
+          class="rounded p-1 hover:bg-hover hover:text-surface"
+          @click="markAllRead"
+        >
+          <icon-lucide-check-check class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
     </div>
 
     <div class="min-h-0 flex-1 overflow-auto" @wheel.stop>
@@ -158,65 +189,99 @@ async function open(item: InboxItem) {
         <icon-lucide-inbox class="mx-auto mb-1 size-5" aria-hidden="true" />
       </p>
       <section v-for="group in groups" :key="group.doc">
-        <h3 class="sticky top-0 z-10 flex items-center gap-1.5 bg-panel px-3 pt-2 pb-1 text-2xs text-muted">
+        <h3
+          class="sticky top-0 z-10 flex items-center gap-1.5 bg-panel px-3 pt-2 pb-1 text-2xs text-muted"
+        >
           <icon-lucide-file class="size-3" aria-hidden="true" />
           <span class="truncate">{{ group.doc || 'Demo' }}</span>
           <span v-if="!group.doc" class="rounded bg-hover px-1 text-[0.6rem]">開いている文書</span>
         </h3>
-        <article
+        <Tip
           v-for="item in group.items"
           :key="item.id"
-          class="group/item relative flex cursor-pointer gap-2.5 px-3 py-2 hover:bg-hover"
-          :title="item.document ? `${item.document} を開く` : '開く'"
-          @click="open(item)"
-        >
-          <!-- Who, with what happened as a badge -->
-          <span class="relative mt-0.5 flex h-fit shrink-0">
-            <Avatar :name="item.from" :color="color(item)" :ai="item.agent" size="lg" />
-            <!-- What happened, at the top-left: the bottom-right is the agent's mark -->
-            <span
-              class="absolute -start-1.5 -top-1 flex size-4 items-center justify-center rounded-full bg-accent text-white ring-2 ring-panel"
-              :title="KIND_TITLE[item.kind]"
-            >
-              <InboxKindIcon :kind="item.kind" class="size-2.5" />
+          :label="item.document ? `${item.document} を開く` : '開く'"
+          ><article
+            class="group/item relative flex cursor-pointer gap-2.5 px-3 py-2 hover:bg-hover"
+            @click="open(item)"
+          >
+            <!-- Who, with what happened as a badge -->
+            <span class="relative mt-0.5 flex h-fit shrink-0">
+              <Avatar :name="item.from" :color="color(item)" :ai="item.agent" size="lg" />
+              <!-- What happened, at the top-left: the bottom-right is the agent's mark -->
+              <Tip :label="KIND_TITLE[item.kind]"
+                ><span
+                  class="absolute -inset-s-1.5 -top-1 flex size-4 items-center justify-center rounded-full bg-accent text-white ring-2 ring-panel"
+                >
+                  <InboxKindIcon :kind="item.kind" class="size-2.5" /> </span
+              ></Tip>
             </span>
-          </span>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1 text-2xs text-muted">
-              <span class="font-medium text-surface">{{ item.from }}</span>
-              <!-- In someone else's thread: whose machine runs it -->
-              <span v-if="item.runner" class="flex shrink-0 items-center gap-0.5" :title="`${item.runner} のマシンで動いているスレッド`">
-                <Avatar :name="item.runner" size="sm" />{{ item.runner }}
-              </span>
-              <span>·</span>
-              <span class="truncate">{{ item.where }}</span>
-              <span class="ms-auto flex shrink-0 items-center gap-1.5">
-                {{ item.at }}
-                <span v-if="item.unread" class="size-1.5 rounded-full bg-accent" title="未読" />
-              </span>
-            </div>
-            <p class="mt-0.5 line-clamp-2" :class="item.unread ? 'text-surface' : 'text-muted'">
-              <MentionText :text="item.text" />
-            </p>
-            <p v-if="elsewhere === item.id" class="mt-1 flex items-center gap-1 text-2xs text-warning">
-              <icon-lucide-external-link class="size-3" aria-hidden="true" />
-              「{{ item.document }}」のタブで開きます(モックには他の文書がありません)
-            </p>
-            <!-- A permission can be answered without opening the thread -->
-            <div v-if="item.kind === 'permission'" class="mt-1.5 flex items-center gap-1.5" @click.stop>
-              <code class="rounded bg-black/30 px-1 text-[0.65rem] text-surface/80">{{ item.tool }}</code>
-              <button type="button" class="rounded bg-accent p-1 text-white" title="許可" @click="dismiss(item.id)">
-                <icon-lucide-check class="size-3" aria-hidden="true" />
-              </button>
-              <button type="button" class="rounded bg-hover p-1" title="このスレッドでは以後許可" @click="dismiss(item.id)">
-                <icon-lucide-check-check class="size-3" aria-hidden="true" />
-              </button>
-              <button type="button" class="rounded bg-hover p-1" title="拒否" @click="dismiss(item.id)">
-                <icon-lucide-x class="size-3" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </article>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1 text-2xs text-muted">
+                <span class="font-medium text-surface">{{ item.from }}</span>
+                <!-- In someone else's thread: whose machine runs it -->
+                <Tip v-if="item.runner" :label="`${item.runner} のマシンで動いているスレッド`"
+                  ><span class="flex shrink-0 items-center gap-0.5">
+                    <Avatar :name="item.runner" size="sm" />{{ item.runner }}
+                  </span></Tip
+                >
+                <span>·</span>
+                <span class="truncate">{{ item.where }}</span>
+                <span class="ms-auto flex shrink-0 items-center gap-1.5">
+                  {{ item.at }}
+                  <Tip v-if="item.unread" label="未読"
+                    ><span class="size-1.5 rounded-full bg-accent"
+                  /></Tip>
+                </span>
+              </div>
+              <p class="mt-0.5 line-clamp-2" :class="item.unread ? 'text-surface' : 'text-muted'">
+                <MentionText :text="item.text" />
+              </p>
+              <p
+                v-if="elsewhere === item.id"
+                class="mt-1 flex items-center gap-1 text-2xs text-warning"
+              >
+                <icon-lucide-external-link class="size-3" aria-hidden="true" />
+                「{{ item.document }}」のタブで開きます(モックには他の文書がありません)
+              </p>
+              <!-- A permission can be answered without opening the thread -->
+              <div
+                v-if="item.kind === 'permission'"
+                class="mt-1.5 flex items-center gap-1.5"
+                @click.stop
+              >
+                <code class="rounded bg-black/30 px-1 text-[0.65rem] text-surface/80">{{
+                  item.tool
+                }}</code>
+                <Tip label="許可"
+                  ><button
+                    aria-label="許可"
+                    type="button"
+                    class="rounded bg-accent p-1 text-white"
+                    @click="dismiss(item.id)"
+                  >
+                    <icon-lucide-check class="size-3" aria-hidden="true" /></button
+                ></Tip>
+                <Tip label="このスレッドでは以後許可"
+                  ><button
+                    aria-label="このスレッドでは以後許可"
+                    type="button"
+                    class="rounded bg-hover p-1"
+                    @click="dismiss(item.id)"
+                  >
+                    <icon-lucide-check-check class="size-3" aria-hidden="true" /></button
+                ></Tip>
+                <Tip label="拒否"
+                  ><button
+                    aria-label="拒否"
+                    type="button"
+                    class="rounded bg-hover p-1"
+                    @click="dismiss(item.id)"
+                  >
+                    <icon-lucide-x class="size-3" aria-hidden="true" /></button
+                ></Tip>
+              </div>
+            </div></article
+        ></Tip>
       </section>
     </div>
   </div>

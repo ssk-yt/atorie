@@ -1,9 +1,14 @@
-import { DEADLINE_MS } from '@open-pencil/std/timing'
-import { RPCError, rpcResponseSchema } from '@open-pencil/threads/protocol'
 import * as v from 'valibot'
 
+import { DEADLINE_MS } from '@open-pencil/std/timing'
+import { RPCError, rpcResponseSchema } from '@open-pencil/threads/protocol'
+
 /** A notification from the Companion: a JSON-RPC request without an id (03 §2.6). */
-const notificationSchema = v.object({ jsonrpc: v.literal('2.0'), method: v.string(), params: v.optional(v.unknown()) })
+const notificationSchema = v.object({
+  jsonrpc: v.literal('2.0'),
+  method: v.string(),
+  params: v.optional(v.unknown())
+})
 const registeredSchema = v.object({ type: v.literal('registered') })
 const frameSchema = v.pipe(v.string(), v.parseJson())
 
@@ -28,7 +33,14 @@ export function connectCompanion(
     const socket = new WebSocket(url)
     let nextId = 1
     let registered = false
-    const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+    const pending = new Map<
+      number,
+      {
+        resolve: (value: unknown) => void
+        reject: (error: Error) => void
+        timer: ReturnType<typeof setTimeout>
+      }
+    >()
     const listeners = new Map<string, Set<(params: unknown) => void>>()
 
     const client: CompanionClient = {
@@ -62,7 +74,14 @@ export function connectCompanion(
         rejectRequest(new Error('The Companion connection closed'))
       }
       pending.clear()
-      if (!registered) reject(new Error(event.code === 4401 ? 'The Companion refused the token' : 'Could not reach the Companion'))
+      if (!registered)
+        reject(
+          new Error(
+            event.code === 4401
+              ? 'The Companion refused the token'
+              : 'Could not reach the Companion'
+          )
+        )
       else onClose(event.code)
     })
     socket.addEventListener('message', (event) => {
@@ -89,7 +108,8 @@ export function connectCompanion(
       }
       const notification = v.safeParse(notificationSchema, frame.output)
       if (notification.success) {
-        for (const listener of listeners.get(notification.output.method) ?? []) listener(notification.output.params)
+        for (const listener of listeners.get(notification.output.method) ?? [])
+          listener(notification.output.params)
       }
     })
   })

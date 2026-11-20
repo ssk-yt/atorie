@@ -36,7 +36,12 @@ export const TOOL_GROUPS: { id: string; label: string; hint: string }[] = [
   { id: 'eval', label: 'スクリプト実行', hint: 'eval で任意のスクリプトを動かす(既定では毎回確認)' }
 ]
 
-export const SKILLS = ['openfigma/review', 'openfigma/comment-triage', 'openfigma/animate', 'openfigma/delegate']
+export const SKILLS = [
+  'openfigma/review',
+  'openfigma/comment-triage',
+  'openfigma/animate',
+  'openfigma/delegate'
+]
 
 /**
  * Effort levels each CLI takes. Claude Code's come from `claude --help` (`--effort`); Codex sets
@@ -78,15 +83,38 @@ function preset(name: string, overrides: Partial<AgentDef>): AgentDef {
 }
 
 export const agentDefs = reactive<AgentDef[]>([
-  preset('designer', { prompt: 'あなたはプロダクトデザイナーです。既存のコンポーネントと変数を優先し、余白は 4px 刻みでそろえます。変更したら必ずスクリーンショットで確かめます。' }),
-  preset('critic', { tools: ['read', 'export', 'comment', 'threads'], effort: 'high', prompt: 'あなたはデザインレビュアーです。編集はせず、根拠(コントラスト比、タップ領域、一貫性)を添えて指摘します。' }),
-  preset('animator', { tools: ['read', 'edit', 'code'], skills: ['openfigma/animate'], prompt: 'あなたはモーションデザイナーです。コードレイヤーで動きを作り、調整できる値は必ず項目にします。' }),
+  preset('designer', {
+    prompt:
+      'あなたはプロダクトデザイナーです。既存のコンポーネントと変数を優先し、余白は 4px 刻みでそろえます。変更したら必ずスクリーンショットで確かめます。'
+  }),
+  preset('critic', {
+    tools: ['read', 'export', 'comment', 'threads'],
+    effort: 'high',
+    prompt:
+      'あなたはデザインレビュアーです。編集はせず、根拠(コントラスト比、タップ領域、一貫性)を添えて指摘します。'
+  }),
+  preset('animator', {
+    tools: ['read', 'edit', 'code'],
+    skills: ['openfigma/animate'],
+    prompt:
+      'あなたはモーションデザイナーです。コードレイヤーで動きを作り、調整できる値は必ず項目にします。'
+  }),
   preset('researcher', { tools: ['read', 'comment'], model: 'Sonnet 5.5' }),
   preset('writer', { tools: ['read', 'edit', 'comment'], model: 'Sonnet 5.5' }),
-  preset('builder', { tools: ['read', 'edit', 'code', 'export'], runtime: 'codex', model: 'GPT-5.5' }),
+  preset('builder', {
+    tools: ['read', 'edit', 'code', 'export'],
+    runtime: 'codex',
+    model: 'GPT-5.5'
+  }),
   preset('librarian', { tools: ['read', 'edit'] }),
   preset('tester', { tools: ['read', 'export', 'comment'], model: 'Haiku 4.5', effort: 'low' }),
-  preset('orchestrator', { tools: ['read', 'threads'], skills: ['openfigma/delegate'], orchestrates: true, prompt: '依頼を重ならない単位に分け、それぞれ適したエージェントにスレッドを立てて任せます。自分では編集しません。' })
+  preset('orchestrator', {
+    tools: ['read', 'threads'],
+    skills: ['openfigma/delegate'],
+    orchestrates: true,
+    prompt:
+      '依頼を重ならない単位に分け、それぞれ適したエージェントにスレッドを立てて任せます。自分では編集しません。'
+  })
 ])
 
 export function agentDef(name: string): AgentDef | undefined {
@@ -113,19 +141,23 @@ export function editGeneral() {
  * times agents may pass a message on without a person, which agent a new thread starts with, and
  * whether a large run saves a version first.
  */
-export const threadConfig = reactive({ maxHops: 3, defaultAgent: 'designer', versionBeforeLargeRuns: true })
+export const threadConfig = reactive({
+  maxHops: 3,
+  defaultAgent: 'designer',
+  versionBeforeLargeRuns: true
+})
 
 /** Saves a definition, adding it to the roster (and to mentions) when new. */
 export function saveAgent(def: AgentDef, previousName: string | null) {
   const at = previousName ? agentDefs.findIndex((a) => a.name === previousName) : -1
-  if (at >= 0) agentDefs.splice(at, 1, def)
+  if (at !== -1) agentDefs.splice(at, 1, def)
   else agentDefs.push(def)
-  if (previousName && previousName !== def.name) delete AGENTS[previousName]
+  if (previousName && previousName !== def.name) Reflect.deleteProperty(AGENTS, previousName)
   AGENTS[def.name] = { name: def.name, color: def.color }
   AGENT_ROLES[def.name] = def.description
 }
 
 export function deleteAgent(name: string) {
   const at = agentDefs.findIndex((a) => a.name === name)
-  if (at >= 0) agentDefs.splice(at, 1)
+  if (at !== -1) agentDefs.splice(at, 1)
 }

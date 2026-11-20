@@ -16,7 +16,12 @@ afterEach(async () => {
 function start() {
   server = startCompanionServer({
     token: TOKEN,
-    methods: companionMethods({ detectCLIs: async () => ({ claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' }, codex: NO_CLI }) })
+    methods: companionMethods({
+      detectCLIs: async () => ({
+        claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' },
+        codex: NO_CLI
+      })
+    })
   })
   return server.port
 }
@@ -69,7 +74,13 @@ describe('Companion socket', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'companion.hello',
-        params: { protocol: PROTOCOL_VERSION, appVersion: 'test', peerId: 'p1', userName: 'sskyt', documentIds: [] }
+        params: {
+          protocol: PROTOCOL_VERSION,
+          appVersion: 'test',
+          peerId: 'p1',
+          userName: 'sskyt',
+          documentIds: []
+        }
       })
     )
     expect(await next()).toEqual({
@@ -78,7 +89,10 @@ describe('Companion socket', () => {
       result: {
         protocol: PROTOCOL_VERSION,
         companionVersion: '0.0.0',
-        clis: { claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' }, codex: NO_CLI },
+        clis: {
+          claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' },
+          codex: NO_CLI
+        },
         limits: { maxParallel: 3 }
       }
     })
@@ -93,7 +107,13 @@ describe('Companion socket', () => {
         jsonrpc: '2.0',
         id: 2,
         method: 'companion.hello',
-        params: { protocol: PROTOCOL_VERSION + 1, appVersion: 'test', peerId: 'p1', userName: 'sskyt', documentIds: [] }
+        params: {
+          protocol: PROTOCOL_VERSION + 1,
+          appVersion: 'test',
+          peerId: 'p1',
+          userName: 'sskyt',
+          documentIds: []
+        }
       })
     )
     expect(await next()).toMatchObject({ id: 2, error: { code: -32011 } })
@@ -103,7 +123,14 @@ describe('Companion socket', () => {
     const { socket, next } = await open(start())
     socket.send(JSON.stringify({ type: 'register', token: TOKEN }))
     await next()
-    socket.send(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'companion.hello', params: { protocol: 'one' } }))
+    socket.send(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'companion.hello',
+        params: { protocol: 'one' }
+      })
+    )
     expect(await next()).toMatchObject({ id: 3, error: { code: -32602 } })
     socket.send(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'nope' }))
     expect(await next()).toMatchObject({ id: 4, error: { code: -32601 } })

@@ -5,7 +5,10 @@
  * coming springs in.
  */
 function reduced() {
-  return document.documentElement.dataset.motion === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  return (
+    document.documentElement.dataset.motion === 'off' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
 }
 
 const POP: Keyframe[] = [

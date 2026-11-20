@@ -142,7 +142,14 @@ export interface MockThread {
   /** Put away: out of the list, the badges and the dock, kept with its history until restored. */
   archived?: { by: string; at: string }
   /** Session settings shown in the composer; defaults apply when absent. */
-  session?: { model: string; effort: string; mode: 'auto' | 'ask' | 'plan'; contextUsed: number; contextTotal: number; sessionCost: string }
+  session?: {
+    model: string
+    effort: string
+    mode: 'auto' | 'ask' | 'plan'
+    contextUsed: number
+    contextTotal: number
+    sessionCost: string
+  }
 }
 
 /** A roster whose initials stay distinct, so a monogram alone tells agents apart. */
@@ -175,7 +182,14 @@ const FIXTURES: MockThread[] = [
         author: 'designer',
         text: 'カードの内側余白とフィールド間隔を確認します。',
         tools: [
-          { name: 'export_image', detail: '', nodeLabel: 'Hero', status: 'ok', input: '{ "id": "12:34", "scale": 1 }', output: '画像 1536×1117 (WebP, 92 KB)' },
+          {
+            name: 'export_image',
+            detail: '',
+            nodeLabel: 'Hero',
+            status: 'ok',
+            input: '{ "id": "12:34", "scale": 1 }',
+            output: '画像 1536×1117 (WebP, 92 KB)'
+          },
           {
             name: 'set_layout',
             detail: 'padding 16 → 24',
@@ -183,9 +197,16 @@ const FIXTURES: MockThread[] = [
             status: 'ok',
             revertable: true,
             input: '{ "id": "12:34", "padding": 24 }',
-            output: '{ "ok": true, "changed": ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"] }'
+            output:
+              '{ "ok": true, "changed": ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"] }'
           },
-          { name: 'set_layout_child', detail: 'gap 12 → 16', nodeLabel: 'Title', status: 'running', input: '{ "id": "12:40", "gap": 16 }' }
+          {
+            name: 'set_layout_child',
+            detail: 'gap 12 → 16',
+            nodeLabel: 'Title',
+            status: 'running',
+            input: '{ "id": "12:40", "gap": 16 }'
+          }
         ]
       },
       {
@@ -202,7 +223,14 @@ const FIXTURES: MockThread[] = [
     },
     usage: { tokens: '12.4k', cost: '$0.08' },
     updatedAtLabel: '今',
-    session: { model: 'Opus 5.5', effort: 'medium', mode: 'auto', contextUsed: 118_000, contextTotal: 1_000_000, sessionCost: '$0.84' }
+    session: {
+      model: 'Opus 5.5',
+      effort: 'medium',
+      mode: 'auto',
+      contextUsed: 118_000,
+      contextTotal: 1_000_000,
+      sessionCost: '$0.84'
+    }
   },
   {
     id: 't_a2',
@@ -214,13 +242,24 @@ const FIXTURES: MockThread[] = [
     hop: 0,
     summary: 'ホバーで 8px 浮き上がり、180ms ease-out。影は shadowColor で調整可能。',
     lines: [
-      { role: 'user', author: 'sskyt', text: 'このカードにホバーで浮き上がるアニメーションを付けて。数値の確認は @ren に', layers: [{ id: '', name: 'Hero' }] },
+      {
+        role: 'user',
+        author: 'sskyt',
+        text: 'このカードにホバーで浮き上がるアニメーションを付けて。数値の確認は @ren に',
+        layers: [{ id: '', name: 'Hero' }]
+      },
       {
         role: 'assistant',
         author: 'animator',
         text: 'コードレイヤーを作成し、duration / lift / easing / shadow を項目にしました。選ぶと右パネルの「アニメーション」で調整できます。',
         tools: [
-          { name: 'create_code_layer', detail: 'Hero / hover-lift', nodeLabel: 'Hero', status: 'ok', revertable: true },
+          {
+            name: 'create_code_layer',
+            detail: 'Hero / hover-lift',
+            nodeLabel: 'Hero',
+            status: 'ok',
+            revertable: true
+          },
           { name: 'capture_code_layer', detail: '', status: 'ok' }
         ]
       }
@@ -258,12 +297,35 @@ const FIXTURES: MockThread[] = [
     hop: 0,
     runner: { user: 'mika', mine: false },
     lines: [
-      { role: 'user', author: 'mika', text: 'プライマリとセカンダリの差をはっきりさせて @designer' },
-      { role: 'assistant', author: 'designer', text: '@critic に視認性の批評を依頼します。', tools: [
-        { name: 'start_thread', detail: 'critic: ボタンの視認性', status: 'ok', childThreadId: 't_b1_c' }
-      ] },
-      { role: 'user', author: 'critic', text: 'プライマリは塗り、セカンダリは線のみに。コントラスト比 4.5 以上を推奨。', fromThread: 't_b1_c' },
-      { role: 'assistant', author: 'designer', text: '@sskyt セカンダリは線のみにしますか、それとも薄い塗りにしますか' }
+      {
+        role: 'user',
+        author: 'mika',
+        text: 'プライマリとセカンダリの差をはっきりさせて @designer'
+      },
+      {
+        role: 'assistant',
+        author: 'designer',
+        text: '@critic に視認性の批評を依頼します。',
+        tools: [
+          {
+            name: 'start_thread',
+            detail: 'critic: ボタンの視認性',
+            status: 'ok',
+            childThreadId: 't_b1_c'
+          }
+        ]
+      },
+      {
+        role: 'user',
+        author: 'critic',
+        text: 'プライマリは塗り、セカンダリは線のみに。コントラスト比 4.5 以上を推奨。',
+        fromThread: 't_b1_c'
+      },
+      {
+        role: 'assistant',
+        author: 'designer',
+        text: '@sskyt セカンダリは線のみにしますか、それとも薄い塗りにしますか'
+      }
     ],
     usage: { tokens: '5.2k', cost: '$0.03' },
     updatedAtLabel: '5 分前'
@@ -281,9 +343,12 @@ const FIXTURES: MockThread[] = [
     summary: 'プライマリは塗り、セカンダリは線のみ。コントラスト比 4.5 以上。',
     lines: [
       { role: 'user', author: 'designer', text: 'このボタン群の視認性を批評して' },
-      { role: 'assistant', author: 'critic', text: 'プライマリは塗り、セカンダリは線のみに。コントラスト比 4.5 以上を推奨。', tools: [
-        { name: 'post_to_thread', detail: 't_b1', status: 'ok' }
-      ] }
+      {
+        role: 'assistant',
+        author: 'critic',
+        text: 'プライマリは塗り、セカンダリは線のみに。コントラスト比 4.5 以上を推奨。',
+        tools: [{ name: 'post_to_thread', detail: 't_b1', status: 'ok' }]
+      }
     ],
     usage: { tokens: '2.0k', cost: '$0.01' },
     updatedAtLabel: '6 分前'
@@ -300,11 +365,31 @@ const FIXTURES: MockThread[] = [
     hop: 0,
     runner: { user: 'mika', mine: false },
     lines: [
-      { role: 'user', author: 'mika', text: '各ボタンに hover と disabled の状態を足して @designer' },
-      { role: 'assistant', author: 'designer', text: 'Primary から順に、hover は明度を 8% 上げ、disabled は不透明度 40% にします。', streaming: true, tools: [
-        { name: 'create_component_set', detail: 'Button / Primary', nodeLabel: 'Controls', status: 'ok' },
-        { name: 'set_fill', detail: 'hover: #3B82F6 → #4F8FF7', nodeLabel: 'Primary', status: 'running' }
-      ] }
+      {
+        role: 'user',
+        author: 'mika',
+        text: '各ボタンに hover と disabled の状態を足して @designer'
+      },
+      {
+        role: 'assistant',
+        author: 'designer',
+        text: 'Primary から順に、hover は明度を 8% 上げ、disabled は不透明度 40% にします。',
+        streaming: true,
+        tools: [
+          {
+            name: 'create_component_set',
+            detail: 'Button / Primary',
+            nodeLabel: 'Controls',
+            status: 'ok'
+          },
+          {
+            name: 'set_fill',
+            detail: 'hover: #3B82F6 → #4F8FF7',
+            nodeLabel: 'Primary',
+            status: 'running'
+          }
+        ]
+      }
     ],
     usage: { tokens: '3.1k', cost: '$0.02' },
     updatedAtLabel: 'たった今'
@@ -320,9 +405,21 @@ const FIXTURES: MockThread[] = [
     hop: 0,
     summary: '背景を #0E0E12 → #0A0A0E、カードの面を 1 段暗く。コントラスト比は維持。',
     lines: [
-      { role: 'assistant', author: 'designer', text: 'ページ背景とカード面を 1 段暗くしました。文字のコントラスト比は 4.5 以上を維持しています。', tools: [
-        { name: 'set_fill', detail: 'Tour 背景 #0E0E12 → #0A0A0E', status: 'ok', revertable: true, input: '{ "id": "0:1", "color": "#0A0A0E" }', output: '{ "ok": true }' }
-      ] }
+      {
+        role: 'assistant',
+        author: 'designer',
+        text: 'ページ背景とカード面を 1 段暗くしました。文字のコントラスト比は 4.5 以上を維持しています。',
+        tools: [
+          {
+            name: 'set_fill',
+            detail: 'Tour 背景 #0E0E12 → #0A0A0E',
+            status: 'ok',
+            revertable: true,
+            input: '{ "id": "0:1", "color": "#0A0A0E" }',
+            output: '{ "ok": true }'
+          }
+        ]
+      }
     ],
     usage: { tokens: '6.3k', cost: '$0.04' },
     updatedAtLabel: '1 時間前'
@@ -344,11 +441,29 @@ const FIXTURES: MockThread[] = [
 /** A layer with many threads, to see the list scroll. */
 const MANY: MockThread[] = Array.from({ length: 14 }, (_, i) => {
   const agents = [AGENTS.designer, AGENTS.critic, AGENTS.animator]
-  const states: MockThreadState[] = ['complete', 'complete', 'complete', 'complete', 'error', 'complete']
+  const states: MockThreadState[] = [
+    'complete',
+    'complete',
+    'complete',
+    'complete',
+    'error',
+    'complete'
+  ]
   const titles = [
-    'スロットの命名', 'カード間隔の統一', 'ダークモード検証', 'アイコン差し替え', 'タイポグラフィ見直し',
-    '余白トークン化', 'ホバー状態の追加', 'フォーカスリング', '空状態のデザイン', 'ローディング表示',
-    'エラー表示', 'レスポンシブ確認', '翻訳の長さ確認', 'アクセシビリティ監査'
+    'スロットの命名',
+    'カード間隔の統一',
+    'ダークモード検証',
+    'アイコン差し替え',
+    'タイポグラフィ見直し',
+    '余白トークン化',
+    'ホバー状態の追加',
+    'フォーカスリング',
+    '空状態のデザイン',
+    'ローディング表示',
+    'エラー表示',
+    'レスポンシブ確認',
+    '翻訳の長さ確認',
+    'アクセシビリティ監査'
   ]
   return {
     id: `t_m${i + 1}`,
@@ -367,7 +482,7 @@ const MANY: MockThread[] = Array.from({ length: 14 }, (_, i) => {
     updatedAtLabel: `${14 - i} 日前`
   }
 })
-FIXTURES.push(...MANY)
+for (const thread of MANY) FIXTURES.push(thread)
 // Scene 6: a finished thread with three replies that changed the document, for the history.
 FIXTURES.push({
   id: 't_hist',
@@ -378,14 +493,30 @@ FIXTURES.push({
   anchor: { section: '2 · Slots', subject: 'Players' },
   hop: 0,
   lines: [
-    { role: 'user', author: 'sskyt', text: 'カードの余白をそろえて', layers: [{ id: '', name: 'Night Drive' }, { id: '', name: 'Side B' }, { id: '', name: 'Lo-fi Hours' }] },
+    {
+      role: 'user',
+      author: 'sskyt',
+      text: 'カードの余白をそろえて',
+      layers: [
+        { id: '', name: 'Night Drive' },
+        { id: '', name: 'Side B' },
+        { id: '', name: 'Lo-fi Hours' }
+      ]
+    },
     {
       role: 'assistant',
       author: 'designer',
       runId: 'r_h1',
       elapsed: '14s',
       text: '3 枚のカードの内側の余白を 24px から 16px にそろえました。',
-      tools: [{ name: 'set_layout', detail: 'Night Drive, Side B, Lo-fi Hours', status: 'ok', revertable: true }]
+      tools: [
+        {
+          name: 'set_layout',
+          detail: 'Night Drive, Side B, Lo-fi Hours',
+          status: 'ok',
+          revertable: true
+        }
+      ]
     },
     { role: 'user', author: 'sskyt', text: '再生ボタンをもう少し目立たせて' },
     {
@@ -399,14 +530,31 @@ FIXTURES.push({
         { name: 'set_corner_radius', detail: 'Play', status: 'ok', revertable: true }
       ]
     },
-    { role: 'user', author: 'sskyt', text: 'カードに影も付けて。こんな感じの柔らかい影で', layers: [{ id: '', name: 'Players' }], comments: [{ id: '', author: 'mika', text: 'この 3 枚のカード、間隔をそろえたい' }], attachments: [{ name: '影の参考.png', kind: 'image', tint: 'linear-gradient(135deg,#334155,#0f172a)' }, { name: 'shadow-tokens.json', kind: 'file' }] },
+    {
+      role: 'user',
+      author: 'sskyt',
+      text: 'カードに影も付けて。こんな感じの柔らかい影で',
+      layers: [{ id: '', name: 'Players' }],
+      comments: [{ id: '', author: 'mika', text: 'この 3 枚のカード、間隔をそろえたい' }],
+      attachments: [
+        { name: '影の参考.png', kind: 'image', tint: 'linear-gradient(135deg,#334155,#0f172a)' },
+        { name: 'shadow-tokens.json', kind: 'file' }
+      ]
+    },
     {
       role: 'assistant',
       author: 'designer',
       runId: 'r_h3',
       elapsed: '9s',
       text: '3 枚のカードに影を付けました。',
-      tools: [{ name: 'set_effects', detail: 'Night Drive, Side B, Lo-fi Hours', status: 'ok', revertable: true }]
+      tools: [
+        {
+          name: 'set_effects',
+          detail: 'Night Drive, Side B, Lo-fi Hours',
+          status: 'ok',
+          revertable: true
+        }
+      ]
     }
   ],
   runs: [
@@ -415,7 +563,12 @@ FIXTURES.push({
       seq: 1,
       at: '昨日 18:20',
       runner: 'sskyt',
-      changes: ['Night Drive', 'Side B', 'Lo-fi Hours'].map((layer) => ({ layer, prop: '内側の余白', before: '24', after: '16' }))
+      changes: ['Night Drive', 'Side B', 'Lo-fi Hours'].map((layer) => ({
+        layer,
+        prop: '内側の余白',
+        before: '24',
+        after: '16'
+      }))
     },
     {
       id: 'r_h2',
@@ -423,7 +576,13 @@ FIXTURES.push({
       at: '12 分前',
       runner: 'sskyt',
       changes: [
-        { layer: 'Play', prop: '塗り', before: '#8B5CF6', after: '#1D4ED8', changedSince: { now: '#2563EB', by: 'ren', at: '5 分前' } },
+        {
+          layer: 'Play',
+          prop: '塗り',
+          before: '#8B5CF6',
+          after: '#1D4ED8',
+          changedSince: { now: '#2563EB', by: 'ren', at: '5 分前' }
+        },
         { layer: 'Play', prop: '角丸', before: '22', after: '8' }
       ]
     },
@@ -432,7 +591,12 @@ FIXTURES.push({
       seq: 3,
       at: '3 分前',
       runner: 'sskyt',
-      changes: ['Night Drive', 'Side B', 'Lo-fi Hours'].map((layer) => ({ layer, prop: '影', before: 'なし', after: '0 8 24 · 30%' }))
+      changes: ['Night Drive', 'Side B', 'Lo-fi Hours'].map((layer) => ({
+        layer,
+        prop: '影',
+        before: 'なし',
+        after: '0 8 24 · 30%'
+      }))
     }
   ],
   usage: { tokens: '7.8k', cost: '$0.05' },
@@ -442,7 +606,9 @@ FIXTURES.push({
 /** Scene 6's example as it starts, to put back each time the scene opens. */
 // Only its lines and runs: the thread also points at its agent, which is reactive and cannot be copied.
 const histFixture = FIXTURES.find((t) => t.id === 't_hist')
-const HIST_START = histFixture ? { lines: structuredClone(histFixture.lines), runs: structuredClone(histFixture.runs) } : null
+const HIST_START = histFixture
+  ? { lines: structuredClone(histFixture.lines), runs: structuredClone(histFixture.runs) }
+  : null
 
 export function resetHistThread() {
   const thread = MOCK_THREADS.find((t) => t.id === 't_hist')
@@ -624,7 +790,11 @@ export function dockedThreadIds(): string[] {
 
 let newThreadCount = 0
 /** Start an empty thread from the UI: beside the selected layer, or on the document. */
-export function newThread(anchorNodeId: string | null, anchorName: string | null, agentName = 'designer'): MockThread {
+export function newThread(
+  anchorNodeId: string | null,
+  anchorName: string | null,
+  agentName = 'designer'
+): MockThread {
   newThreadCount += 1
   const thread: MockThread = {
     id: `t_new${newThreadCount}`,
@@ -652,7 +822,7 @@ export function bringToFront(key: string) {
 
 export function zIndexOf(key: string): number {
   const i = mockUI.zOrder.indexOf(key)
-  return 10 + (i < 0 ? 0 : i)
+  return 10 + (i === -1 ? 0 : i)
 }
 
 export function openThread(id: string) {
@@ -677,7 +847,10 @@ export function openBeside(id: string, fromId: string) {
   const r = from.getBoundingClientRect()
   const a = area.getBoundingClientRect()
   const gap = 12
-  const x = r.right + gap + r.width <= a.right ? r.right + gap : Math.max(a.left + gap, r.left - gap - r.width)
+  const x =
+    r.right + gap + r.width <= a.right
+      ? r.right + gap
+      : Math.max(a.left + gap, r.left - gap - r.width)
   // The canvas layer turns this screen point into the window's place and opens it.
   mockUI.floatAt = { threadId: id, clientX: x, clientY: r.top }
 }
@@ -757,8 +930,13 @@ function findDescendant(store: EditorStore, id: string, name: string): string | 
 }
 
 /** The node a thread anchors to: a runtime node ID, or the named demo layer. */
-export function threadAnchorId(store: EditorStore, thread: MockThread, childName?: string): string | null {
-  if (thread.anchorNodeId) return store.graph.getNode(thread.anchorNodeId) ? thread.anchorNodeId : null
+export function threadAnchorId(
+  store: EditorStore,
+  thread: MockThread,
+  childName?: string
+): string | null {
+  if (thread.anchorNodeId)
+    return store.graph.getNode(thread.anchorNodeId) ? thread.anchorNodeId : null
   return resolveAnchorId(store, thread.anchor, childName)
 }
 
@@ -807,4 +985,13 @@ export const STATE_LABEL: Record<MockThreadState, string> = {
   error: 'エラー',
   readOnly: '読み取り専用',
   closed: '閉じた'
+}
+
+/** How long a line a notice, search hit, or badge list pointed at stays highlighted (05 §4.6). */
+export const FLASH_MS = 2500
+
+/** Highlights one line of a thread for a moment, as opening it from a notice or a search does. */
+export function flashLine(threadId: string, quote: string) {
+  mockUI.flash = { threadId, quote }
+  setTimeout(() => mockUI.flash?.threadId === threadId && (mockUI.flash = null), FLASH_MS)
 }

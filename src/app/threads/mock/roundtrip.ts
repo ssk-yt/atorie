@@ -13,19 +13,40 @@ const ANCHOR = { section: '7 · Lint', subject: 'Sign-in' }
 
 /** What critic says each round, and what designer changes in answer. */
 const ROUNDS = [
-  { critique: 'ボタンの文字と背景のコントラストが 3.1:1 で不足しています。4.5:1 以上にしてください。', fix: '文字色を #FFFFFF、背景を #1D4ED8 にしました。', tool: 'set_fill' },
-  { critique: '4.6:1 で基準を満たしました。ただ、ボタンの高さが 36px でタップしにくいです。44px 以上を推奨します。', fix: '高さを 44px にし、上下の余白を 12px にしました。', tool: 'set_layout' },
+  {
+    critique:
+      'ボタンの文字と背景のコントラストが 3.1:1 で不足しています。4.5:1 以上にしてください。',
+    fix: '文字色を #FFFFFF、背景を #1D4ED8 にしました。',
+    tool: 'set_fill'
+  },
+  {
+    critique:
+      '4.6:1 で基準を満たしました。ただ、ボタンの高さが 36px でタップしにくいです。44px 以上を推奨します。',
+    fix: '高さを 44px にし、上下の余白を 12px にしました。',
+    tool: 'set_layout'
+  },
   { critique: '問題ありません。この内容で完了としてよいです。', fix: '', tool: '' }
 ]
 
 function designerLines(): MockLine[] {
   const lines: MockLine[] = [
-    { role: 'user', author: 'sskyt', text: 'サインインのボタンを見やすくして。@critic に見てもらいながら、納得してもらえるまで直して' },
+    {
+      role: 'user',
+      author: 'sskyt',
+      text: 'サインインのボタンを見やすくして。@critic に見てもらいながら、納得してもらえるまで直して'
+    },
     {
       role: 'assistant',
       author: 'designer',
       text: 'まず @critic に今の状態を見てもらいます。',
-      tools: [{ name: 'start_thread', detail: 'critic: サインインのボタンの視認性を見て', status: 'ok', childThreadId: ROUND_CRITIC }]
+      tools: [
+        {
+          name: 'start_thread',
+          detail: 'critic: サインインのボタンの視認性を見て',
+          status: 'ok',
+          childThreadId: ROUND_CRITIC
+        }
+      ]
     }
   ]
   ROUNDS.forEach((round, i) => {
@@ -51,7 +72,8 @@ function criticLines(): MockLine[] {
     lines.push({
       role: 'user',
       author: 'designer',
-      text: i === 0 ? 'サインインのボタンの視認性を見て' : `${ROUNDS[i - 1].fix}直したのでもう一度見て`,
+      text:
+        i === 0 ? 'サインインのボタンの視認性を見て' : `${ROUNDS[i - 1].fix}直したのでもう一度見て`,
       fromThread: ROUND_DESIGNER
     })
     lines.push({
@@ -70,8 +92,21 @@ function criticLines(): MockLine[] {
 /** Puts the two threads in place, once. */
 export function seedRoundTrip() {
   if (MOCK_THREADS.some((t) => t.id === ROUND_DESIGNER)) return
-  const base = { anchor: ANCHOR, hop: 0, state: 'complete' as const, usage: { tokens: '9.4k', cost: '$0.06' }, updatedAtLabel: '今' }
-  const designer: MockThread = { ...base, id: ROUND_DESIGNER, agent: AGENTS.designer, title: 'サインインの視認性', stateDetail: 'critic と 3 往復して完了', lines: designerLines() }
+  const base = {
+    anchor: ANCHOR,
+    hop: 0,
+    state: 'complete' as const,
+    usage: { tokens: '9.4k', cost: '$0.06' },
+    updatedAtLabel: '今'
+  }
+  const designer: MockThread = {
+    ...base,
+    id: ROUND_DESIGNER,
+    agent: AGENTS.designer,
+    title: 'サインインの視認性',
+    stateDetail: 'critic と 3 往復して完了',
+    lines: designerLines()
+  }
   const critic: MockThread = {
     ...base,
     id: ROUND_CRITIC,

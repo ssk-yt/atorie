@@ -4,19 +4,33 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
-import { AGENTS, canArchive, closeThread, dockThread, mockUI, openThread, type MockThread, undockThread } from '@/app/threads/mock/store'
+import {
+  AGENTS,
+  canArchive,
+  closeThread,
+  dockThread,
+  mockUI,
+  openThread,
+  type MockThread,
+  undockThread
+} from '@/app/threads/mock/store'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
 import MentionText from './MentionText.vue'
+import MessageContext from './MessageContext.vue'
 import RelatedThreadChip from './RelatedThreadChip.vue'
 import RunnerMark from './RunnerMark.vue'
-import MessageContext from './MessageContext.vue'
-import ThreadReplyFooter from './ThreadReplyFooter.vue'
 import StateMark from './StateMark.vue'
 import ThreadComposer from './ThreadComposer.vue'
+import ThreadReplyFooter from './ThreadReplyFooter.vue'
 import ThreadToolGroup from './ThreadToolGroup.vue'
 
-const { thread, focused, docked = false } = defineProps<{ thread: MockThread; focused: boolean; docked?: boolean }>()
+const {
+  thread,
+  focused,
+  docked = false
+} = defineProps<{ thread: MockThread; focused: boolean; docked?: boolean }>()
 const emit = defineEmits<{ focusWindow: []; dragStart: [event: PointerEvent]; undock: [] }>()
 
 const comments = useComments()
@@ -24,7 +38,12 @@ function openOriginComment() {
   if (thread.originComment?.id) void comments.focusThread(thread.originComment.id)
 }
 /** Another machine is running it now: you can watch, but not send until the run ends. */
-const locked = computed(() => !!thread.runner && !thread.runner.mine && (thread.state === 'active' || thread.state === 'awaitingInput'))
+const locked = computed(
+  () =>
+    !!thread.runner &&
+    !thread.runner.mine &&
+    (thread.state === 'active' || thread.state === 'awaitingInput')
+)
 const collapsed = computed(() => !docked && mockUI.collapsed.has(thread.id))
 function toggleCollapsed() {
   if (collapsed.value) mockUI.collapsed.delete(thread.id)
@@ -67,126 +86,280 @@ function flashed(el: unknown, text: string | undefined) {
 
 <template>
   <section
-    :class="docked ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-panel text-xs text-surface' : 'flex w-96 flex-col overflow-hidden rounded-lg border border-border bg-panel text-xs text-surface shadow-2xl data-[focused]:ring-2 data-[focused]:ring-accent/60'"
+    :class="
+      docked
+        ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-panel text-xs text-surface'
+        : 'flex w-96 flex-col overflow-hidden rounded-lg border border-border bg-panel text-xs text-surface shadow-2xl data-[focused]:ring-2 data-[focused]:ring-accent/60'
+    "
     :data-focused="focused || undefined"
     @pointerdown="emit('focusWindow')"
   >
     <header
       v-if="!docked"
       class="flex cursor-move items-center gap-2 border-b border-border px-3 py-2"
-      @pointerdown.stop="emit('focusWindow'); emit('dragStart', $event)"
+      @pointerdown.stop="
+        emit('focusWindow')
+        emit('dragStart', $event)
+      "
     >
       <Avatar :name="thread.agent.name" :color="thread.agent.color" ai />
       <div class="min-w-0 flex-1">
         <div class="truncate font-semibold">{{ thread.title }}</div>
         <div class="truncate text-2xs text-muted">
           {{ thread.agent.name }} ·
-          <span class="rounded border border-accent/40 bg-accent/10 px-1 text-primary">{{ anchorLabel }}</span>
-          <button v-if="thread.originComment" type="button" class="inline-flex items-center gap-1 rounded hover:text-surface" title="起点のコメントを開く" @pointerdown.stop @click="openOriginComment"> · <icon-lucide-message-circle class="size-3 shrink-0" aria-hidden="true" />{{ thread.originComment.text.replace(/@\w+/, '').trim() }}</button>
+          <span class="rounded border border-accent/40 bg-accent/10 px-1 text-primary">{{
+            anchorLabel
+          }}</span>
+          <Tip v-if="thread.originComment" label="起点のコメントを開く"
+            ><button
+              type="button"
+              class="inline-flex items-center gap-1 rounded hover:text-surface"
+              @pointerdown.stop
+              @click="openOriginComment"
+            >
+              · <icon-lucide-message-circle class="size-3 shrink-0" aria-hidden="true" />{{
+                thread.originComment.text.replace(/@\w+/, '').trim()
+              }}
+            </button></Tip
+          >
         </div>
       </div>
-      <RunnerMark v-if="locked && thread.runner" :user="thread.runner.user" :running="thread.state === 'active'" />
+      <RunnerMark
+        v-if="locked && thread.runner"
+        :user="thread.runner.user"
+        :running="thread.state === 'active'"
+      />
       <StateMark v-else :state="thread.state" />
-      <button type="button" class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface" :title="collapsed ? '展開する' : '折りたたむ(ヘッダーだけ残す)'" @pointerdown.stop @click="toggleCollapsed">
-        <icon-lucide-chevron-up v-if="collapsed" class="size-3.5" aria-hidden="true" />
-        <icon-lucide-chevron-down v-else class="size-3.5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface disabled:cursor-not-allowed disabled:opacity-40"
-        :title="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
-        :disabled="!canArchive(thread)"
-        @pointerdown.stop
-        @click="archiveWithUndo(thread)"
-      ><icon-lucide-archive class="size-3.5" aria-hidden="true" /></button>
-      <button type="button" class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface" title="右パネルにドック" @pointerdown.stop @click="dockThread(thread.id)"><icon-lucide-panel-right class="size-3.5" aria-hidden="true" /></button>
-      <button type="button" class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface" title="閉じる" @pointerdown.stop @click="closeThread(thread.id)"><icon-lucide-x class="size-3.5" aria-hidden="true" /></button>
+      <Tip :label="collapsed ? '展開する' : '折りたたむ(ヘッダーだけ残す)'"
+        ><button
+          :aria-label="collapsed ? '展開する' : '折りたたむ(ヘッダーだけ残す)'"
+          type="button"
+          class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface"
+          @pointerdown.stop
+          @click="toggleCollapsed"
+        >
+          <icon-lucide-chevron-up v-if="collapsed" class="size-3.5" aria-hidden="true" />
+          <icon-lucide-chevron-down v-else class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
+      <Tip :label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
+        ><button
+          :aria-label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
+          type="button"
+          class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="!canArchive(thread)"
+          @pointerdown.stop
+          @click="archiveWithUndo(thread)"
+        >
+          <icon-lucide-archive class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
+      <Tip label="右パネルにドック"
+        ><button
+          aria-label="右パネルにドック"
+          type="button"
+          class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface"
+          @pointerdown.stop
+          @click="dockThread(thread.id)"
+        >
+          <icon-lucide-panel-right
+            data-direction="physical"
+            class="size-3.5"
+            aria-hidden="true"
+          /></button
+      ></Tip>
+      <Tip label="閉じる"
+        ><button
+          aria-label="閉じる"
+          type="button"
+          class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface"
+          @pointerdown.stop
+          @click="closeThread(thread.id)"
+        >
+          <icon-lucide-x class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
     </header>
 
     <template v-if="!collapsed">
-    <!-- Started by another thread: that thread, one click away (the parent only for an orchestrator) -->
-    <div v-if="thread.startedBy" class="flex items-center gap-1.5 border-b border-border px-3 py-1 text-2xs text-muted">
-      <span class="shrink-0">{{ thread.parent ? '親スレッド' : '起点' }}</span>
-      <RelatedThreadChip :thread-id="thread.startedBy" :from-id="thread.id" compact />
-    </div>
-    <div v-if="docked" class="flex items-center gap-2 border-b border-border px-3 py-1.5 text-2xs text-muted">
-      <span class="min-w-0 truncate rounded border border-accent/40 bg-accent/10 px-1 text-primary">{{ anchorLabel }}</span>
-      <!-- The comment it started from: one mark, its words on hover -->
-      <button v-if="thread.originComment" type="button" class="shrink-0 rounded p-0.5 hover:bg-hover hover:text-surface" :title="`起点のコメントを開く: ${thread.originComment.author}「${thread.originComment.text.replace(/@\w+/, '').trim()}」`" @click="openOriginComment"><icon-lucide-message-circle class="size-3" aria-hidden="true" /></button>
-      <span class="ms-auto shrink-0">{{ thread.agent.name }}</span>
-      <RunnerMark v-if="locked && thread.runner" :user="thread.runner.user" :running="thread.state === 'active'" />
-      <button
-        type="button"
-        class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface disabled:cursor-not-allowed disabled:opacity-40"
-        :title="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
-        :disabled="!canArchive(thread)"
-        @click="archiveWithUndo(thread)"
-      ><icon-lucide-archive class="size-3.5" aria-hidden="true" /></button>
-      <button
-        type="button"
-        class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface"
-        title="ドックを解除して元の位置に戻す"
-        @click="undockThread(thread.id); openThread(thread.id)"
-      >
-        <icon-lucide-picture-in-picture-2 v-if="mockUI.undockMark === 'A'" class="size-3.5" aria-hidden="true" />
-        <icon-lucide-square-arrow-out-up-right v-else-if="mockUI.undockMark === 'B'" class="size-3.5" aria-hidden="true" />
-        <icon-lucide-panel-right-close v-else-if="mockUI.undockMark === 'C'" class="size-3.5" aria-hidden="true" />
-        <icon-lucide-pin-off v-else class="size-3.5" aria-hidden="true" />
-      </button>
-    </div>
-
-    <p v-if="thread.lines.length === 0" class="px-3 pt-3 text-2xs text-muted">
-      最初の指示を書くとエージェント {{ thread.agent.name }} が始めます。
-    </p>
-    <div ref="conversation" :class="docked ? 'min-h-0 flex-1 space-y-3 overflow-auto p-3' : 'max-h-72 space-y-3 overflow-auto p-3'">
+      <!-- Started by another thread: that thread, one click away (the parent only for an orchestrator) -->
       <div
-        v-for="(line, i) in shownLines"
-        :key="i"
-        :ref="(el) => flashed(el, line.text)"
-        class="group/line -mx-1.5 flex gap-2 rounded-md px-1.5 transition-colors duration-700"
-        :class="isFlashed(line.text) ? 'bg-accent/20 ring-1 ring-accent/60' : ''"
+        v-if="thread.startedBy"
+        class="flex items-center gap-1.5 border-b border-border px-3 py-1 text-2xs text-muted"
       >
-        <Avatar v-if="line.role === 'assistant'" :name="line.author" :color="agentColor(line.author)" ai />
-        <Avatar v-else-if="line.role === 'user'" :name="line.author" :ai="line.author in AGENTS" :color="agentColor(line.author)" />
-        <span v-else class="size-5 shrink-0" />
-        <div class="min-w-0 flex-1 space-y-1.5">
-          <p v-if="line.role === 'system'" class="text-2xs text-muted"><MentionText :text="line.text ?? ''" /></p>
-          <!-- Sent from another thread -->
-          <div v-if="line.fromThread" class="flex items-center gap-1 text-2xs text-muted">
-            <span class="flex items-center gap-1"><icon-lucide-send class="size-3" aria-hidden="true" />届いた</span>
-            <RelatedThreadChip :thread-id="line.fromThread" :from-id="thread.id" compact />
+        <span class="shrink-0">{{ thread.parent ? '親スレッド' : '起点' }}</span>
+        <RelatedThreadChip :thread-id="thread.startedBy" :from-id="thread.id" compact />
+      </div>
+      <div
+        v-if="docked"
+        class="flex items-center gap-2 border-b border-border px-3 py-1.5 text-2xs text-muted"
+      >
+        <span
+          class="min-w-0 truncate rounded border border-accent/40 bg-accent/10 px-1 text-primary"
+          >{{ anchorLabel }}</span
+        >
+        <!-- The comment it started from: one mark, its words on hover -->
+        <Tip
+          v-if="thread.originComment"
+          :label="`起点のコメントを開く: ${thread.originComment.author}「${thread.originComment.text.replace(/@\w+/, '').trim()}」`"
+          ><button
+            :aria-label="`起点のコメントを開く: ${thread.originComment.author}「${thread.originComment.text.replace(/@\w+/, '').trim()}」`"
+            type="button"
+            class="shrink-0 rounded p-0.5 hover:bg-hover hover:text-surface"
+            @click="openOriginComment"
+          >
+            <icon-lucide-message-circle class="size-3" aria-hidden="true" /></button
+        ></Tip>
+        <span class="ms-auto shrink-0">{{ thread.agent.name }}</span>
+        <RunnerMark
+          v-if="locked && thread.runner"
+          :user="thread.runner.user"
+          :running="thread.state === 'active'"
+        />
+        <Tip :label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
+          ><button
+            :aria-label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
+            type="button"
+            class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="!canArchive(thread)"
+            @click="archiveWithUndo(thread)"
+          >
+            <icon-lucide-archive class="size-3.5" aria-hidden="true" /></button
+        ></Tip>
+        <Tip label="ドックを解除して元の位置に戻す"
+          ><button
+            aria-label="ドックを解除して元の位置に戻す"
+            type="button"
+            class="rounded p-0.5 text-muted hover:bg-hover hover:text-surface"
+            @click="
+              undockThread(thread.id)
+              openThread(thread.id)
+            "
+          >
+            <icon-lucide-picture-in-picture-2
+              v-if="mockUI.undockMark === 'A'"
+              class="size-3.5"
+              aria-hidden="true"
+            />
+            <icon-lucide-square-arrow-out-up-right
+              v-else-if="mockUI.undockMark === 'B'"
+              class="size-3.5"
+              aria-hidden="true"
+            />
+            <icon-lucide-panel-right-close
+              v-else-if="mockUI.undockMark === 'C'"
+              class="size-3.5"
+              aria-hidden="true"
+            />
+            <icon-lucide-pin-off v-else class="size-3.5" aria-hidden="true" /></button
+        ></Tip>
+      </div>
+
+      <p v-if="thread.lines.length === 0" class="px-3 pt-3 text-2xs text-muted">
+        最初の指示を書くとエージェント {{ thread.agent.name }} が始めます。
+      </p>
+      <div
+        ref="conversation"
+        :class="
+          docked
+            ? 'min-h-0 flex-1 flex flex-col gap-3 overflow-auto p-3'
+            : 'max-h-72 flex flex-col gap-3 overflow-auto p-3'
+        "
+      >
+        <div
+          v-for="(line, i) in shownLines"
+          :key="i"
+          :ref="(el) => flashed(el, line.text)"
+          class="group/line -mx-1.5 flex gap-2 rounded-md px-1.5 transition-colors duration-700"
+          :class="isFlashed(line.text) ? 'bg-accent/20 ring-1 ring-accent/60' : ''"
+        >
+          <Avatar
+            v-if="line.role === 'assistant'"
+            :name="line.author"
+            :color="agentColor(line.author)"
+            ai
+          />
+          <Avatar
+            v-else-if="line.role === 'user'"
+            :name="line.author"
+            :ai="line.author in AGENTS"
+            :color="agentColor(line.author)"
+          />
+          <span v-else class="size-5 shrink-0" />
+          <div class="min-w-0 flex-1 flex flex-col gap-1.5">
+            <p v-if="line.role === 'system'" class="text-2xs text-muted">
+              <MentionText :text="line.text ?? ''" />
+            </p>
+            <!-- Sent from another thread -->
+            <div v-if="line.fromThread" class="flex items-center gap-1 text-2xs text-muted">
+              <span class="flex items-center gap-1"
+                ><icon-lucide-send class="size-3" aria-hidden="true" />届いた</span
+              >
+              <RelatedThreadChip :thread-id="line.fromThread" :from-id="thread.id" compact />
+            </div>
+            <p v-if="line.role !== 'system' && line.text">
+              <MentionText :text="line.text" /><span
+                v-if="line.streaming"
+                class="ms-0.5 inline-block h-3 w-0.5 translate-y-0.5 animate-pulse bg-surface/70"
+              />
+            </p>
+            <MessageContext
+              v-if="line.role === 'user'"
+              :attachments="line.attachments"
+              :layers="line.layers"
+              :comments="line.comments"
+            />
+            <ThreadToolGroup v-if="line.tools?.length" :tools="line.tools" />
+            <!-- Each child thread this turn started, one click away -->
+            <template v-for="tool in line.tools ?? []" :key="tool.childThreadId ?? tool.name">
+              <RelatedThreadChip
+                v-if="tool.childThreadId"
+                :thread-id="tool.childThreadId"
+                :from-id="thread.id"
+              />
+            </template>
+            <ThreadReplyFooter
+              v-if="line.role === 'assistant' && !line.streaming"
+              :thread="thread"
+              :line="line"
+            />
           </div>
-          <p v-if="line.role !== 'system' && line.text">
-            <MentionText :text="line.text" /><span v-if="line.streaming" class="ms-0.5 inline-block h-3 w-0.5 translate-y-0.5 animate-pulse bg-surface/70" />
-          </p>
-          <MessageContext v-if="line.role === 'user'" :attachments="line.attachments" :layers="line.layers" :comments="line.comments" />
-          <ThreadToolGroup v-if="line.tools?.length" :tools="line.tools" />
-          <!-- Each child thread this turn started, one click away -->
-          <template v-for="tool in line.tools ?? []" :key="tool.childThreadId ?? tool.name">
-            <RelatedThreadChip v-if="tool.childThreadId" :thread-id="tool.childThreadId" :from-id="thread.id" />
-          </template>
-          <ThreadReplyFooter v-if="line.role === 'assistant' && !line.streaming" :thread="thread" :line="line" />
         </div>
       </div>
-    </div>
 
-    <div
-      v-if="thread.pendingPermission && !locked"
-      :ref="(el) => flashed(el, 'permission')"
-      :class="isFlashed('permission') ? 'ring-2 ring-accent' : ''"
-      class="mx-3 mb-3 rounded border border-warning-border bg-warning-bg p-2 text-2xs"
-    >
-      <div class="mb-1 font-semibold text-warning">許可を求めています: {{ thread.pendingPermission.tool }}</div>
-      <pre class="overflow-auto rounded bg-black/30 p-1 text-[0.65rem] text-surface/80">{{ thread.pendingPermission.code }}</pre>
-      <div class="mt-2 flex items-center gap-2">
-        <button type="button" class="rounded bg-accent p-1 text-white" title="許可"><icon-lucide-check class="size-3.5" aria-hidden="true" /></button>
-        <button type="button" class="rounded bg-hover p-1" title="このスレッドでは以後許可"><icon-lucide-check-check class="size-3.5" aria-hidden="true" /></button>
-        <button type="button" class="rounded bg-hover p-1" title="拒否"><icon-lucide-x class="size-3.5" aria-hidden="true" /></button>
-        <span class="ms-auto text-muted">{{ thread.pendingPermission.secondsLeft }} 秒で自動拒否</span>
+      <div
+        v-if="thread.pendingPermission && !locked"
+        :ref="(el) => flashed(el, 'permission')"
+        :class="isFlashed('permission') ? 'ring-2 ring-accent' : ''"
+        class="mx-3 mb-3 rounded border border-warning-border bg-warning-bg p-2 text-2xs"
+      >
+        <div class="mb-1 font-semibold text-warning">
+          許可を求めています: {{ thread.pendingPermission.tool }}
+        </div>
+        <pre class="overflow-auto rounded bg-black/30 p-1 text-[0.65rem] text-surface/80">{{
+          thread.pendingPermission.code
+        }}</pre>
+        <div class="mt-2 flex items-center gap-2">
+          <Tip label="許可"
+            ><button aria-label="許可" type="button" class="rounded bg-accent p-1 text-white">
+              <icon-lucide-check class="size-3.5" aria-hidden="true" /></button
+          ></Tip>
+          <Tip label="このスレッドでは以後許可"
+            ><button
+              aria-label="このスレッドでは以後許可"
+              type="button"
+              class="rounded bg-hover p-1"
+            >
+              <icon-lucide-check-check class="size-3.5" aria-hidden="true" /></button
+          ></Tip>
+          <Tip label="拒否"
+            ><button aria-label="拒否" type="button" class="rounded bg-hover p-1">
+              <icon-lucide-x class="size-3.5" aria-hidden="true" /></button
+          ></Tip>
+          <span class="ms-auto text-muted"
+            >{{ thread.pendingPermission.secondsLeft }} 秒で自動拒否</span
+          >
+        </div>
       </div>
-    </div>
 
-    <ThreadComposer :thread="thread" :locked="!!locked" :compact="docked" />
+      <ThreadComposer :thread="thread" :locked="!!locked" :compact="docked" />
     </template>
   </section>
 </template>

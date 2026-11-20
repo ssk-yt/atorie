@@ -4,14 +4,14 @@ import { computed } from 'vue'
 
 import { selectTarget } from '@open-pencil/vue/shared/dom-events'
 
+import { appRuntimeConfig } from '@/app/runtime/config'
 import { useCollabPanelContext } from '@/components/collab-panel/context'
 import { roomStatusText } from '@/components/collab-room/statusText'
 import { useRoomActions } from '@/components/collab-room/useRoomActions'
+import ShareThreadsNote from '@/components/threads/ShareThreadsNote.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import AppCopyButton from '@/components/ui/button/AppCopyButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
-import { appRuntimeConfig } from '@/app/runtime/config'
-import ShareThreadsNote from '@/components/threads/ShareThreadsNote.vue'
 import roomStatusTheme from '@/theme/collaboration/room-status'
 
 const roomStatus = tv(roomStatusTheme)

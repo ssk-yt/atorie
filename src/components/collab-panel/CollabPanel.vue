@@ -3,13 +3,13 @@ import { computed } from 'vue'
 
 import { isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
+import { appRuntimeConfig } from '@/app/runtime/config'
 import { CloudShareButton } from '@/components/cloud/integration'
 import CollabAvatarStack from '@/components/collab-panel/CollabAvatarStack.vue'
 import CollabSharePopover from '@/components/collab-panel/CollabSharePopover.vue'
 import { provideCollabPanel } from '@/components/collab-panel/context'
-import VoiceCallControl from '@/components/voice-call/VoiceCallControl.vue'
-import { appRuntimeConfig } from '@/app/runtime/config'
 import InboxBell from '@/components/threads/InboxBell.vue'
+import VoiceCallControl from '@/components/voice-call/VoiceCallControl.vue'
 
 const collab = provideCollabPanel()
 const store = useEditorStore()

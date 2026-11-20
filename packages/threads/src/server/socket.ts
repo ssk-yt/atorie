@@ -1,14 +1,13 @@
-import type { ServerWebSocket } from 'bun'
-import * as v from 'valibot'
-
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import { registerFrameSchema, rpcRequestSchema, type RPCResponse } from '#threads/protocol/schema'
+import type { ServerWebSocket } from 'bun'
+import * as v from 'valibot'
 
 /** The most a frame from the app may hold; a thread message with its attachments listed fits. */
 export const MAX_FRAME_BYTES = 4 * 1024 * 1024
 
-/** A method handler; what it returns is the JSON-RPC result, what it throws as RPCError its error. */
-export type MethodHandler = (params: unknown, connection: Connection) => unknown | Promise<unknown>
+/** A method handler; what it returns (or resolves to) is the JSON-RPC result, what it throws as RPCError its error. */
+export type MethodHandler = (params: unknown, connection: Connection) => unknown
 
 /** One app tab connected to this Companion. */
 export interface Connection {
@@ -57,16 +56,28 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
     socket.send(JSON.stringify(frame))
   }
 
-  async function answer(socket: ServerWebSocket<SocketData>, connection: Connection, frame: unknown) {
+  async function answer(
+    socket: ServerWebSocket<SocketData>,
+    connection: Connection,
+    frame: unknown
+  ) {
     const request = v.safeParse(rpcRequestSchema, frame)
     if (!request.success) {
-      send(socket, { jsonrpc: '2.0', id: null, error: { code: RPC_ERROR.invalidRequest, message: 'Not a JSON-RPC request' } })
+      send(socket, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: RPC_ERROR.invalidRequest, message: 'Not a JSON-RPC request' }
+      })
       return
     }
     const { id, method, params } = request.output
     const handler = options.methods.get(method)
     if (!handler) {
-      send(socket, { jsonrpc: '2.0', id, error: { code: RPC_ERROR.methodNotFound, message: `No method ${method}` } })
+      send(socket, {
+        jsonrpc: '2.0',
+        id,
+        error: { code: RPC_ERROR.methodNotFound, message: `No method ${method}` }
+      })
       return
     }
     try {
@@ -79,7 +90,11 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
         jsonrpc: '2.0',
         id,
         error: known
-          ? { code: error.code, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) }
+          ? {
+              code: error.code,
+              message: error.message,
+              ...(error.data === undefined ? {} : { data: error.data })
+            }
           : { code: -32603, message: 'Internal error' }
       })
     }
@@ -100,7 +115,10 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
         if (connection) options.onDisconnect?.(connection)
       },
       async message(socket, message) {
-        const parsed = v.safeParse(jsonFrameSchema, typeof message === 'string' ? message : new TextDecoder().decode(message))
+        const parsed = v.safeParse(
+          jsonFrameSchema,
+          typeof message === 'string' ? message : new TextDecoder().decode(message)
+        )
         if (!socket.data.registered) {
           const register = parsed.success ? v.safeParse(registerFrameSchema, parsed.output) : null
           if (!register?.success || !constantTimeEqual(register.output.token, options.token)) {
@@ -120,7 +138,11 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
         const connection = connections.get(socket.data.id)
         if (!connection) return
         if (!parsed.success) {
-          send(socket, { jsonrpc: '2.0', id: null, error: { code: RPC_ERROR.parse, message: 'Not JSON' } })
+          send(socket, {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: RPC_ERROR.parse, message: 'Not JSON' }
+          })
           return
         }
         await answer(socket, connection, parsed.output)

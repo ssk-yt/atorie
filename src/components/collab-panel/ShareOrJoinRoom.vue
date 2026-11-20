@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { appRuntimeConfig } from '@/app/runtime/config'
 import { useCollabPanelContext } from '@/components/collab-panel/context'
+import ShareThreadsNote from '@/components/threads/ShareThreadsNote.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
-import { appRuntimeConfig } from '@/app/runtime/config'
-import ShareThreadsNote from '@/components/threads/ShareThreadsNote.vue'
 
 const collab = useCollabPanelContext()
 const JOIN_ERROR_ID = 'collab-join-error'

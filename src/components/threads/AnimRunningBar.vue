@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useEditorStore } from '@/app/editor/active-store'
 import { playingIds, stopAll } from '@/app/threads/mock/anim'
 import { flyToBounds } from '@/app/threads/mock/camera'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 /**
  * Shown only while something plays: how many, a way to find them, and one button that stops
@@ -21,7 +22,10 @@ function startDrag(event: PointerEvent) {
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
   const move = (e: PointerEvent) => {
-    at.value = { left: Math.max(0, start.left + e.clientX - start.x), bottom: Math.max(0, start.bottom - (e.clientY - start.y)) }
+    at.value = {
+      left: Math.max(0, start.left + e.clientX - start.x),
+      bottom: Math.max(0, start.bottom - (e.clientY - start.y))
+    }
   }
   const up = () => {
     target.removeEventListener('pointermove', move)
@@ -39,7 +43,9 @@ function find() {
   next.value++
   const b = store.graph.getAbsoluteBounds(id)
   store.select([id])
-  void flyToBounds(store, b.x - 200, b.y - 200, b.x + b.width + 200, b.y + b.height + 200, { maxZoom: 1 })
+  void flyToBounds(store, b.x - 200, b.y - 200, b.x + b.width + 200, b.y + b.height + 200, {
+    maxZoom: 1
+  })
 }
 </script>
 
@@ -52,12 +58,26 @@ function find() {
     @pointerdown="startDrag"
   >
     <icon-lucide-clapperboard class="size-4 text-muted" aria-hidden="true" />
-    <span class="ms-1.5 me-2 tabular-nums" :title="`${count} 個のアニメーションが再生中`">{{ count }}</span>
-    <button type="button" class="rounded-full p-2 text-muted hover:bg-hover hover:text-surface" title="再生中のものを順に表示" @click="find">
-      <icon-lucide-locate-fixed class="size-4" aria-hidden="true" />
-    </button>
-    <button type="button" class="rounded-full p-2 text-muted hover:bg-hover hover:text-surface" title="すべて停止" @click="stopAll">
-      <icon-lucide-square class="size-3.5 fill-current" aria-hidden="true" />
-    </button>
+    <Tip :label="`${count} 個のアニメーションが再生中`"
+      ><span class="ms-1.5 me-2 tabular-nums">{{ count }}</span></Tip
+    >
+    <Tip label="再生中のものを順に表示"
+      ><button
+        aria-label="再生中のものを順に表示"
+        type="button"
+        class="rounded-full p-2 text-muted hover:bg-hover hover:text-surface"
+        @click="find"
+      >
+        <icon-lucide-locate-fixed class="size-4" aria-hidden="true" /></button
+    ></Tip>
+    <Tip label="すべて停止"
+      ><button
+        aria-label="すべて停止"
+        type="button"
+        class="rounded-full p-2 text-muted hover:bg-hover hover:text-surface"
+        @click="stopAll"
+      >
+        <icon-lucide-square class="size-3.5 fill-current" aria-hidden="true" /></button
+    ></Tip>
   </div>
 </template>

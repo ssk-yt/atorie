@@ -2,12 +2,20 @@
 import { computed } from 'vue'
 
 import { openBeside, threadById } from '@/app/threads/mock/store'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
 import StateMark from './StateMark.vue'
 
+// The root is the tooltip's wrapper, which takes no box: attributes go to the element inside.
+defineOptions({ inheritAttrs: false })
+
 /** A button to a child or the parent thread, opening it as a window beside this one. */
-const { threadId, fromId, compact = false } = defineProps<{
+const {
+  threadId,
+  fromId,
+  compact = false
+} = defineProps<{
   threadId: string
   fromId: string
   /** A smaller form for inside a header line. */
@@ -17,20 +25,30 @@ const thread = computed(() => threadById(threadId))
 </script>
 
 <template>
-  <button
+  <Tip
     v-if="thread"
-    type="button"
-    class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-border bg-input text-surface hover:border-accent/60 hover:bg-hover"
-    :class="compact ? 'px-1 py-px text-2xs' : 'px-2 py-1 text-2xs'"
-    :title="`${thread.startedBy === fromId ? '立てたスレッド' : threadById(fromId)?.startedBy === threadId ? '起点のスレッド' : 'スレッド'}を開く: ${thread.title}`"
-    @pointerdown.stop
-    @click.stop="openBeside(threadId, fromId)"
-  >
-    <icon-lucide-corner-down-right v-if="thread.startedBy === fromId" class="size-3 shrink-0 text-muted" aria-hidden="true" />
-    <icon-lucide-corner-left-up v-else-if="threadById(fromId)?.startedBy === threadId" class="size-3 shrink-0 text-muted" aria-hidden="true" />
-    <Avatar :name="thread.agent.name" :color="thread.agent.color" ai size="sm" />
-    <span class="truncate">{{ thread.title }}</span>
-    <StateMark v-if="!compact" :state="thread.state" />
-    <icon-lucide-arrow-up-right class="size-3 shrink-0 text-muted" aria-hidden="true" />
-  </button>
+    :label="`${thread.startedBy === fromId ? '立てたスレッド' : threadById(fromId)?.startedBy === threadId ? '起点のスレッド' : 'スレッド'}を開く: ${thread.title}`"
+    ><button
+      v-bind="$attrs"
+      type="button"
+      class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-border bg-input text-surface hover:border-accent/60 hover:bg-hover"
+      :class="compact ? 'px-1 py-px text-2xs' : 'px-2 py-1 text-2xs'"
+      @pointerdown.stop
+      @click.stop="openBeside(threadId, fromId)"
+    >
+      <icon-lucide-corner-down-right
+        v-if="thread.startedBy === fromId"
+        class="size-3 shrink-0 text-muted"
+        aria-hidden="true"
+      />
+      <icon-lucide-corner-left-up
+        v-else-if="threadById(fromId)?.startedBy === threadId"
+        class="size-3 shrink-0 text-muted"
+        aria-hidden="true"
+      />
+      <Avatar :name="thread.agent.name" :color="thread.agent.color" ai size="sm" />
+      <span class="truncate">{{ thread.title }}</span>
+      <StateMark v-if="!compact" :state="thread.state" />
+      <icon-lucide-arrow-up-right class="size-3 shrink-0 text-muted" aria-hidden="true" /></button
+  ></Tip>
 </template>

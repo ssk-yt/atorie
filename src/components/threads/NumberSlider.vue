@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue'
 
+import Tip from '@/components/ui/overlay/Tip.vue'
+
+// The root is the tooltip's wrapper, which takes no box: attributes go to the element inside.
+defineOptions({ inheritAttrs: false })
+
 /**
  * A slider whose number can also be typed, without a field showing until it is wanted:
  * - click the value, or click the label, to type it (Enter or leaving keeps it, Esc drops it);
@@ -8,7 +13,15 @@ import { nextTick, ref, useTemplateRef } from 'vue'
  * - with the slider focused, start typing digits and the field opens with them.
  * The field takes arithmetic and units: `1.5s`, `+100`, `*2`, `/2`. Arrow keys step, Shift × 10.
  */
-const { label, value, min, max, step, unit = '', title } = defineProps<{
+const {
+  label,
+  value,
+  min,
+  max,
+  step,
+  unit = '',
+  title
+} = defineProps<{
   label: string
   /** null when the selection holds different values. */
   value: number | null
@@ -74,7 +87,9 @@ function onFieldKey(event: KeyboardEvent) {
   } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     event.preventDefault()
     const current = parse(draft.value) ?? value ?? min
-    const next = round(current + (event.key === 'ArrowUp' ? 1 : -1) * step * (event.shiftKey ? 10 : 1))
+    const next = round(
+      current + (event.key === 'ArrowUp' ? 1 : -1) * step * (event.shiftKey ? 10 : 1)
+    )
     draft.value = shown(Math.max(min, next))
     emit('change', Math.max(min, next))
   }
@@ -115,41 +130,44 @@ function onLabelDown(event: PointerEvent) {
 </script>
 
 <template>
-  <div :title="title">
-    <div class="mb-1 flex items-center justify-between gap-2">
-      <span
-        class="cursor-ew-resize select-none hover:text-surface"
-        title="左右にドラッグで調整、クリックで数値を入力"
-        @pointerdown="onLabelDown"
-      >{{ label }}</span>
+  <Tip :label="title"
+    ><div v-bind="$attrs">
+      <div class="mb-1 flex items-center justify-between gap-2">
+        <Tip label="左右にドラッグで調整、クリックで数値を入力"
+          ><span
+            class="cursor-ew-resize select-none hover:text-surface"
+            @pointerdown="onLabelDown"
+            >{{ label }}</span
+          ></Tip
+        >
+        <input
+          v-if="editing"
+          ref="field"
+          v-model="draft"
+          class="w-24 rounded border border-accent bg-input px-1.5 py-0.5 text-end text-xs tabular-nums text-surface outline-none"
+          :placeholder="value === null ? '混在' : ''"
+          @keydown="onFieldKey"
+          @blur="commit"
+        />
+        <Tip v-else label="クリックで数値を入力(1.5s、+100、*2 なども可)"
+          ><button
+            type="button"
+            class="rounded px-1 text-muted tabular-nums decoration-dotted underline-offset-2 hover:bg-hover hover:text-surface hover:underline"
+            @click="open()"
+          >
+            {{ value === null ? '混在' : `${shown(value)}${unit ? ` ${unit}` : ''}` }}
+          </button></Tip
+        >
+      </div>
       <input
-        v-if="editing"
-        ref="field"
-        v-model="draft"
-        class="w-24 rounded border border-accent bg-input px-1.5 py-0.5 text-end text-xs tabular-nums text-surface outline-none"
-        :placeholder="value === null ? '混在' : ''"
-        @keydown="onFieldKey"
-        @blur="commit"
-      />
-      <button
-        v-else
-        type="button"
-        class="rounded px-1 text-muted tabular-nums decoration-dotted underline-offset-2 hover:bg-hover hover:text-surface hover:underline"
-        title="クリックで数値を入力(1.5s、+100、*2 なども可)"
-        @click="open()"
-      >
-        {{ value === null ? '混在' : `${shown(value)}${unit ? ` ${unit}` : ''}` }}
-      </button>
-    </div>
-    <input
-      type="range"
-      :min="min"
-      :max="max"
-      :step="step"
-      :value="value ?? min"
-      class="w-full accent-[var(--color-accent)]"
-      @input="emit('change', Number(($event.target as HTMLInputElement).value))"
-      @keydown="onSliderKey"
-    />
-  </div>
+        type="range"
+        :min="min"
+        :max="max"
+        :step="step"
+        :value="value ?? min"
+        class="w-full accent-accent"
+        @input="emit('change', Number(($event.target as HTMLInputElement).value))"
+        @keydown="onSliderKey"
+      /></div
+  ></Tip>
 </template>

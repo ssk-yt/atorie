@@ -75,16 +75,22 @@ export function flyTo(store: EditorStore, jump: () => void): Promise<void> {
     }
     const cleanup = () => {
       window.removeEventListener('wheel', cancel, true)
-      document.querySelector('[data-canvas-overlay="threads"]')?.parentElement?.removeEventListener('pointerdown', cancel, true)
+      document
+        .querySelector('[data-canvas-overlay="threads"]')
+        ?.parentElement?.removeEventListener('pointerdown', cancel, true)
     }
     window.addEventListener('wheel', cancel, { capture: true, passive: true })
-    document.querySelector('[data-canvas-overlay="threads"]')?.parentElement?.addEventListener('pointerdown', cancel, true)
+    document
+      .querySelector('[data-canvas-overlay="threads"]')
+      ?.parentElement?.addEventListener('pointerdown', cancel, true)
 
     const frame = (now: number) => {
       if (flight !== id) return
       const t = Math.min(1, (now - start) / ms)
       const e = ease(t)
-      const zoom = Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * e) * (1 - dip * Math.sin(Math.PI * t))
+      const zoom =
+        Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * e) *
+        (1 - dip * Math.sin(Math.PI * t))
       store.centerOn(from.cx + (to.cx - from.cx) * e, from.cy + (to.cy - from.cy) * e, zoom)
       if (t < 1) requestAnimationFrame(frame)
       else stop()

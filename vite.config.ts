@@ -15,7 +15,6 @@ import { ensureDemoDocument } from '@open-pencil/demo-tools'
 import packageJson from './package.json'
 import { viteBuildTarget } from './src/app/shell/support/baseline'
 import { createOpenPencilAliases } from './vite/aliases'
-import { threadsCompanionPlugin, threadsDevToken } from './vite/threads'
 import {
   localAutomationRoute,
   localAutomationToken,
@@ -31,6 +30,7 @@ import { chunkFileNames, openPencilPwaPlugin } from './vite/pwa'
 import { rawMarkdownPlugin } from './vite/raw-markdown'
 import { createDevServerOptions } from './vite/server'
 import { thirdPartyNoticesPlugin } from './vite/third-party-notices'
+import { threadsCompanionPlugin, threadsDevToken } from './vite/threads'
 
 const host = process.env.TAURI_DEV_HOST
 const automationRoute = localAutomationRoute(host)

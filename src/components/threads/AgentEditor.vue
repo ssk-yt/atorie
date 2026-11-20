@@ -44,7 +44,20 @@ import Avatar from './Avatar.vue'
  */
 const NEW = '@new'
 const GENERAL = '@general'
-const COLORS = ['#7c3aed', '#4f46e5', '#2563eb', '#0284c7', '#0d9488', '#059669', '#65a30d', '#d97706', '#ea580c', '#db2777', '#e11d48', '#475569']
+const COLORS = [
+  '#7c3aed',
+  '#4f46e5',
+  '#2563eb',
+  '#0284c7',
+  '#0d9488',
+  '#059669',
+  '#65a30d',
+  '#d97706',
+  '#ea580c',
+  '#db2777',
+  '#e11d48',
+  '#475569'
+]
 
 const blank = (): AgentDef => ({
   name: '',
@@ -74,7 +87,9 @@ watch(
   { immediate: true }
 )
 
-const installed = computed(() => new Set(SCHEDULER.providers.filter((p) => p.installed).map((p) => p.id)))
+const installed = computed(
+  () => new Set(SCHEDULER.providers.filter((p) => p.installed).map((p) => p.id))
+)
 const runtimeOptions = computed(() =>
   (['claude', 'codex'] as const).map((value) => ({
     value,
@@ -114,7 +129,11 @@ function has(list: 'tools' | 'skills', id: string) {
   })
 }
 const toolSwitches = TOOL_GROUPS.map((g) => ({ ...g, on: has('tools', g.id) }))
-const skillSwitches = SKILLS.map((id) => ({ id, label: id.replace('openfigma/', ''), on: has('skills', id) }))
+const skillSwitches = SKILLS.map((id) => ({
+  id,
+  label: id.replace('openfigma/', ''),
+  on: has('skills', id)
+}))
 
 const runtime = computed({
   get: () => form.value.runtime,
@@ -145,7 +164,10 @@ function select(value: string | number) {
 function save() {
   if (nameError.value) return
   // The form is reactive, which structuredClone cannot copy: copy its fields instead.
-  saveAgent({ ...form.value, tools: [...form.value.tools], skills: [...form.value.skills] }, agentEditor.name)
+  saveAgent(
+    { ...form.value, tools: [...form.value.tools], skills: [...form.value.skills] },
+    agentEditor.name
+  )
   agentEditor.name = form.value.name
 }
 
@@ -164,12 +186,17 @@ function remove() {
     :ui="{ content: 'w-[min(52.5rem,96vw)]' }"
     @update:open="(open: boolean) => (agentEditor.open = open)"
   >
-    <AppDialogHeader heading="Agents" description="スレッドで動くエージェントの役割、動かし方、できることと、スレッド全体の決まりを決めます" />
+    <AppDialogHeader
+      heading="Agents"
+      description="スレッドで動くエージェントの役割、動かし方、できることと、スレッド全体の決まりを決めます"
+    />
 
     <AppTabsRoot :model-value="current" orientation="vertical" @update:model-value="select">
       <AppTabsList label="Agents">
         <AppTabsTrigger :value="GENERAL">
-          <template #leading><icon-lucide-settings-2 class="size-3.5" aria-hidden="true" /></template>
+          <template #leading
+            ><icon-lucide-settings-2 class="size-3.5" aria-hidden="true"
+          /></template>
           全般
         </AppTabsTrigger>
         <AppTabsTrigger v-for="def in agentDefs" :key="def.name" :value="def.name">
@@ -192,8 +219,12 @@ function remove() {
             <div class="flex items-center gap-3">
               <Avatar :name="form.name || '?'" :color="form.color" ai size="lg" />
               <div class="min-w-0">
-                <div class="truncate text-sm font-semibold text-surface">{{ form.name || '新しいエージェント' }}</div>
-                <div class="truncate text-2xs text-muted">{{ form.description || '役割を入れると、一覧や @ の候補に出ます' }}</div>
+                <div class="truncate text-sm font-semibold text-surface">
+                  {{ form.name || '新しいエージェント' }}
+                </div>
+                <div class="truncate text-2xs text-muted">
+                  {{ form.description || '役割を入れると、一覧や @ の候補に出ます' }}
+                </div>
               </div>
             </div>
 
@@ -202,12 +233,24 @@ function remove() {
               <SettingsGroup>
                 <SettingsRow label="名前" description="@メンションに使います">
                   <div class="flex w-52 flex-col items-end gap-1">
-                    <AppInput v-model.trim="form.name" class="w-full font-mono" placeholder="designer" aria-label="名前" />
-                    <span v-if="form.name && nameError" class="text-2xs text-warning">{{ nameError }}</span>
+                    <AppInput
+                      v-model.trim="form.name"
+                      class="w-full font-mono"
+                      placeholder="designer"
+                      aria-label="名前"
+                    />
+                    <span v-if="form.name && nameError" class="text-2xs text-warning">{{
+                      nameError
+                    }}</span>
                   </div>
                 </SettingsRow>
                 <SettingsRow label="役割">
-                  <AppInput v-model="form.description" class="w-52" placeholder="レイアウトと見た目" aria-label="役割" />
+                  <AppInput
+                    v-model="form.description"
+                    class="w-52"
+                    placeholder="レイアウトと見た目"
+                    aria-label="役割"
+                  />
                 </SettingsRow>
                 <SettingsRow label="色">
                   <div class="flex justify-end gap-1.5" role="radiogroup" aria-label="色">
@@ -232,16 +275,47 @@ function remove() {
               <template #title>動かし方</template>
               <SettingsGroup>
                 <SettingsRow label="実行環境" description="このマシンに入っているものだけ選べます">
-                  <SegmentedControl v-model="runtime" :options="runtimeOptions" label="実行環境" size="md" :ui="{ root: 'w-52' }" />
+                  <SegmentedControl
+                    v-model="runtime"
+                    :options="runtimeOptions"
+                    label="実行環境"
+                    size="md"
+                    :ui="{ root: 'w-52' }"
+                  />
                 </SettingsRow>
                 <SettingsRow label="モデル">
-                  <AppSelect v-model="form.model" :options="modelOptions" label="モデル" size="sm" :ui="settingsSelectUI" />
+                  <AppSelect
+                    v-model="form.model"
+                    :options="modelOptions"
+                    label="モデル"
+                    size="sm"
+                    :ui="settingsSelectUI"
+                  />
                 </SettingsRow>
-                <SettingsRow label="Effort" :description="form.runtime === 'claude' ? '考える深さ(Claude Code の --effort)' : '考える深さ(Codex の reasoning effort。モデルによって選べる段階が違う)'">
-                  <AppSelect v-model="form.effort" :options="effortOptions" label="Effort" size="sm" :ui="settingsSelectUI" />
+                <SettingsRow
+                  label="Effort"
+                  :description="
+                    form.runtime === 'claude'
+                      ? '考える深さ(Claude Code の --effort)'
+                      : '考える深さ(Codex の reasoning effort。モデルによって選べる段階が違う)'
+                  "
+                >
+                  <AppSelect
+                    v-model="form.effort"
+                    :options="effortOptions"
+                    label="Effort"
+                    size="sm"
+                    :ui="settingsSelectUI"
+                  />
                 </SettingsRow>
                 <SettingsRow label="権限モード" :description="modeHint">
-                  <AppSelect v-model="form.mode" :options="MODES" label="権限モード" size="sm" :ui="settingsSelectUI" />
+                  <AppSelect
+                    v-model="form.mode"
+                    :options="MODES"
+                    label="権限モード"
+                    size="sm"
+                    :ui="settingsSelectUI"
+                  />
                 </SettingsRow>
               </SettingsGroup>
             </SettingsSection>
@@ -250,7 +324,13 @@ function remove() {
               <template #title>できること</template>
               <template #description>オフにした操作は、このエージェントには渡しません</template>
               <SettingsGroup>
-                <SettingsRow v-for="tool in toolSwitches" :key="tool.id" as="label" :label="tool.label" :description="tool.hint">
+                <SettingsRow
+                  v-for="tool in toolSwitches"
+                  :key="tool.id"
+                  as="label"
+                  :label="tool.label"
+                  :description="tool.hint"
+                >
                   <AppSwitch v-model="tool.on.value" :label="tool.label" />
                 </SettingsRow>
               </SettingsGroup>
@@ -259,7 +339,12 @@ function remove() {
             <SettingsSection>
               <template #title>スキル</template>
               <SettingsGroup>
-                <SettingsRow v-for="skill in skillSwitches" :key="skill.id" as="label" :label="skill.label">
+                <SettingsRow
+                  v-for="skill in skillSwitches"
+                  :key="skill.id"
+                  as="label"
+                  :label="skill.label"
+                >
                   <AppSwitch v-model="skill.on.value" :label="skill.label" />
                 </SettingsRow>
               </SettingsGroup>
@@ -268,14 +353,34 @@ function remove() {
             <SettingsSection>
               <template #title>振る舞い</template>
               <SettingsGroup>
-                <SettingsRow as="label" label="まとめ役" description="依頼を分けて他のエージェントに任せる。立てたスレッドは一覧で入れ子に表示">
+                <SettingsRow
+                  as="label"
+                  label="まとめ役"
+                  description="依頼を分けて他のエージェントに任せる。立てたスレッドは一覧で入れ子に表示"
+                >
                   <AppSwitch v-model="form.orchestrates" label="まとめ役" />
                 </SettingsRow>
                 <SettingsRow label="コメントへの返信">
-                  <AppSelect v-model="form.replyPolicy" :options="REPLIES" label="コメントへの返信" size="sm" :ui="settingsSelectUI" />
+                  <AppSelect
+                    v-model="form.replyPolicy"
+                    :options="REPLIES"
+                    label="コメントへの返信"
+                    size="sm"
+                    :ui="settingsSelectUI"
+                  />
                 </SettingsRow>
-                <SettingsRow label="最大ターン数" description="1 回の返答で、ツールを呼べる回数の上限">
-                  <AppInput v-model="maxTurns" type="number" :min="1" :max="200" class="w-20" aria-label="最大ターン数" />
+                <SettingsRow
+                  label="最大ターン数"
+                  description="1 回の返答で、ツールを呼べる回数の上限"
+                >
+                  <AppInput
+                    v-model="maxTurns"
+                    type="number"
+                    :min="1"
+                    :max="200"
+                    class="w-20"
+                    aria-label="最大ターン数"
+                  />
                 </SettingsRow>
               </SettingsGroup>
             </SettingsSection>
@@ -294,8 +399,18 @@ function remove() {
             </AppButton>
           </template>
           <template #footer>
-            <AppButton variant="ghost" size="sm" @click="agentEditor.open = false">閉じる</AppButton>
-            <AppButton color="primary" variant="solid" size="sm" type="submit" form="agent-form" :disabled="!!nameError">保存</AppButton>
+            <AppButton variant="ghost" size="sm" @click="agentEditor.open = false"
+              >閉じる</AppButton
+            >
+            <AppButton
+              color="primary"
+              variant="solid"
+              size="sm"
+              type="submit"
+              form="agent-form"
+              :disabled="!!nameError"
+              >保存</AppButton
+            >
           </template>
         </SettingsPage>
       </AppTabsContent>

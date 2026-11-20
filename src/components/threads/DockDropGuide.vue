@@ -16,7 +16,10 @@ const zone = computed<DockDropZone | null>(() => {
   if (!drag || !el) return null
   const rect = el.getBoundingClientRect()
   const inside =
-    drag.clientX >= rect.left && drag.clientX <= rect.right && drag.clientY >= rect.top && drag.clientY <= rect.bottom
+    drag.clientX >= rect.left &&
+    drag.clientX <= rect.right &&
+    drag.clientY >= rect.top &&
+    drag.clientY <= rect.bottom
   if (!inside) return null
   // A console drops into the animations dock, a chat into the chats'.
   const dock = isAnimTab(drag.threadId) ? anim.dock : mockUI.dock
@@ -38,7 +41,9 @@ watchEffect(() => {
     <div
       v-if="zone"
       class="absolute inset-x-2 rounded-lg border-2 border-dashed border-accent/70 bg-accent/10"
-      :class="zone === 'center' ? 'inset-y-2' : zone === 'top' ? 'top-2 bottom-1/2' : 'top-1/2 bottom-2'"
+      :class="
+        zone === 'center' ? 'inset-y-2' : zone === 'top' ? 'top-2 bottom-1/2' : 'top-1/2 bottom-2'
+      "
     />
   </div>
 </template>

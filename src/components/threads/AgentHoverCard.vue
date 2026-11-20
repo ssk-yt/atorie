@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import { agentDef, editAgent, TOOL_GROUPS } from '@/app/threads/mock/agents'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
 
@@ -12,7 +13,9 @@ import Avatar from './Avatar.vue'
 const { name, at } = defineProps<{ name: string; at: { left: number; bottom: number } }>()
 const emit = defineEmits<{ enter: []; leave: []; start: [name: string] }>()
 const def = computed(() => agentDef(name))
-const tools = computed(() => TOOL_GROUPS.filter((g) => def.value?.tools.includes(g.id)).map((g) => g.label))
+const tools = computed(() =>
+  TOOL_GROUPS.filter((g) => def.value?.tools.includes(g.id)).map((g) => g.label)
+)
 </script>
 
 <template>
@@ -32,18 +35,36 @@ const tools = computed(() => TOOL_GROUPS.filter((g) => def.value?.tools.includes
         </div>
       </div>
       <div class="mt-2 flex flex-wrap gap-1 text-2xs">
-        <span class="rounded bg-hover px-1.5 py-0.5">{{ def.runtime === 'claude' ? 'Claude Code' : 'Codex' }} · {{ def.model }}</span>
+        <span class="rounded bg-hover px-1.5 py-0.5"
+          >{{ def.runtime === 'claude' ? 'Claude Code' : 'Codex' }} · {{ def.model }}</span
+        >
         <span class="rounded bg-hover px-1.5 py-0.5 capitalize">{{ def.effort }}</span>
         <span v-if="def.orchestrates" class="rounded bg-hover px-1.5 py-0.5">まとめ役</span>
       </div>
-      <div class="mt-1.5 truncate text-2xs text-muted" :title="tools.join('、')">できること: {{ tools.join('、') }}</div>
+      <Tip :label="tools.join('、')"
+        ><div class="mt-1.5 truncate text-2xs text-muted">
+          できること: {{ tools.join('、') }}
+        </div></Tip
+      >
       <div class="mt-2.5 flex items-center justify-end gap-1 border-t border-border pt-2">
-        <button type="button" class="rounded p-1 text-muted hover:bg-hover hover:text-surface" title="このエージェントでスレッドを始める" @click="emit('start', def.name)">
-          <icon-lucide-message-square-plus class="size-3.5" aria-hidden="true" />
-        </button>
-        <button type="button" class="rounded p-1 text-muted hover:bg-hover hover:text-surface" title="編集" @click="editAgent(def.name)">
-          <icon-lucide-pencil class="size-3.5" aria-hidden="true" />
-        </button>
+        <Tip label="このエージェントでスレッドを始める"
+          ><button
+            aria-label="このエージェントでスレッドを始める"
+            type="button"
+            class="rounded p-1 text-muted hover:bg-hover hover:text-surface"
+            @click="emit('start', def.name)"
+          >
+            <icon-lucide-message-square-plus class="size-3.5" aria-hidden="true" /></button
+        ></Tip>
+        <Tip label="編集"
+          ><button
+            aria-label="編集"
+            type="button"
+            class="rounded p-1 text-muted hover:bg-hover hover:text-surface"
+            @click="editAgent(def.name)"
+          >
+            <icon-lucide-pencil class="size-3.5" aria-hidden="true" /></button
+        ></Tip>
       </div>
     </div>
   </Teleport>

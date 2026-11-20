@@ -21,9 +21,9 @@ import CodePanel from './CodePanel.vue'
 import CommentsPanel from './comments/CommentsPanel.vue'
 import DesignCheckPanel from './design-check/DesignCheckPanel.vue'
 import DesignPanel from './DesignPanel.vue'
-import ThreadDock from './threads/ThreadDock.vue'
-import DockDropGuide from './threads/DockDropGuide.vue'
 import ZoomDropdown from './editor/ZoomDropdown.vue'
+import DockDropGuide from './threads/DockDropGuide.vue'
+import ThreadDock from './threads/ThreadDock.vue'
 
 const propertiesTabs = tv(propertiesTabsTheme)
 
@@ -37,7 +37,8 @@ const mockThreads = appRuntimeConfig.mockThreads
 const dockHasThreads = computed(() => mockThreads && dockedThreadIds().length > 0)
 const dockHasAnims = computed(() => mockThreads && dockIds(anim.dock).length > 0)
 /** Tabs that come and go with what they hold, tinted light blue to say so. */
-const TEMPORARY_TAB = 'text-primary/75! hover:text-primary! data-[state=active]:text-primary! data-[state=active]:after:bg-primary!'
+const TEMPORARY_TAB =
+  'text-primary/75! hover:text-primary! data-[state=active]:text-primary! data-[state=active]:after:bg-primary!'
 /** The Comment tool turns the sidebar into the comments list, as in Figma; the tabs keep their state. */
 const commenting = computed(() => store.state.activeTool === 'COMMENT')
 /** Version history takes the sidebar while it is open, for the document and a version alike. */
@@ -87,7 +88,12 @@ const problemCount = computed(() => {
           <icon-lucide-code :class="tabStyles.icon()" aria-hidden="true" />
           <span :class="tabStyles.label()">{{ panels.code }}</span>
         </TabsTrigger>
-        <TabsTrigger v-if="dockHasThreads" value="ai" data-test-id="properties-tab-ai" :class="[tabStyles.trigger(), TEMPORARY_TAB]">
+        <TabsTrigger
+          v-if="dockHasThreads"
+          value="ai"
+          data-test-id="properties-tab-ai"
+          :class="[tabStyles.trigger(), TEMPORARY_TAB]"
+        >
           <icon-lucide-messages-square :class="tabStyles.icon()" aria-hidden="true" />
           <span :class="tabStyles.label()">チャット</span>
         </TabsTrigger>
@@ -95,7 +101,12 @@ const problemCount = computed(() => {
           <icon-lucide-clapperboard :class="tabStyles.icon()" aria-hidden="true" />
           <span :class="tabStyles.label()">アニメーション</span>
         </TabsTrigger>
-        <TabsTrigger v-if="!mockThreads" value="ai" data-test-id="properties-tab-ai" :class="tabStyles.trigger()">
+        <TabsTrigger
+          v-if="!mockThreads"
+          value="ai"
+          data-test-id="properties-tab-ai"
+          :class="tabStyles.trigger()"
+        >
           <icon-lucide-sparkles :class="tabStyles.icon()" aria-hidden="true" />
           <span :class="tabStyles.label()">{{ panels.ai }}</span>
         </TabsTrigger>

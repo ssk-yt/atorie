@@ -1,7 +1,7 @@
-import { DEADLINE_MS } from '@open-pencil/std/timing'
+import type { CLIStatus } from '#threads/protocol/schema'
 import * as v from 'valibot'
 
-import type { CLIStatus } from '#threads/protocol/schema'
+import { DEADLINE_MS } from '@open-pencil/std/timing'
 
 /** What `claude auth status --json` says that we read; everything else in it stays unread. */
 const authStatusSchema = v.object({
@@ -32,7 +32,10 @@ export async function claudeStatus(executable = 'claude'): Promise<CLIStatus> {
   const version = await output([executable, '--version'])
   if (version === null) return { found: false, loggedIn: false }
   const status = await output([executable, 'auth', 'status', '--json'])
-  const parsed = status === null ? null : v.safeParse(v.pipe(v.string(), v.parseJson(), authStatusSchema), status)
+  const parsed =
+    status === null
+      ? null
+      : v.safeParse(v.pipe(v.string(), v.parseJson(), authStatusSchema), status)
   const auth = parsed?.success ? parsed.output : null
   return {
     found: true,

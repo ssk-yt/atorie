@@ -2,7 +2,9 @@
 import { onClickOutside } from '@vueuse/core'
 import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 
+import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
   AGENT_ROLES,
   mentionQuery,
@@ -11,13 +13,19 @@ import {
   suggestMentions,
   type MentionTarget
 } from '@/app/threads/mock/mentions'
-import { useComments } from '@/app/comments/use'
-import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import { send } from '@/app/threads/mock/rewind'
-import { mockUI, type MockAttachment, type MockCommentRef, type MockDraft, type MockLayerRef, type MockThread } from '@/app/threads/mock/store'
+import {
+  mockUI,
+  type MockAttachment,
+  type MockCommentRef,
+  type MockDraft,
+  type MockLayerRef,
+  type MockThread
+} from '@/app/threads/mock/store'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
-import MessageContext from './MessageContext.vue'
 import Avatar from './Avatar.vue'
+import MessageContext from './MessageContext.vue'
 import RunnerMark from './RunnerMark.vue'
 
 /**
@@ -25,7 +33,11 @@ import RunnerMark from './RunnerMark.vue'
  * mode, with the context window's fill shown as a ring the way Claude Code shows it.
  */
 /** `compact`: in a narrow place (the right panel), model, effort and mode share one button. */
-const { thread, locked = false, compact = false } = defineProps<{ thread: MockThread; locked?: boolean; compact?: boolean }>()
+const {
+  thread,
+  locked = false,
+  compact = false
+} = defineProps<{ thread: MockThread; locked?: boolean; compact?: boolean }>()
 
 // The models and effort levels come from the CLI the thread's agent runs on.
 const runtime = computed(() => runtimeOf(thread.agent.name))
@@ -65,7 +77,7 @@ watch(
       if (mockUI.focusComposer !== thread.id || !input.value?.isConnected) return
       input.value.focus()
       mockUI.focusComposer = null
-    }, 60)
+    }, FOCUS_AFTER_OPEN_MS)
   },
   { immediate: true }
 )
@@ -78,7 +90,10 @@ const draft = computed<MockDraft>(() => ({ ...empty(), ...mockUI.drafts.get(thre
 function update(patch: Partial<MockDraft>) {
   mockUI.drafts.set(thread.id, { ...draft.value, ...patch })
 }
-const text = computed({ get: () => draft.value.text, set: (value: string) => update({ text: value }) })
+const text = computed({
+  get: () => draft.value.text,
+  set: (value: string) => update({ text: value })
+})
 
 /** The selected layers go with the message, unless taken out with ×. */
 const layers = computed<MockLayerRef[]>(() =>
@@ -89,7 +104,7 @@ const layers = computed<MockLayerRef[]>(() =>
 )
 // A new selection brings every layer back in.
 watch(
-  () => [...store.state.selectedIds].join(),
+  () => [...store.state.selectedIds].join(','),
   () => {
     if (draft.value.excludedLayers.length) update({ excludedLayers: [] })
   }
@@ -103,7 +118,12 @@ function addFiles(list: FileList | File[] | null | undefined) {
       ? { name: file.name || 'image.png', kind: 'image', url: URL.createObjectURL(file) }
       : { name: file.name, kind: 'file' }
   )
-  update({ attachments: [...draft.value.attachments, ...added.filter((a) => !draft.value.attachments.some((b) => b.name === a.name))] })
+  update({
+    attachments: [
+      ...draft.value.attachments,
+      ...added.filter((a) => !draft.value.attachments.some((b) => b.name === a.name))
+    ]
+  })
 }
 function onPaste(event: ClipboardEvent) {
   if (event.clipboardData?.files.length) {
@@ -124,7 +144,11 @@ function onDrop(event: DragEvent) {
 
 /** How long the refusal stays when you send into a thread another machine is running. */
 const REFUSAL_MS = 3500
-const refused = computed(() => mockUI.lockRefused?.threadId === thread.id ? mockUI.lockRefused : null)
+/** The window's opening motion is this long; the composer takes focus once it has landed. */
+const FOCUS_AFTER_OPEN_MS = 60
+const refused = computed(() =>
+  mockUI.lockRefused?.threadId === thread.id ? mockUI.lockRefused : null
+)
 function submit() {
   if (!text.value.trim() && !draft.value.attachments.length) return
   if (locked) {
@@ -154,7 +178,9 @@ const commentOptions = computed<CommentOption[]>(() =>
     .map((c) => ({ id: c.id, author: c.author, text: plain(c.text), layer: c.nodeName ?? '文書' }))
 )
 
-type Suggestion = { kind: 'person'; target: MentionTarget } | { kind: 'comment'; comment: CommentOption }
+type Suggestion =
+  | { kind: 'person'; target: MentionTarget }
+  | { kind: 'comment'; comment: CommentOption }
 const suggestions = computed<Suggestion[]>(() => {
   const q = query.value
   if (!q || dismissedAt.value === q.start) return []
@@ -169,14 +195,18 @@ const suggestions = computed<Suggestion[]>(() => {
   return suggestMentions(targets.value, q.query).map((target) => ({ kind: 'person', target }))
 })
 const segments = computed(() => splitMentions(text.value, targets.value))
-watch(() => query.value?.query, () => (highlighted.value = 0))
+watch(
+  () => query.value?.query,
+  () => (highlighted.value = 0)
+)
 
 const KIND_LABEL = { agent: 'エージェント', member: 'メンバー', layer: 'レイヤー' } as const
 const KIND_HINT = { agent: '依頼する', member: '通知する', layer: '' } as const
 
 function followCaret() {
   caret.value = input.value?.selectionStart ?? text.value.length
-  if (dismissedAt.value !== null && query.value?.start !== dismissedAt.value) dismissedAt.value = null
+  if (dismissedAt.value !== null && query.value?.start !== dismissedAt.value)
+    dismissedAt.value = null
 }
 
 function syncScroll() {
@@ -238,7 +268,9 @@ const percent = computed(() => Math.min(100, Math.round((used.value / total.valu
 const RING = 2 * Math.PI * 7
 const dash = computed(() => `${(percent.value / 100) * RING} ${RING}`)
 function shortCount(n: number) {
-  return n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}m` : `${Math.round(n / 1000)}k`
+  return n >= 1_000_000
+    ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}m`
+    : `${Math.round(n / 1000)}k`
 }
 </script>
 
@@ -256,14 +288,29 @@ function shortCount(n: number) {
       role="listbox"
       class="absolute inset-x-2 bottom-full z-20 mb-1 max-h-64 overflow-auto rounded-md border border-border bg-panel py-1 shadow-xl"
     >
-      <template v-for="(choice, i) in suggestions" :key="choice.kind === 'person' ? choice.target.kind + choice.target.name : choice.comment.id">
+      <template
+        v-for="(choice, i) in suggestions"
+        :key="
+          choice.kind === 'person' ? choice.target.kind + choice.target.name : choice.comment.id
+        "
+      >
         <li
-          v-if="choice.kind === 'person' && (i === 0 || (suggestions[i - 1].kind === 'person' && (suggestions[i - 1] as { target: MentionTarget }).target.kind !== choice.target.kind))"
+          v-if="
+            choice.kind === 'person' &&
+            (i === 0 ||
+              (suggestions[i - 1].kind === 'person' &&
+                (suggestions[i - 1] as { target: MentionTarget }).target.kind !==
+                  choice.target.kind))
+          "
           class="px-2 pt-1.5 pb-0.5 text-[0.6rem] font-semibold tracking-wide text-muted"
         >
-          {{ KIND_LABEL[choice.target.kind] }}<span class="ms-1 font-normal">· {{ KIND_HINT[choice.target.kind] }}</span>
+          {{ KIND_LABEL[choice.target.kind]
+          }}<span class="ms-1 font-normal">· {{ KIND_HINT[choice.target.kind] }}</span>
         </li>
-        <li v-else-if="choice.kind === 'comment' && i === 0" class="px-2 pt-1.5 pb-0.5 text-[0.6rem] font-semibold tracking-wide text-muted">
+        <li
+          v-else-if="choice.kind === 'comment' && i === 0"
+          class="px-2 pt-1.5 pb-0.5 text-[0.6rem] font-semibold tracking-wide text-muted"
+        >
           コメント<span class="ms-1 font-normal">· 入力欄の上に付ける</span>
         </li>
         <li
@@ -275,24 +322,43 @@ function shortCount(n: number) {
           @mouseenter="highlighted = i"
         >
           <template v-if="choice.kind === 'person'">
-            <Avatar v-if="choice.target.kind === 'agent'" :name="choice.target.name" :color="choice.target.agent.color" ai size="sm" />
+            <Avatar
+              v-if="choice.target.kind === 'agent'"
+              :name="choice.target.name"
+              :color="choice.target.agent.color"
+              ai
+              size="sm"
+            />
             <span
               v-else
               class="flex size-4 items-center justify-center rounded-full text-[0.55rem] font-semibold text-white"
               :style="{ background: memberColor(choice.target) }"
-            >{{ choice.target.name.slice(0, 1).toUpperCase() }}</span>
+              >{{ choice.target.name.slice(0, 1).toUpperCase() }}</span
+            >
             <span class="text-surface">{{ choice.target.name }}</span>
-            <span v-if="choice.target.kind === 'agent'" class="truncate text-muted">{{ AGENT_ROLES[choice.target.name] }}</span>
-            <span v-else-if="choice.target.kind === 'member' && choice.target.you" class="text-muted">あなた</span>
+            <span v-if="choice.target.kind === 'agent'" class="truncate text-muted">{{
+              AGENT_ROLES[choice.target.name]
+            }}</span>
+            <span
+              v-else-if="choice.target.kind === 'member' && choice.target.you"
+              class="text-muted"
+              >あなた</span
+            >
           </template>
           <template v-else>
             <icon-lucide-message-circle class="size-4 shrink-0 text-muted" aria-hidden="true" />
             <span class="min-w-0 flex-1">
               <span class="block truncate text-surface">{{ choice.comment.text }}</span>
-              <span class="block truncate text-2xs text-muted">{{ choice.comment.author }} · {{ choice.comment.layer }}</span>
+              <span class="block truncate text-2xs text-muted"
+                >{{ choice.comment.author }} · {{ choice.comment.layer }}</span
+              >
             </span>
           </template>
-          <kbd v-if="i === highlighted" class="ms-auto shrink-0 rounded border border-border px-1 text-[0.6rem] text-muted">Tab</kbd>
+          <kbd
+            v-if="i === highlighted"
+            class="ms-auto shrink-0 rounded border border-border px-1 text-[0.6rem] text-muted"
+            >Tab</kbd
+          >
         </li>
       </template>
     </ul>
@@ -304,11 +370,22 @@ function shortCount(n: number) {
       :layers="layers"
       :comments="draft.comments"
       removable
-      @remove-attachment="(name) => update({ attachments: draft.attachments.filter((a) => a.name !== name) })"
+      @remove-attachment="
+        (name) => update({ attachments: draft.attachments.filter((a) => a.name !== name) })
+      "
       @remove-layer="(id) => update({ excludedLayers: [...draft.excludedLayers, id] })"
       @remove-comment="(id) => update({ comments: draft.comments.filter((c) => c.id !== id) })"
     />
-    <input ref="picker" type="file" multiple class="hidden" @change="addFiles(($event.target as HTMLInputElement).files); ($event.target as HTMLInputElement).value = ''" />
+    <input
+      ref="picker"
+      type="file"
+      multiple
+      class="hidden"
+      @change="
+        addFiles(($event.target as HTMLInputElement).files)
+        ;($event.target as HTMLInputElement).value = ''
+      "
+    />
 
     <!-- Sent while another machine runs it: a pill over the conversation, light so it stands out -->
     <Transition
@@ -340,9 +417,20 @@ function shortCount(n: number) {
           <span
             v-if="'target' in segment"
             class="rounded-sm font-medium"
-            :class="segment.target.kind === 'layer' ? 'bg-hover' : segment.target.kind === 'member' ? 'bg-accent/25 text-primary' : ''"
-            :style="segment.target.kind === 'agent' ? { background: `${segment.target.agent.color}55` } : {}"
-          >{{ segment.text }}</span>
+            :class="
+              segment.target.kind === 'layer'
+                ? 'bg-hover'
+                : segment.target.kind === 'member'
+                  ? 'bg-accent/25 text-primary'
+                  : ''
+            "
+            :style="
+              segment.target.kind === 'agent'
+                ? { background: `${segment.target.agent.color}55` }
+                : {}
+            "
+            >{{ segment.text }}</span
+          >
           <template v-else>{{ segment.text }}</template>
         </template>
         <span>&#8203;</span>
@@ -350,7 +438,7 @@ function shortCount(n: number) {
       <textarea
         ref="input"
         v-model="text"
-        class="relative block min-h-10 w-full resize-none rounded-lg border border-border bg-transparent px-2 py-1.5 text-xs break-words caret-[var(--color-surface)] outline-none placeholder:text-muted focus:border-panel-focus"
+        class="relative block min-h-10 w-full resize-none rounded-lg border border-border bg-transparent px-2 py-1.5 text-xs break-words caret-surface outline-none placeholder:text-muted focus:border-panel-focus"
         :class="composing ? 'text-surface' : 'text-transparent'"
         rows="2"
         :placeholder="'指示を入力(@ でエージェント・メンバー、# でコメント、/ でコマンド)'"
@@ -367,21 +455,55 @@ function shortCount(n: number) {
 
     <div ref="menus" class="mt-1 flex items-center gap-0.5 text-2xs whitespace-nowrap text-muted">
       <!-- Attach -->
-      <button type="button" class="rounded p-1 hover:bg-hover hover:text-surface" title="ファイルを添付(ドロップや貼り付けでも付けられます)" @click="picker?.click()">
-        <icon-lucide-plus class="size-3.5" aria-hidden="true" />
-      </button>
+      <Tip label="ファイルを添付(ドロップや貼り付けでも付けられます)"
+        ><button
+          aria-label="ファイルを添付(ドロップや貼り付けでも付けられます)"
+          type="button"
+          class="rounded p-1 hover:bg-hover hover:text-surface"
+          @click="picker?.click()"
+        >
+          <icon-lucide-plus class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
 
       <!-- Narrow (docked): the three in one button, opening one menu -->
       <div v-if="compact" class="min-w-0 flex-1">
-        <button type="button" class="flex max-w-full items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="モデル · Effort · 権限モード" @click="openMenu = openMenu === 'all' ? null : 'all'">
-          <span class="truncate">{{ session.model }} · {{ session.effort }} · {{ MODES.find((m) => m.value === session.mode)?.label }}</span>
-        </button>
-        <div v-if="openMenu === 'all'" class="absolute inset-x-2 bottom-full z-10 mb-1 rounded-md border border-border bg-panel py-1 shadow-xl">
-          <div class="flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-[0.6rem] text-muted"><icon-lucide-asterisk class="size-3" aria-hidden="true" />モデル</div>
-          <button v-for="m in MODELS_FOR" :key="m" type="button" class="flex w-full items-center gap-2 px-2 py-1 text-start text-surface hover:bg-hover" @click="session.model = m">
-            <icon-lucide-check class="size-3" :class="session.model === m ? '' : 'invisible'" aria-hidden="true" />{{ m }}
+        <Tip label="モデル · Effort · 権限モード"
+          ><button
+            type="button"
+            class="flex max-w-full items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
+            @click="openMenu = openMenu === 'all' ? null : 'all'"
+          >
+            <span class="truncate"
+              >{{ session.model }} · {{ session.effort }} ·
+              {{ MODES.find((m) => m.value === session.mode)?.label }}</span
+            >
+          </button></Tip
+        >
+        <div
+          v-if="openMenu === 'all'"
+          class="absolute inset-x-2 bottom-full z-10 mb-1 rounded-md border border-border bg-panel py-1 shadow-xl"
+        >
+          <div class="flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-[0.6rem] text-muted">
+            <icon-lucide-asterisk class="size-3" aria-hidden="true" />モデル
+          </div>
+          <button
+            v-for="m in MODELS_FOR"
+            :key="m"
+            type="button"
+            class="flex w-full items-center gap-2 px-2 py-1 text-start text-surface hover:bg-hover"
+            @click="session.model = m"
+          >
+            <icon-lucide-check
+              class="size-3"
+              :class="session.model === m ? '' : 'invisible'"
+              aria-hidden="true"
+            />{{ m }}
           </button>
-          <div class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"><icon-lucide-brain class="size-3" aria-hidden="true" />Effort</div>
+          <div
+            class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"
+          >
+            <icon-lucide-brain class="size-3" aria-hidden="true" />Effort
+          </div>
           <div class="flex px-2 py-1">
             <button
               v-for="e in EFFORTS_FOR"
@@ -390,88 +512,199 @@ function shortCount(n: number) {
               class="flex-1 basis-0 border border-border py-0.5 text-center text-[0.6rem] text-muted first:rounded-s last:rounded-e hover:text-surface data-[on]:bg-accent data-[on]:text-white"
               :data-on="session.effort === e.value || undefined"
               @click="session.effort = e.value"
-            >{{ e.label }}</button>
+            >
+              {{ e.label }}
+            </button>
           </div>
-          <div class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"><icon-lucide-shield-check class="size-3" aria-hidden="true" />権限モード</div>
-          <button v-for="m in MODES" :key="m.value" type="button" class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.mode = m.value">
-            <icon-lucide-check class="mt-0.5 size-3 shrink-0" :class="session.mode === m.value ? '' : 'invisible'" aria-hidden="true" />
-            <span><span class="text-surface">{{ m.label }}</span><br /><span class="text-muted">{{ m.hint }}</span></span>
+          <div
+            class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"
+          >
+            <icon-lucide-shield-check class="size-3" aria-hidden="true" />権限モード
+          </div>
+          <button
+            v-for="m in MODES"
+            :key="m.value"
+            type="button"
+            class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover"
+            @click="session.mode = m.value"
+          >
+            <icon-lucide-check
+              class="mt-0.5 size-3 shrink-0"
+              :class="session.mode === m.value ? '' : 'invisible'"
+              aria-hidden="true"
+            />
+            <span
+              ><span class="text-surface">{{ m.label }}</span
+              ><br /><span class="text-muted">{{ m.hint }}</span></span
+            >
           </button>
         </div>
       </div>
       <template v-else>
-      <!-- Model -->
-      <div class="relative">
-        <button type="button" class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="モデル" @click="openMenu = openMenu === 'model' ? null : 'model'">
-          <icon-lucide-asterisk class="size-3.5" aria-hidden="true" />
-          <span>{{ session.model }}</span>
-          <icon-lucide-chevron-down class="size-3" aria-hidden="true" />
-        </button>
-        <ul v-if="openMenu === 'model'" class="absolute bottom-full start-0 z-10 mb-1 w-36 rounded-md border border-border bg-panel py-1 shadow-xl">
-          <li v-for="m in MODELS_FOR" :key="m">
-            <button type="button" class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.model = m; openMenu = null">
-              <icon-lucide-check class="size-3" :class="session.model === m ? '' : 'invisible'" aria-hidden="true" />{{ m }}
-            </button>
-          </li>
-        </ul>
-      </div>
+        <!-- Model -->
+        <div class="relative">
+          <Tip label="モデル"
+            ><button
+              type="button"
+              class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
+              @click="openMenu = openMenu === 'model' ? null : 'model'"
+            >
+              <icon-lucide-asterisk class="size-3.5" aria-hidden="true" />
+              <span>{{ session.model }}</span>
+              <icon-lucide-chevron-down class="size-3" aria-hidden="true" /></button
+          ></Tip>
+          <ul
+            v-if="openMenu === 'model'"
+            class="absolute bottom-full inset-s-0 z-10 mb-1 w-36 rounded-md border border-border bg-panel py-1 shadow-xl"
+          >
+            <li v-for="m in MODELS_FOR" :key="m">
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover"
+                @click="
+                  session.model = m
+                  openMenu = null
+                "
+              >
+                <icon-lucide-check
+                  class="size-3"
+                  :class="session.model === m ? '' : 'invisible'"
+                  aria-hidden="true"
+                />{{ m }}
+              </button>
+            </li>
+          </ul>
+        </div>
 
-      <!-- Effort -->
-      <div class="relative">
-        <button type="button" class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="Effort(思考の深さ)" @click="openMenu = openMenu === 'effort' ? null : 'effort'">
-          <icon-lucide-brain class="size-3.5" aria-hidden="true" />
-          <span>{{ session.effort }}</span>
-          <icon-lucide-chevron-down class="size-3" aria-hidden="true" />
-        </button>
-        <ul v-if="openMenu === 'effort'" class="absolute bottom-full start-0 z-10 mb-1 w-28 rounded-md border border-border bg-panel py-1 shadow-xl">
-          <li v-for="e in EFFORTS_FOR" :key="e.value">
-            <button type="button" class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.effort = e.value; openMenu = null">
-              <icon-lucide-check class="size-3" :class="session.effort === e.value ? '' : 'invisible'" aria-hidden="true" />{{ e.label }}
-            </button>
-          </li>
-        </ul>
-      </div>
+        <!-- Effort -->
+        <div class="relative">
+          <Tip label="Effort(思考の深さ)"
+            ><button
+              type="button"
+              class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
+              @click="openMenu = openMenu === 'effort' ? null : 'effort'"
+            >
+              <icon-lucide-brain class="size-3.5" aria-hidden="true" />
+              <span>{{ session.effort }}</span>
+              <icon-lucide-chevron-down class="size-3" aria-hidden="true" /></button
+          ></Tip>
+          <ul
+            v-if="openMenu === 'effort'"
+            class="absolute bottom-full inset-s-0 z-10 mb-1 w-28 rounded-md border border-border bg-panel py-1 shadow-xl"
+          >
+            <li v-for="e in EFFORTS_FOR" :key="e.value">
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover"
+                @click="
+                  session.effort = e.value
+                  openMenu = null
+                "
+              >
+                <icon-lucide-check
+                  class="size-3"
+                  :class="session.effort === e.value ? '' : 'invisible'"
+                  aria-hidden="true"
+                />{{ e.label }}
+              </button>
+            </li>
+          </ul>
+        </div>
 
-      <!-- Permission mode -->
-      <div class="relative">
-        <button type="button" class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface" title="権限モード" @click="openMenu = openMenu === 'mode' ? null : 'mode'">
-          <icon-lucide-shield-check class="size-3.5" aria-hidden="true" />
-          <span>{{ MODES.find((m) => m.value === session.mode)?.label }}</span>
-          <icon-lucide-chevron-down class="size-3" aria-hidden="true" />
-        </button>
-        <ul v-if="openMenu === 'mode'" class="absolute bottom-full start-0 z-10 mb-1 w-56 rounded-md border border-border bg-panel py-1 shadow-xl">
-          <li v-for="m in MODES" :key="m.value">
-            <button type="button" class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover" @click="session.mode = m.value; openMenu = null">
-              <icon-lucide-check class="mt-0.5 size-3 shrink-0" :class="session.mode === m.value ? '' : 'invisible'" aria-hidden="true" />
-              <span><span class="text-surface">{{ m.label }}</span><br /><span class="text-muted">{{ m.hint }}</span></span>
-            </button>
-          </li>
-        </ul>
-      </div>
-
+        <!-- Permission mode -->
+        <div class="relative">
+          <Tip label="権限モード"
+            ><button
+              type="button"
+              class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
+              @click="openMenu = openMenu === 'mode' ? null : 'mode'"
+            >
+              <icon-lucide-shield-check class="size-3.5" aria-hidden="true" />
+              <span>{{ MODES.find((m) => m.value === session.mode)?.label }}</span>
+              <icon-lucide-chevron-down class="size-3" aria-hidden="true" /></button
+          ></Tip>
+          <ul
+            v-if="openMenu === 'mode'"
+            class="absolute bottom-full inset-s-0 z-10 mb-1 w-56 rounded-md border border-border bg-panel py-1 shadow-xl"
+          >
+            <li v-for="m in MODES" :key="m.value">
+              <button
+                type="button"
+                class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover"
+                @click="
+                  session.mode = m.value
+                  openMenu = null
+                "
+              >
+                <icon-lucide-check
+                  class="mt-0.5 size-3 shrink-0"
+                  :class="session.mode === m.value ? '' : 'invisible'"
+                  aria-hidden="true"
+                />
+                <span
+                  ><span class="text-surface">{{ m.label }}</span
+                  ><br /><span class="text-muted">{{ m.hint }}</span></span
+                >
+              </button>
+            </li>
+          </ul>
+        </div>
       </template>
       <span v-if="!compact" class="flex-1" />
 
       <!-- Context window ring -->
       <div class="relative" @pointerenter="showContext = true" @pointerleave="showContext = false">
-        <button type="button" class="flex items-center rounded p-1 hover:bg-hover" :title="`コンテキストウィンドウ ${percent}% 使用`">
-          <svg viewBox="0 0 18 18" class="size-4 -rotate-90">
-            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="2" />
-            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" :stroke-dasharray="dash" :class="percent > 85 ? 'text-error' : percent > 60 ? 'text-warning' : 'text-surface'" />
-          </svg>
-        </button>
-        <div v-if="showContext" class="absolute end-0 bottom-full z-10 mb-1 w-52 rounded-md border border-border bg-panel p-3 text-xs shadow-xl">
+        <Tip :label="`コンテキストウィンドウ ${percent}% 使用`"
+          ><button type="button" class="flex items-center rounded p-1 hover:bg-hover">
+            <svg viewBox="0 0 18 18" class="size-4 -rotate-90">
+              <circle
+                cx="9"
+                cy="9"
+                r="7"
+                fill="none"
+                stroke="currentColor"
+                stroke-opacity="0.25"
+                stroke-width="2"
+              />
+              <circle
+                cx="9"
+                cy="9"
+                r="7"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                :stroke-dasharray="dash"
+                :class="
+                  percent > 85 ? 'text-error' : percent > 60 ? 'text-warning' : 'text-surface'
+                "
+              />
+            </svg></button
+        ></Tip>
+        <div
+          v-if="showContext"
+          class="absolute inset-e-0 bottom-full z-10 mb-1 w-52 rounded-md border border-border bg-panel p-3 text-xs shadow-xl"
+        >
           <div class="font-semibold text-surface">コンテキストウィンドウ</div>
           <div class="mt-1 text-surface">{{ percent }}% 使用</div>
           <div class="text-muted">{{ shortCount(used) }} / {{ shortCount(total) }} トークン</div>
-          <div class="mt-1 text-muted">セッションコスト: {{ thread.session?.sessionCost ?? thread.usage.cost }}</div>
+          <div class="mt-1 text-muted">
+            セッションコスト: {{ thread.session?.sessionCost ?? thread.usage.cost }}
+          </div>
         </div>
       </div>
 
       <!-- Send -->
-      <button type="button" class="rounded-full bg-accent p-1.5 text-white disabled:opacity-40" title="送信" :disabled="!text.trim() && !draft.attachments.length" @click="submit">
-        <icon-lucide-arrow-up class="size-3.5" aria-hidden="true" />
-      </button>
+      <Tip label="送信"
+        ><button
+          aria-label="送信"
+          type="button"
+          class="rounded-full bg-accent p-1.5 text-white disabled:opacity-40"
+          :disabled="!text.trim() && !draft.attachments.length"
+          @click="submit"
+        >
+          <icon-lucide-arrow-up class="size-3.5" aria-hidden="true" /></button
+      ></Tip>
     </div>
   </footer>
 </template>

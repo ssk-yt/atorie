@@ -38,12 +38,20 @@ export function threadsCompanionPlugin(command: string, rootDir: string): Plugin
   return {
     name: 'openfigma:threads-companion',
     config: () => ({
-      server: { proxy: { [THREADS_DEV_PATH]: { target: `ws://127.0.0.1:${port}`, ws: true, rewrite: () => '/' } } }
+      server: {
+        proxy: {
+          [THREADS_DEV_PATH]: { target: `ws://127.0.0.1:${port}`, ws: true, rewrite: () => '/' }
+        }
+      }
     }),
     configureServer(server) {
       child = spawn('bun', [resolve(rootDir, 'packages/threads/src/main.ts')], {
         cwd: rootDir,
-        env: { ...process.env, OPENFIGMA_THREADS_PORT: String(port), OPENFIGMA_THREADS_TOKEN: token },
+        env: {
+          ...process.env,
+          OPENFIGMA_THREADS_PORT: String(port),
+          OPENFIGMA_THREADS_TOKEN: token
+        },
         stdio: ['ignore', 'ignore', 'inherit']
       })
       child.on('exit', (code) => {

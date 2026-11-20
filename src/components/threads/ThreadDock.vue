@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core'
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui'
 import { tv } from 'tailwind-variants'
 import { computed, ref, useTemplateRef } from 'vue'
@@ -15,6 +16,7 @@ import {
   type DockDropZone,
   type DockPane
 } from '@/app/threads/mock/store'
+import Tip from '@/components/ui/overlay/Tip.vue'
 import splitterTheme from '@/theme/splitter'
 
 import AnimConsole from './AnimConsole.vue'
@@ -37,7 +39,13 @@ const root = useTemplateRef<HTMLElement>('root')
 const panes = computed(() => dock.value.panes)
 
 /** A tab being dragged: where it came from and where the pointer is. */
-const drag = ref<{ threadId: string; fromPane: number; x: number; y: number; moved: boolean } | null>(null)
+const drag = ref<{
+  threadId: string
+  fromPane: number
+  x: number
+  y: number
+  moved: boolean
+} | null>(null)
 
 function rootRect() {
   return root.value?.getBoundingClientRect() ?? null
@@ -94,7 +102,8 @@ function reorderUnderPointer() {
   const pane = dock.value.panes[i]
   if (!strip || !pane) return
   const siblings = [...strip.children].filter(
-    (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.tabId !== undefined && el.dataset.tabId !== d.threadId
+    (el): el is HTMLElement =>
+      el instanceof HTMLElement && el.dataset.tabId !== undefined && el.dataset.tabId !== d.threadId
   )
   let index = siblings.findIndex((el) => {
     const r = el.getBoundingClientRect()
@@ -110,7 +119,7 @@ function reorderUnderPointer() {
     }
   }
   rest.splice(index, 0, d.threadId)
-  if (rest.join() !== pane.tabs.join()) pane.tabs = rest
+  if (rest.join(',') !== pane.tabs.join(',')) pane.tabs = rest
   pane.active = d.threadId
 }
 
@@ -143,7 +152,13 @@ function startTabDrag(event: PointerEvent, paneIndex: number, id: string) {
   // Listen on the window: live reordering re-creates the tab element when it changes panes,
   // which would strand listeners (and pointer capture) on the removed element.
   event.preventDefault()
-  drag.value = { threadId: id, fromPane: paneIndex, x: event.clientX, y: event.clientY, moved: false }
+  drag.value = {
+    threadId: id,
+    fromPane: paneIndex,
+    x: event.clientX,
+    y: event.clientY,
+    moved: false
+  }
   const move = (e: PointerEvent) => {
     if (!drag.value) return
     if (Math.hypot(e.clientX - drag.value.x, e.clientY - drag.value.y) > 4) drag.value.moved = true
@@ -152,9 +167,7 @@ function startTabDrag(event: PointerEvent, paneIndex: number, id: string) {
     if (drag.value.moved) reorderUnderPointer()
   }
   const up = (e: PointerEvent) => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    window.removeEventListener('pointercancel', up)
+    for (const stop of listeners) stop()
     const d = drag.value
     const wasOver = overDock.value
     const dropZone = zone.value
@@ -175,9 +188,11 @@ function startTabDrag(event: PointerEvent, paneIndex: number, id: string) {
     // Otherwise the live reordering already placed it; drop empty panes.
     dock.value.panes = dock.value.panes.filter((pane, i) => i === 0 || pane.tabs.length > 0)
   }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-  window.addEventListener('pointercancel', up)
+  const listeners = [
+    useEventListener(window, 'pointermove', move),
+    useEventListener(window, 'pointerup', up),
+    useEventListener(window, 'pointercancel', up)
+  ]
 }
 
 function paneThread(pane: DockPane) {
@@ -194,38 +209,70 @@ function paneThread(pane: DockPane) {
         </SplitterResizeHandle>
         <SplitterPanel :min-size="20" class="flex min-h-0 flex-col">
           <!-- Tab strip -->
-          <div :ref="(el) => setStrip(el, i)" class="flex min-h-8 items-end gap-0.5 overflow-x-auto border-b border-border px-1">
-            <button
-              v-for="id in pane.tabs"
-              :key="id"
-              type="button"
-              class="group/tab flex shrink-0 cursor-grab items-center gap-1.5 rounded-t border-b-2 border-transparent px-2 py-1.5 text-xs text-muted select-none hover:text-surface data-[on]:border-accent data-[on]:text-surface data-[dragging]:opacity-30"
-              :class="kind === 'chat' ? (pane.active === id ? 'max-w-60 min-w-0 shrink' : '') : 'max-w-36'"
-              :data-tab-id="id"
-              :data-on="pane.active === id || undefined"
-              :data-dragging="(drag?.moved && drag.threadId === id) || undefined"
-              :title="label(id)"
-              @pointerdown="startTabDrag($event, i, id)"
-            >
-              <icon-lucide-layers v-if="id === MULTI_TAB" class="size-3 shrink-0" aria-hidden="true" />
-              <Avatar v-else-if="kind === 'chat' && threadById(id)" :name="threadById(id)!.agent.name" :color="threadById(id)!.agent.color" ai size="sm" />
-              <span v-else class="size-2 shrink-0 rounded-full" :style="{ background: color(id) }" />
-              <!-- A chat tab shows its title only while chosen; the others are its agent and state -->
-              <span v-if="kind !== 'chat' || pane.active === id" class="truncate">{{ label(id) }}</span>
-              <StateMark v-if="kind === 'chat' && threadById(id)" :state="threadById(id)!.state" />
-              <span v-else-if="kind === 'anim' && anim.layers.get(id)?.playing" class="size-1.5 shrink-0 rounded-full bg-accent" title="再生中" />
-              <span
-                role="button"
-                class="rounded p-0.5 opacity-0 group-hover/tab:opacity-100 hover:bg-hover"
-                title="閉じる"
-                @pointerdown.stop
-                @click.stop="close(id)"
+          <div
+            :ref="(el) => setStrip(el, i)"
+            class="flex min-h-8 items-end gap-0.5 overflow-x-auto border-b border-border px-1"
+          >
+            <Tip v-for="id in pane.tabs" :key="id" :label="label(id)"
+              ><button
+                type="button"
+                class="group/tab flex shrink-0 cursor-grab items-center gap-1.5 rounded-t border-b-2 border-transparent px-2 py-1.5 text-xs text-muted select-none hover:text-surface data-[on]:border-accent data-[on]:text-surface data-[dragging]:opacity-30"
+                :class="
+                  kind === 'chat'
+                    ? pane.active === id
+                      ? 'max-w-60 min-w-0 shrink'
+                      : ''
+                    : 'max-w-36'
+                "
+                :data-tab-id="id"
+                :data-on="pane.active === id || undefined"
+                :data-dragging="(drag?.moved && drag.threadId === id) || undefined"
+                @pointerdown="startTabDrag($event, i, id)"
               >
-                <icon-lucide-x class="size-3" aria-hidden="true" />
-              </span>
-            </button>
+                <icon-lucide-layers
+                  v-if="id === MULTI_TAB"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <Avatar
+                  v-else-if="kind === 'chat' && threadById(id)"
+                  :name="threadById(id)!.agent.name"
+                  :color="threadById(id)!.agent.color"
+                  ai
+                  size="sm"
+                />
+                <span
+                  v-else
+                  class="size-2 shrink-0 rounded-full"
+                  :style="{ background: color(id) }"
+                />
+                <!-- A chat tab shows its title only while chosen; the others are its agent and state -->
+                <span v-if="kind !== 'chat' || pane.active === id" class="truncate">{{
+                  label(id)
+                }}</span>
+                <StateMark
+                  v-if="kind === 'chat' && threadById(id)"
+                  :state="threadById(id)!.state"
+                />
+                <Tip v-else-if="kind === 'anim' && anim.layers.get(id)?.playing" label="再生中"
+                  ><span class="size-1.5 shrink-0 rounded-full bg-accent"
+                /></Tip>
+                <Tip label="閉じる"
+                  ><span
+                    role="button"
+                    class="rounded p-0.5 opacity-0 group-hover/tab:opacity-100 hover:bg-hover"
+                    @pointerdown.stop
+                    @click.stop="close(id)"
+                  >
+                    <icon-lucide-x class="size-3" aria-hidden="true" /> </span
+                ></Tip></button
+            ></Tip>
           </div>
-          <AnimConsole v-if="kind === 'anim' && pane.active" :key="pane.active" :tab-id="pane.active" />
+          <AnimConsole
+            v-if="kind === 'anim' && pane.active"
+            :key="pane.active"
+            :tab-id="pane.active"
+          />
           <ThreadWindow
             v-else-if="paneThread(pane)"
             :key="pane.active ?? ''"

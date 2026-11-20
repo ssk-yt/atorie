@@ -1,6 +1,7 @@
 import { createEventHook, createGlobalState } from '@vueuse/core'
 import { computed, ref, watch, type WritableComputedRef } from 'vue'
 
+import type { CommentThread } from '@open-pencil/scene-graph'
 import {
   commentAnchor,
   commentTimestamp as now,
@@ -12,20 +13,19 @@ import {
   resolveCommentThread
 } from '@open-pencil/scene-graph/comments'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
-import type { CommentThread } from '@open-pencil/scene-graph'
 
 import { useCollabIdentity } from '@/app/collab/identity'
 import { roomForStore } from '@/app/collab/rooms'
 import { useActiveEditorStoreRef } from '@/app/editor/active-store'
 import type { PagePoint } from '@/app/editor/pages/point'
-import { setCommentsOnCanvas } from '@/app/settings/preferences/apply'
 import { appRuntimeConfig } from '@/app/runtime/config'
-import { mockMentionPeople } from '@/app/threads/mock/mentions'
+import { setCommentsOnCanvas } from '@/app/settings/preferences/apply'
 import {
   appPreferences,
   updateCommentPreferences,
   type CommentPreferences
 } from '@/app/settings/preferences/store'
+import { mockMentionPeople } from '@/app/threads/mock/mentions'
 
 import { commentsKeptElsewhere, followDocumentComments } from './document'
 import type { MentionPerson } from './mentions/links'

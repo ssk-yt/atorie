@@ -24,7 +24,8 @@ export type MentionTarget =
 export type MentionSegment = { text: string } | { text: string; target: MentionTarget }
 
 /** Layers worth naming: the page's sections and their direct children. */
-function layers(store: EditorStore | null): MentionTarget[] {
+/** The layers worth naming, for code that resolves a layer by name. */
+export function layerTargets(store: EditorStore | null): MentionTarget[] {
   if (!store) return []
   const out: MentionTarget[] = []
   for (const section of store.graph.getChildren(store.state.currentPageId)) {
@@ -42,18 +43,26 @@ function layers(store: EditorStore | null): MentionTarget[] {
  */
 export function mentionTargets(_store?: EditorStore | null): MentionTarget[] {
   return [
-    ...Object.values(AGENTS).map((agent): MentionTarget => ({ kind: 'agent', name: agent.name, agent })),
-    ...MEMBERS.map((m): MentionTarget => ({ kind: 'member', name: m.name, color: m.color, you: 'you' in m }))
+    ...Object.values(AGENTS).map((agent): MentionTarget => ({
+      kind: 'agent',
+      name: agent.name,
+      agent
+    })),
+    ...MEMBERS.map((m): MentionTarget => ({
+      kind: 'member',
+      name: m.name,
+      color: m.color,
+      you: 'you' in m
+    }))
   ]
 }
 
-/** The layers worth naming, for code that resolves a layer by name. */
-export function layerTargets(store: EditorStore | null): MentionTarget[] {
-  return layers(store)
-}
-
 /** The targets whose name starts with `query`, then those containing it. */
-export function suggestMentions(targets: MentionTarget[], query: string, limit = 8): MentionTarget[] {
+export function suggestMentions(
+  targets: MentionTarget[],
+  query: string,
+  limit = 8
+): MentionTarget[] {
   const q = query.toLowerCase()
   const starts = targets.filter((t) => t.name.toLowerCase().startsWith(q))
   const contains = targets.filter((t) => !starts.includes(t) && t.name.toLowerCase().includes(q))
@@ -81,7 +90,10 @@ export function splitMentions(text: string, targets: MentionTarget[]): MentionSe
 }
 
 /** The `@query` (people) or `#query` (comments) being typed right before the caret, if any. */
-export function mentionQuery(text: string, caret: number): { query: string; start: number; sigil: '@' | '#' } | null {
+export function mentionQuery(
+  text: string,
+  caret: number
+): { query: string; start: number; sigil: '@' | '#' } | null {
   const match = /(?:^|[\s(（「])([@#])([^\s@#()（）「」、。,.]*)$/.exec(text.slice(0, caret))
   if (!match) return null
   const sigil = match[1] === '#' ? '#' : '@'

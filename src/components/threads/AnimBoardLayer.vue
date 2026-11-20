@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 
+import { propertiesTab } from '@/app/ai/chat/panel'
 import { useEditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
-import { propertiesTab } from '@/app/ai/chat/panel'
 import { MULTI_TAB, anim, animsIn, toggle, undoGuard } from '@/app/threads/mock/anim'
 import { bringToFront, dockAdd, dockRemove } from '@/app/threads/mock/store'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import AnimCell from './AnimCell.vue'
 
@@ -39,7 +40,9 @@ const selected = computed(() => animsIn(store.state.selectedIds))
 
 function toggleFor(nodeId: string) {
   // With several selected, the button on any of them acts on all of them.
-  const ids = selected.value.some((l) => l.nodeId === nodeId) ? selected.value.map((l) => l.nodeId) : [nodeId]
+  const ids = selected.value.some((l) => l.nodeId === nodeId)
+    ? selected.value.map((l) => l.nodeId)
+    : [nodeId]
   toggle(ids)
 }
 
@@ -47,7 +50,7 @@ function toggleFor(nodeId: string) {
 // (or brought forward when it is already open, docked or floating), and one tab for a multiple
 // selection. Single tabs stay until closed; the multiple selection's goes with the selection.
 watch(
-  () => selected.value.map((l) => l.nodeId).join(),
+  () => selected.value.map((l) => l.nodeId).join(','),
   () => {
     const ids = selected.value.map((l) => l.nodeId)
     // The multiple selection's tab lives only as long as that selection: it goes once fewer than
@@ -78,16 +81,18 @@ watch(
   () => anim.guard,
   (guard) => {
     if (!guard) return
-    toast.warning(`空きメモリが少ないため、古い順に ${guard.stopped.length} 個のアニメーションを止めました(空き ${guard.free})`, {
-      label: '再開',
-      run: (id) => {
-        undoGuard()
-        toast.remove(id)
+    toast.warning(
+      `空きメモリが少ないため、古い順に ${guard.stopped.length} 個のアニメーションを止めました(空き ${guard.free})`,
+      {
+        label: '再開',
+        run: (id) => {
+          undoGuard()
+          toast.remove(id)
+        }
       }
-    })
+    )
   }
 )
-
 </script>
 
 <template>
@@ -95,7 +100,12 @@ watch(
     v-for="cell in cells"
     :key="cell.layer.nodeId"
     class="pointer-events-none absolute overflow-hidden rounded-[inherit]"
-    :style="{ left: `${cell.left}px`, top: `${cell.top}px`, width: `${cell.width}px`, height: `${cell.height}px` }"
+    :style="{
+      left: `${cell.left}px`,
+      top: `${cell.top}px`,
+      width: `${cell.width}px`,
+      height: `${cell.height}px`
+    }"
   >
     <div class="origin-top-left" :style="{ transform: `scale(${cell.width / 220})` }">
       <AnimCell :key="cell.layer.run" :layer="cell.layer" :hovered="cell.hovered" />
@@ -104,19 +114,37 @@ watch(
 
   <!-- Play/stop at the top-right of each selected animation -->
   <template v-for="cell in cells" :key="`btn-${cell.layer.nodeId}`">
-    <button
+    <Tip
       v-if="cell.selected || cell.layer.playing"
-      type="button"
-      class="pointer-events-auto absolute flex size-6 items-center justify-center rounded-full border border-border bg-panel text-surface shadow-md hover:bg-hover data-[on]:border-accent data-[on]:text-primary"
-      :data-on="cell.layer.playing || undefined"
-      :style="{ left: `${cell.left + cell.width - 34}px`, top: `${cell.top + 12}px` }"
-      :title="cell.layer.playing ? '停止' : selected.length > 1 && cell.selected ? `選択中の ${selected.length} 個を再生` : '再生'"
-      data-canvas-obstacle
-      @pointerdown.stop
-      @click.stop="toggleFor(cell.layer.nodeId)"
-    >
-      <icon-lucide-square v-if="cell.layer.playing" class="size-2.5 fill-current" aria-hidden="true" />
-      <icon-lucide-play v-else class="ms-px size-3 fill-current" aria-hidden="true" />
-    </button>
+      :label="
+        cell.layer.playing
+          ? '停止'
+          : selected.length > 1 && cell.selected
+            ? `選択中の ${selected.length} 個を再生`
+            : '再生'
+      "
+      ><button
+        :aria-label="
+          cell.layer.playing
+            ? '停止'
+            : selected.length > 1 && cell.selected
+              ? `選択中の ${selected.length} 個を再生`
+              : '再生'
+        "
+        type="button"
+        class="pointer-events-auto absolute flex size-6 items-center justify-center rounded-full border border-border bg-panel text-surface shadow-md hover:bg-hover data-[on]:border-accent data-[on]:text-primary"
+        :data-on="cell.layer.playing || undefined"
+        :style="{ left: `${cell.left + cell.width - 34}px`, top: `${cell.top + 12}px` }"
+        data-canvas-obstacle
+        @pointerdown.stop
+        @click.stop="toggleFor(cell.layer.nodeId)"
+      >
+        <icon-lucide-square
+          v-if="cell.layer.playing"
+          class="size-2.5 fill-current"
+          aria-hidden="true"
+        />
+        <icon-lucide-play v-else class="ms-px size-3 fill-current" aria-hidden="true" /></button
+    ></Tip>
   </template>
 </template>

@@ -7,6 +7,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
 
 import { appRuntimeConfig } from '@/app/runtime/config'
+import { companionConfigured } from '@/app/threads/companion/runtime'
 import AppMenu from '@/components/shell/AppMenu.vue'
 import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
 import splitterTheme from '@/theme/splitter'
@@ -14,8 +15,6 @@ import splitterTheme from '@/theme/splitter'
 import AssetsPanel from './assets-panel/AssetsPanel.vue'
 import LayerTree from './LayerTree/LayerTree.vue'
 import PagesPanel from './PagesPanel.vue'
-import { companionConfigured } from '@/app/threads/companion/runtime'
-
 import CompanionStatusPanel from './threads/CompanionStatusPanel.vue'
 import ThreadsPanel from './threads/ThreadsPanel.vue'
 

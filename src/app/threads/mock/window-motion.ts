@@ -16,7 +16,10 @@ export const windowMotion = reactive({ style: 'spring' as WindowMotion })
 const BADGE = 24
 
 function reduced() {
-  return document.documentElement.dataset.motion === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  return (
+    document.documentElement.dataset.motion === 'off' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
 }
 
 function origin(el: HTMLElement) {
@@ -24,7 +27,10 @@ function origin(el: HTMLElement) {
 }
 
 /** Keyframes from closed to open, for the element as it is laid out. */
-function frames(el: HTMLElement, style: WindowMotion): { frames: Keyframe[]; options: KeyframeAnimationOptions } | null {
+function frames(
+  el: HTMLElement,
+  style: WindowMotion
+): { frames: Keyframe[]; options: KeyframeAnimationOptions } | null {
   const from = origin(el)
   switch (style) {
     case 'bubble': {
@@ -53,7 +59,10 @@ function frames(el: HTMLElement, style: WindowMotion): { frames: Keyframe[]; opt
       const h = el.offsetHeight || 300
       return {
         frames: [
-          { translate: `${from.x - BADGE / 2}px ${from.y - BADGE / 2}px`, clipPath: `inset(0 ${w - BADGE}px ${h - BADGE}px 0 round ${BADGE / 2}px)` },
+          {
+            translate: `${from.x - BADGE / 2}px ${from.y - BADGE / 2}px`,
+            clipPath: `inset(0 ${w - BADGE}px ${h - BADGE}px 0 round ${BADGE / 2}px)`
+          },
           { translate: '0 0', clipPath: 'inset(0 0 0 0 round 8px)' }
         ],
         options: { duration: 280, easing: 'cubic-bezier(.3,.9,.2,1)' }
@@ -107,7 +116,10 @@ export function onWindowEnter(el: Element, done: () => void) {
       // The morph's content waits until the frame has nearly reached its size.
       if (windowMotion.style === 'morph') {
         for (const child of el.children) {
-          child.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' })
+          child.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], {
+            duration: 300,
+            easing: 'ease-out'
+          })
         }
       }
       return el.animate(motion.frames, motion.options)
@@ -122,5 +134,15 @@ export function onWindowLeave(el: Element, done: () => void) {
   const motion = frames(el, windowMotion.style)
   if (!motion) return done()
   const ms = Math.round(Number(motion.options.duration ?? 160) * 0.75)
-  run(() => el.animate(motion.frames, { ...motion.options, duration: ms, direction: 'reverse', fill: 'forwards' }), done, ms)
+  run(
+    () =>
+      el.animate(motion.frames, {
+        ...motion.options,
+        duration: ms,
+        direction: 'reverse',
+        fill: 'forwards'
+      }),
+    done,
+    ms
+  )
 }

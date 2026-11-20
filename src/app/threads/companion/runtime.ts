@@ -1,6 +1,13 @@
-import { helloResultSchema, PROTOCOL_VERSION, RPC_ERROR, RPCError, type HelloResult } from '@open-pencil/threads/protocol'
 import * as v from 'valibot'
 import { reactive } from 'vue'
+
+import {
+  helloResultSchema,
+  PROTOCOL_VERSION,
+  RPC_ERROR,
+  RPCError,
+  type HelloResult
+} from '@open-pencil/threads/protocol'
 
 import { connectCompanion, type CompanionClient } from './client'
 
@@ -17,7 +24,11 @@ export interface CompanionRuntime {
 }
 
 /** The connection to this machine's Companion, which the threads UI reads. */
-export const companionRuntime = reactive<CompanionRuntime>({ status: 'idle', hello: null, reason: null })
+export const companionRuntime = reactive<CompanionRuntime>({
+  status: 'idle',
+  hello: null,
+  reason: null
+})
 
 let client: CompanionClient | null = null
 
@@ -25,7 +36,10 @@ let client: CompanionClient | null = null
 function companionEndpoint(): { url: string; token: string } | null {
   if (__OPENFIGMA_THREADS_TOKEN__ === null) return null
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-  return { url: `${scheme}://${location.host}${DEV_COMPANION_PATH}`, token: __OPENFIGMA_THREADS_TOKEN__ }
+  return {
+    url: `${scheme}://${location.host}${DEV_COMPANION_PATH}`,
+    token: __OPENFIGMA_THREADS_TOKEN__
+  }
 }
 
 /** Whether this build can reach a Companion at all (the dev server starts one). */
@@ -37,7 +51,10 @@ export function companionConfigured(): boolean {
  * Connects to the Companion once and says hello (03 §2.4 `companion.hello`). Safe to call more
  * than once: later calls return the same connection.
  */
-export async function startCompanion(identity: { peerId: string; userName: string }): Promise<CompanionClient | null> {
+export async function startCompanion(identity: {
+  peerId: string
+  userName: string
+}): Promise<CompanionClient | null> {
   if (client) return client
   if (companionRuntime.status === 'connecting') return null
   const endpoint = companionEndpoint()

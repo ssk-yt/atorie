@@ -10,13 +10,35 @@ export const REMOTE_THREAD = 't_lock'
 const STEP_MS = 6000
 
 const STEPS: { text: string; tool?: MockToolCall }[] = [
-  { text: ' Primary の hover を作りました。', tool: { name: 'set_opacity', detail: 'disabled: 100% → 40%', nodeLabel: 'Primary', status: 'running' } },
-  { text: ' disabled も足しました。次は Secondary です。', tool: { name: 'set_stroke', detail: 'hover: 1px → 1.5px', nodeLabel: 'Secondary', status: 'running' } },
-  { text: ' Secondary は線を太くして hover を示します。', tool: { name: 'export_image', detail: '', nodeLabel: 'Controls', status: 'running' } },
+  {
+    text: ' Primary の hover を作りました。',
+    tool: {
+      name: 'set_opacity',
+      detail: 'disabled: 100% → 40%',
+      nodeLabel: 'Primary',
+      status: 'running'
+    }
+  },
+  {
+    text: ' disabled も足しました。次は Secondary です。',
+    tool: {
+      name: 'set_stroke',
+      detail: 'hover: 1px → 1.5px',
+      nodeLabel: 'Secondary',
+      status: 'running'
+    }
+  },
+  {
+    text: ' Secondary は線を太くして hover を示します。',
+    tool: { name: 'export_image', detail: '', nodeLabel: 'Controls', status: 'running' }
+  },
   { text: ' スクリーンショットで確かめました。4 つの状態がそろっています。' }
 ]
 
-const ORIGINAL = { text: 'Primary から順に、hover は明度を 8% 上げ、disabled は不透明度 40% にします。', tools: 2 }
+const ORIGINAL = {
+  text: 'Primary から順に、hover は明度を 8% 上げ、disabled は不透明度 40% にします。',
+  tools: 2
+}
 
 let timer: ReturnType<typeof setTimeout> | null = null
 

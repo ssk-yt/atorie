@@ -26,16 +26,25 @@ function ageMinutes(label: string): number {
 }
 
 export function byUrgency(threads: MockThread[]): MockThread[] {
-  return threads.toSorted((a, b) => URGENCY[a.state] - URGENCY[b.state] || ageMinutes(a.updatedAtLabel) - ageMinutes(b.updatedAtLabel))
+  return threads.toSorted(
+    (a, b) =>
+      URGENCY[a.state] - URGENCY[b.state] ||
+      ageMinutes(a.updatedAtLabel) - ageMinutes(b.updatedAtLabel)
+  )
 }
 
 /** The state a badge shows for its threads: the most urgent one. */
 export function mostUrgent(threads: MockThread[]): MockThreadState {
-  return threads.reduce<MockThreadState>((best, t) => (URGENCY[t.state] < URGENCY[best] ? t.state : best), 'closed')
+  return threads.reduce<MockThreadState>(
+    (best, t) => (URGENCY[t.state] < URGENCY[best] ? t.state : best),
+    'closed'
+  )
 }
 
 /** The messages a search hit, newest first. */
 export function searchHits(thread: MockThread, needle: string): MockLine[] {
   if (!needle) return []
-  return thread.lines.filter((line) => line.role !== 'system' && line.text?.toLowerCase().includes(needle)).reverse()
+  return thread.lines
+    .filter((line) => line.role !== 'system' && line.text?.toLowerCase().includes(needle))
+    .reverse()
 }

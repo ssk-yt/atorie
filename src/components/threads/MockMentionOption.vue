@@ -11,10 +11,17 @@ const target = computed(() => mentionTargetForAccount(account))
 </script>
 
 <template>
-  <Avatar v-if="target?.kind === 'agent'" :name="target.name" :color="target.agent.color" ai size="sm" />
+  <Avatar
+    v-if="target?.kind === 'agent'"
+    :name="target.name"
+    :color="target.agent.color"
+    ai
+    size="sm"
+  />
   <span
     v-else-if="target?.kind === 'member'"
     class="flex size-4 shrink-0 items-center justify-center rounded-full text-[0.55rem] font-semibold text-white"
     :style="{ background: target.color }"
-  >{{ target.name.slice(0, 1).toUpperCase() }}</span>
+    >{{ target.name.slice(0, 1).toUpperCase() }}</span
+  >
 </template>

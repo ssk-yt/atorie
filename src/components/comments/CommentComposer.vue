@@ -19,9 +19,9 @@ import {
   type MentionPerson,
   type PickedMention
 } from '@/app/comments/mentions/links'
+import { appRuntimeConfig } from '@/app/runtime/config'
 import PersonAvatar from '@/components/presence/PersonAvatar.vue'
 import MockMentionOption from '@/components/threads/MockMentionOption.vue'
-import { appRuntimeConfig } from '@/app/runtime/config'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
 

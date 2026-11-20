@@ -19,5 +19,7 @@ const mock = computed(() => (appRuntimeConfig.mockThreads ? mentionTargetForAcco
 
 <template>
   <MentionChip v-if="mock" :target="mock" />
-  <span v-else data-slot="comment-mention" :data-account="target" :class="ui.mention()"><slot /></span>
+  <span v-else data-slot="comment-mention" :data-account="target" :class="ui.mention()"
+    ><slot
+  /></span>
 </template>

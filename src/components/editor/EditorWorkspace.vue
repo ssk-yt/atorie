@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import MockSceneBar from '@/components/threads/MockSceneBar.vue'
 import { useElementSize } from '@vueuse/core'
 import { clamp } from 'es-toolkit'
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui'
@@ -31,6 +30,7 @@ import MobileDrawer from '@/components/MobileDrawer.vue'
 import MobileHud from '@/components/MobileHud/MobileHud.vue'
 import PropertiesPanel from '@/components/PropertiesPanel.vue'
 import StatusesDialog from '@/components/statuses/StatusesDialog.vue'
+import MockSceneBar from '@/components/threads/MockSceneBar.vue'
 import EditorToolbar from '@/components/toolbar/EditorToolbar.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import VariablesDialog from '@/components/variables/VariablesDialog.vue'
