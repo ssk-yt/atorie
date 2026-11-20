@@ -7,8 +7,10 @@ import { claudeRunner } from '#threads/runners/claude'
 import { echoScript } from '#threads/runners/echo-script'
 import { scriptedRunner } from '#threads/runners/scripted'
 import { startCompanionServer } from '#threads/server/socket'
+import { openStore } from '#threads/store/db'
 
 import { randomHex } from '@open-pencil/std/random'
+import { DAY_MS } from '@open-pencil/std/timing'
 
 /** Printed once on stdout when the Companion listens; the app reads the port and token from it. */
 export const READY_PREFIX = 'openfigma-threads-ready'
@@ -19,6 +21,11 @@ const dataRoot =
   process.env.OPENFIGMA_THREADS_DATA ||
   join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'openfigma')
 const mcpURL = process.env.OPENFIGMA_MCP_URL
+// This machine's own record (06 §3), cleaned on start and once a day.
+const store = openStore(join(dataRoot, 'threads.db'))
+store.sessions.settle()
+store.cleanup()
+const cleanup = setInterval(() => store.cleanup(), DAY_MS)
 const scripted = process.env.OPENFIGMA_THREADS_RUNNER === 'scripted'
 const companion = createCompanion({
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
@@ -37,6 +44,7 @@ const companion = createCompanion({
       }
     : {}),
   workRoot: join(dataRoot, 'threads'),
+  store,
   mcp: mcpURL ? { url: mcpURL, token: process.env.OPENFIGMA_MCP_TOKEN || null } : null
 })
 const server = startCompanionServer({
@@ -59,8 +67,10 @@ process.stderr.write(
 )
 
 const shutdown = async () => {
+  clearInterval(cleanup)
   await companion.close()
   await server.stop()
+  store.close()
   process.exit(0)
 }
 process.on('SIGINT', () => void shutdown())

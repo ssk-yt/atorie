@@ -15,7 +15,34 @@ import { live } from './state'
 
 const notificationSchema = v.object({ threadId: threadIdSchema, runId: v.optional(v.string()) })
 
+/** Notifications the Companion keeps in its event log, numbered (`seq`). */
+const NUMBERED = [
+  'thread.state',
+  'run.started',
+  'run.ended',
+  'message.completed',
+  'tool.called',
+  'tool.result',
+  'permission.request',
+  'permission.resolved',
+  'awaiting.changed',
+  'context.usage'
+]
+const numberedSchema = v.object({ documentId: v.string(), seq: v.number() })
+
+/** Remembers the last numbered event of each document, to subscribe again after it. */
+function followCursors(client: CompanionClient) {
+  for (const method of NUMBERED)
+    client.on(method, (params) => {
+      const numbered = v.safeParse(numberedSchema, params)
+      if (!numbered.success) return
+      const { documentId, seq } = numbered.output
+      if (seq > (live.cursors.get(documentId) ?? 0)) live.cursors.set(documentId, seq)
+    })
+}
+
 export function listen(client: CompanionClient, refresh: () => void) {
+  followCursors(client)
   const runOf = (params: unknown) => {
     const parsed = v.safeParse(notificationSchema, params)
     return parsed.success ? { ...parsed.output, run: live.runs.get(parsed.output.threadId) } : null

@@ -266,10 +266,31 @@ function wire(client: CompanionClient) {
   live.permissions.clear()
   setRunning(0)
   refresh()
-  if (live.documentId)
-    void client
-      .request('threads.subscribe', { documentId: live.documentId })
-      .catch((error: unknown) => console.warn('[threads] subscribe again', error))
+  // What came while it was away: the Companion sends the events after the last one seen.
+  if (live.documentId) void subscribe(client, live.documentId)
+}
+
+const subscribedSchema = v.object({ cursor: v.optional(v.number()) })
+
+/**
+ * Asks the Companion for a document's notifications (03 §2.4 `threads.subscribe`), from the last
+ * event this tab saw if it saw any, and notes where it starts otherwise.
+ */
+async function subscribe(client: CompanionClient, documentId: string) {
+  const since = live.cursors.get(documentId)
+  try {
+    const answer = v.safeParse(
+      subscribedSchema,
+      await client.request(
+        'threads.subscribe',
+        since === undefined ? { documentId } : { documentId, since }
+      )
+    )
+    const cursor = answer.success ? answer.output.cursor : undefined
+    if (cursor !== undefined && since === undefined) live.cursors.set(documentId, cursor)
+  } catch (error) {
+    console.warn('[threads] subscribe', error)
+  }
 }
 
 /**
@@ -289,8 +310,7 @@ export function useLiveThreads() {
     )
     void (async () => {
       const client = await companion()
-      if (client && live.documentId)
-        await client.request('threads.subscribe', { documentId: live.documentId })
+      if (client && live.documentId) await subscribe(client, live.documentId)
     })()
     // A connection made by a reconnect, when nothing here asked for it.
     watch(
@@ -325,7 +345,8 @@ export async function sendLive(
   await opened.ready
   const client = await companion()
   if (!client) throw new Error('Companion に接続できません')
-  await client.request('threads.subscribe', { documentId })
+  if (!live.cursors.has(documentId)) await subscribe(client, documentId)
+  else await client.request('threads.subscribe', { documentId })
   const message: OutgoingMessage = {
     text,
     layers: layers.map((layer) => layer.id),

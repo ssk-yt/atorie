@@ -17,6 +17,7 @@ import {
 } from '#threads/protocol/schema'
 import type { Runner } from '#threads/runners/types'
 import type { Connection, MethodHandler } from '#threads/server/socket'
+import type { ThreadsStore } from '#threads/store/db'
 import { DEFAULT_MAX_PARALLEL } from '#threads/threads/scheduler'
 import { createThreadService, type ThreadServiceOptions } from '#threads/threads/service'
 import { cachedReadOnlyTools } from '#threads/threads/tool-effects'
@@ -26,7 +27,9 @@ import * as v from 'valibot'
 export const COMPANION_VERSION = '0.0.0'
 
 const subscribeParamsSchema = v.object({
-  documentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128))
+  documentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+  /** The last event the tab saw, after a reconnect: it is sent what came since. */
+  since: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0)))
 })
 
 export interface CompanionOptions {
@@ -39,6 +42,8 @@ export interface CompanionOptions {
   /** Which OpenPencil tools only read; asked of the MCP server unless a test says. */
   readOnlyTools?: ThreadServiceOptions['readOnlyTools']
   permissionTimeoutMs?: number
+  /** This machine's own record (06 §3); without it nothing outlives the process. */
+  store?: ThreadsStore
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -74,14 +79,16 @@ export function createCompanion(options: CompanionOptions = {}) {
     ? createThreadService({
         runner: options.runner,
         channel: (documentId) => writers.get(documentId) ?? null,
-        broadcast: (notification: ThreadNotification) => {
-          for (const connection of connections)
-            connection.notify(notification.method, notification.params)
+        // A kept notification carries its number, for the tab to subscribe again from (03 §2.6).
+        broadcast: (notification: ThreadNotification, seq?: number) => {
+          const params = seq === undefined ? notification.params : { ...notification.params, seq }
+          for (const connection of connections) connection.notify(notification.method, params)
         },
         workRoot: options.workRoot ?? '/tmp/openfigma-threads',
         mcp: options.mcp ?? null,
         cliStatus: async () => (await currentCLIs()).claude,
         readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(options.mcp ?? null),
+        store: options.store,
         permissionTimeoutMs: options.permissionTimeoutMs,
         get peer() {
           return peer
@@ -125,7 +132,7 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'threads.subscribe',
       (params, connection) => {
-        const { documentId } = parse(subscribeParamsSchema, params)
+        const { documentId, since } = parse(subscribeParamsSchema, params)
         const set = subscribers.get(documentId) ?? new Set()
         set.add(connection)
         subscribers.set(documentId, set)
@@ -135,7 +142,13 @@ export function createCompanion(options: CompanionOptions = {}) {
         for (const request of service?.openRequests(documentId) ?? [])
           connection.notify(request.method, request.params)
         for (const limit of service?.limits() ?? []) connection.notify(limit.method, limit.params)
-        return { writer: writers.get(documentId) === connection }
+        if (since !== undefined)
+          for (const event of service?.eventsSince(documentId, since) ?? [])
+            connection.notify(event.method, event.params)
+        return {
+          writer: writers.get(documentId) === connection,
+          cursor: service?.latestEvent(documentId) ?? 0
+        }
       }
     ],
     ['threads.create', (params) => threads().create(parse(threadsCreateParamsSchema, params))],
@@ -151,9 +164,9 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'settings.set',
       (params) => {
-        // Kept until the Companion stops; the SQLite settings table keeps them for good (2-11).
+        // Kept in the store's settings, for the next start.
         const { maxParallel } = parse(settingsSetParamsSchema, params)
-        if (maxParallel !== undefined) threads().scheduler.setCeiling(maxParallel)
+        if (maxParallel !== undefined) threads().setMaxParallel(maxParallel)
         return { settings: { maxParallel: threads().scheduler.ceiling } }
       }
     ],

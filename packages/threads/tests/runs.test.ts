@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 
 import type { RunSettings } from '#threads/protocol/schema'
 import { echoScript } from '#threads/runners/echo-script'
+import type { Script } from '#threads/runners/scripted'
+import { openStore } from '#threads/store/db'
 
 import { AGENT, DOC, ID, settle, setup } from './harness'
 
@@ -187,4 +189,48 @@ describe('without Claude Code', () => {
       // Nothing is written: the thread stays unsent in the app.
       expect(app.threads.has(ID)).toBe(false)
     })
+})
+
+describe('what outlives the Companion', () => {
+  test('a tool allowed for the thread is still allowed after a restart, and the ceiling stays', async () => {
+    const store = openStore(':memory:')
+    const script: Script = () => [{ tool: 'mcp__openpencil__eval', input: { code: '1' } }]
+    const first = setup(script, { store })
+    first.service.setMaxParallel(5)
+    const stop = (() => {
+      const seen = new Set<string>()
+      const timer = setInterval(() => {
+        for (const n of first.notifications)
+          if (n.method === 'permission.request' && !seen.has(n.params.requestId)) {
+            seen.add(n.params.requestId)
+            first.service.respondPermission({
+              requestId: n.params.requestId,
+              behavior: 'allow',
+              remember: 'thread'
+            })
+          }
+      }, 2)
+      return () => clearInterval(timer)
+    })()
+    await startThread(first.service, ID)
+    await settle(first.notifications)
+    stop()
+
+    // A new Companion on the same record: same app data, a fresh process.
+    const second = setup(script, { store })
+    const record = first.app.threads.get(ID)
+    if (!record) throw new Error('no record')
+    second.app.threads.set(ID, record)
+    second.app.lines.set(ID, first.app.lines.get(ID) ?? [])
+    await second.service.send({
+      documentId: DOC,
+      id: ID,
+      author: 'sskyt',
+      message: { text: 'again' }
+    })
+    await settle(second.notifications)
+    expect(second.notifications.some((n) => n.method === 'permission.request')).toBe(false)
+    expect(second.service.scheduler.ceiling).toBe(5)
+    store.close()
+  })
 })

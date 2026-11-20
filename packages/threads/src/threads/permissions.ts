@@ -154,7 +154,13 @@ export function permissionRequests(options: {
           signal?.removeEventListener('abort', onAbort)
           options.broadcast({
             method: 'permission.resolved',
-            params: { ...at, requestId, behavior: outcome.behavior, by: outcome.by }
+            params: {
+              ...at,
+              requestId,
+              behavior: outcome.behavior,
+              by: outcome.by,
+              ...(outcome.remember ? { remember: outcome.remember } : {})
+            }
           })
           if (waitingIn(at.threadId) === 0)
             options.broadcast({ method: 'awaiting.changed', params: { ...at, waiting: false } })

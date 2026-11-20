@@ -69,12 +69,12 @@ export function createProcessIO(options: {
   records: Records
   requests: PermissionRequests
   /** Tools allowed for the rest of a thread on this machine (03 §2.4 `remember: 'thread'`). */
-  remembered: Map<string, Set<string>>
+  rememberedIn(threadId: string): ReadonlySet<string>
+  remember(threadId: string, toolName: string): void
   noteLimit(report: RateLimitReport): void
 }) {
   const { patch, setState } = options.records
-  const { requests, remembered } = options
-  const rememberedIn = (threadId: string) => remembered.get(threadId) ?? new Set<string>()
+  const { requests, rememberedIn } = options
 
   /** Adds up what the thread's runs used and shows how full its context is (05 §5.5). */
   function recordUsage(warm: Warm, runId: string, report: RunUsage) {
@@ -144,8 +144,7 @@ export function createProcessIO(options: {
       await setState(channel, documentId, threadId, 'active').catch(() => undefined)
     if (outcome.behavior === 'deny')
       return { behavior: 'deny', message: denialMessage(outcome, tool) }
-    if (outcome.remember === 'thread')
-      remembered.set(threadId, rememberedIn(threadId).add(toolName))
+    if (outcome.remember === 'thread') options.remember(threadId, toolName)
     return { behavior: 'allow' }
   }
 
@@ -212,4 +211,9 @@ export function createProcessIO(options: {
   }
 
   return { recordUsage, noteFallback, permit, written, eventsFor }
+}
+
+/** What the Companion's log says about a thread's processes, to see the grace period work. */
+export function log(threadId: string, text: string) {
+  process.stderr.write(`[threads] ${new Date().toISOString().slice(11, 23)} ${threadId}: ${text}\n`)
 }

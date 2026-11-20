@@ -433,6 +433,7 @@ export type ThreadNotification =
         requestId: string
         behavior: 'allow' | 'deny'
         by: 'person' | 'timeout' | 'interrupted'
+        remember?: 'once' | 'thread'
       }
     }
   | {

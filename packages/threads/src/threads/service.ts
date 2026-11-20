@@ -5,7 +5,6 @@ import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   transcriptLineSchema,
   type AgentDef,
-  type CLIStatus,
   type ModelOption,
   type OutgoingMessage,
   type RunSettings,
@@ -14,19 +13,13 @@ import {
   type ThreadsCreateParams,
   type ThreadsSendParams
 } from '#threads/protocol/schema'
-import type { RateLimitReport, Runner, RunHandle, RunResult } from '#threads/runners/types'
+import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
 import * as v from 'valibot'
 
 import { composeMessage } from './attachments'
 import { restoreEntry } from './blobs'
-import {
-  anchorImages,
-  documentIO,
-  instructionsFor,
-  mcpFor,
-  settingsFor,
-  type DocumentChannel
-} from './context'
+import { anchorImages, documentIO, instructionsFor, mcpFor, settingsFor } from './context'
+import { keep, rateLimitParams } from './events'
 import { claudeSessionId, newRunId } from './ids'
 import { chainTip, sessionEntries } from './lines'
 import { pickEffort, pickModel } from './models'
@@ -36,52 +29,16 @@ import {
   permissionRequests,
   type PermissionAnswer
 } from './permissions'
-import { createProcessIO, type Warm } from './process-io'
+import { createProcessIO, log, type Warm } from './process-io'
 import { createRecords } from './records'
-import { createScheduler, waitReason, type Scheduler } from './scheduler'
+import { createScheduler, waitReason } from './scheduler'
 import { bundledSkills, cliSkillNames, type SkillInfo } from './skills'
 
 export type { DocumentChannel } from './context'
+export { GRACE_MS, type ThreadServiceOptions } from './options'
+import { GRACE_MS, type ThreadServiceOptions } from './options'
 
 export { PERMISSION_REASON_PREFIX } from './process-io'
-
-/**
- * How long a thread's CLI stays up after a turn, waiting for the next message (02 §2.2): its
- * window on screen, off screen or folded, or closed. While its composer has the focus, it stays.
- */
-export const GRACE_MS = { visible: 5 * 60_000, hidden: 2 * 60_000, closed: 30_000 }
-
-export interface ThreadServiceOptions {
-  runner: Runner
-  /** The tab that writes a document's shared data (03 §2.1), or null when none is open. */
-  channel(documentId: string): DocumentChannel | null
-  /** Sends a notification to every connected tab. */
-  broadcast(notification: ThreadNotification): void
-  /** Root of the threads' working folders. */
-  workRoot: string
-  /** The OpenPencil MCP server the agents edit through, or null when there is none. */
-  mcp: { url: string; token: string | null } | null
-  /** Who this machine is, as the lock names it. */
-  peer: { peer: string; user: string }
-  /** The OpenPencil tools that only read (the MCP server's `readOnlyHint`), or null if unknown. */
-  readOnlyTools?: () => Promise<ReadonlySet<string> | null>
-  /** How long a permission box waits; 60 seconds unless a test shortens it. */
-  permissionTimeoutMs?: number
-  /** Who may start when; tests give their own. */
-  scheduler?: Scheduler
-  /** How long a CLI stays up after a turn; tests shorten it. */
-  grace?: Partial<typeof GRACE_MS>
-  /**
-   * Whether Claude Code is here and logged in, looked at again when it was not: a run needs it
-   * (03 §2.3 `-32004`). Without it, the runner is trusted.
-   */
-  cliStatus?: () => Promise<CLIStatus>
-}
-
-/** What the Companion's log says about a thread's processes, to see the grace period work. */
-function log(threadId: string, text: string) {
-  process.stderr.write(`[threads] ${new Date().toISOString().slice(11, 23)} ${threadId}: ${text}\n`)
-}
 
 /** A run waiting for its turn to start, or running. */
 type ActiveRun = {
@@ -100,31 +57,57 @@ const linesSchema = v.object({ lines: v.array(transcriptLineSchema) })
  * the document's tab, and keeps the CLI up for a while after, so the next message starts at once.
  */
 export function createThreadService(options: ThreadServiceOptions) {
+  const store = options.store
+  /**
+   * Sends a notification to the tabs, kept in the event log first with its number (`seq`), so a
+   * tab that reconnects gets what it missed (03 §2.4 `threads.subscribe` `since`). Streamed text
+   * is not kept: it is never sent again (03 §2.6).
+   */
+  function broadcast(notification: ThreadNotification) {
+    options.broadcast(notification, store ? keep(store, notification) : undefined)
+  }
   const runs = new Map<string, ActiveRun>()
   const warms = new Map<string, Warm>()
   const focus = new Map<string, { open: boolean; visible: boolean; focused: boolean }>()
   const grace = { ...GRACE_MS, ...options.grace }
   const scheduler = options.scheduler ?? createScheduler({})
+  // The ceiling the person set last time, kept by the store.
+  const savedCeiling = store?.settings.get('maxParallel')
+  if (typeof savedCeiling === 'number') scheduler.setCeiling(savedCeiling)
   const requests = permissionRequests({
-    broadcast: options.broadcast,
+    broadcast,
     timeoutMs: options.permissionTimeoutMs
   })
   /** Tools allowed for the rest of a thread, on this machine only (03 §2.4 `remember: 'thread'`). */
   const remembered = new Map<string, Set<string>>()
-  const records = createRecords(options)
+  /** What was allowed for a thread, read from the store the first time it is asked about. */
+  const rememberedFor = (threadId: string) => {
+    let tools = remembered.get(threadId)
+    if (!tools) {
+      tools = new Set(store?.remembered.list(threadId))
+      remembered.set(threadId, tools)
+    }
+    return tools
+  }
+  const remember = (threadId: string, toolName: string) => {
+    rememberedFor(threadId).add(toolName)
+    store?.remembered.add(threadId, toolName)
+  }
+  const records = createRecords({ channel: options.channel, broadcast })
   const { channelOf, readThread, readAgent, patch, setState } = records
 
   /** A usage limit changed: the panel shows it, and a spent one holds new runs (02 §2.2). */
   function noteLimit(report: RateLimitReport) {
     scheduler.noteLimit(report)
-    options.broadcast({ method: 'rateLimit', params: rateLimitParams(report) })
+    broadcast({ method: 'rateLimit', params: rateLimitParams(report) })
   }
 
   const io = createProcessIO({
-    broadcast: options.broadcast,
+    broadcast,
     records,
     requests,
-    remembered,
+    rememberedIn: rememberedFor,
+    remember,
     noteLimit
   })
   const { noteFallback, permit, written, eventsFor } = io
@@ -226,6 +209,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     }
     const events = eventsFor(warm)
     warms.set(record.id, warm)
+    store?.sessions.opened({ threadId: record.id, documentId, sessionId, cwd })
     log(
       record.id,
       `CLI started${history.length > 0 ? ', resuming' : ''} (${model}, ${effort ?? 'default'})`
@@ -242,6 +226,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     if (warm.closed) return
     warm.closed = true
     log(warm.threadId, 'CLI ended')
+    store?.sessions.state(warm.threadId, 'none')
     if (warm.grace) clearTimeout(warm.grace)
     if (warms.get(warm.threadId) === warm) warms.delete(warm.threadId)
     await warm.session.close().catch(() => undefined)
@@ -319,11 +304,12 @@ export function createThreadService(options: ThreadServiceOptions) {
     })
     await setState(channel, documentId, record.id, 'active')
     if (fallbackFrom) await noteFallback(warm, runId, fallbackFrom)
-    options.broadcast({
+    broadcast({
       method: 'run.started',
       params: { documentId, threadId: record.id, runId, cli: 'claude', model: warm.model }
     })
     warm.turn = { runId, author, message, mode: warm.mode, humanPending: true, started: Date.now() }
+    store?.sessions.state(record.id, 'running')
     warm.turns += 1
     // What the CLI wrote as it started is this turn's.
     const early = warm.early.splice(0)
@@ -350,8 +336,11 @@ export function createThreadService(options: ThreadServiceOptions) {
     // A process that failed is not kept; the next message starts a fresh one. Decided before the
     // tabs hear the run ended, so a message sent at once finds the process as it will be.
     if (outcome.result === 'error') void closeWarm(warm)
-    else scheduleGrace(warm)
-    options.broadcast({
+    else {
+      store?.sessions.state(threadId, 'warm')
+      scheduleGrace(warm)
+    }
+    broadcast({
       method: 'run.ended',
       params: {
         documentId,
@@ -513,6 +502,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     focus(params: { threadId: string; open: boolean; visible: boolean; focused: boolean }) {
       const { open, visible, focused } = params
       focus.set(params.threadId, { open, visible, focused })
+      if (focused) store?.sessions.focused(params.threadId)
       const warm = warms.get(params.threadId)
       if (warm) scheduleGrace(warm)
       return { ok: true }
@@ -550,6 +540,21 @@ export function createThreadService(options: ThreadServiceOptions) {
 
     scheduler,
 
+    /** The most threads that run at once on this machine, kept for the next start (05 §11.1). */
+    setMaxParallel(maxParallel: number) {
+      scheduler.setCeiling(maxParallel)
+      store?.settings.set('maxParallel', scheduler.ceiling)
+      return scheduler.ceiling
+    },
+
+    /**
+     * What a tab that subscribes missed since the event it last saw, and where it is now
+     * (03 §2.4 `threads.subscribe` `since`).
+     */
+    eventsSince: (documentId: string, since: number) =>
+      store?.events.since(documentId, since) ?? [],
+    latestEvent: (documentId: string) => store?.events.latest(documentId) ?? 0,
+
     /** Which threads have a CLI up, running or waiting for the next message. */
     warm: () => [...warms.keys()],
 
@@ -561,18 +566,6 @@ export function createThreadService(options: ThreadServiceOptions) {
       await Promise.all([...warms.values()].map((warm) => closeWarm(warm)))
     }
   }
-}
-
-/** A usage limit as the `rateLimit` notification carries it (03 §2.6). */
-function rateLimitParams(report: RateLimitReport) {
-  const params: Extract<ThreadNotification, { method: 'rateLimit' }>['params'] = {
-    cli: 'claude',
-    window: report.window,
-    status: report.status
-  }
-  if (report.utilization !== undefined) params.utilization = report.utilization
-  if (report.resetsAt !== undefined) params.resetsAt = new Date(report.resetsAt).toISOString()
-  return params
 }
 
 export type ThreadService = ReturnType<typeof createThreadService>

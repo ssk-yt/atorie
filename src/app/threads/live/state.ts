@@ -27,7 +27,9 @@ export const live = reactive({
   /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
   permissions: new Map<string, LivePermission[]>(),
   /** Model, effort and mode chosen in a composer, sent with the thread's next message. */
-  choices: new Map<string, RunSettings>()
+  choices: new Map<string, RunSettings>(),
+  /** The last event of each document this tab saw, to subscribe again from (03 §2.4 `since`). */
+  cursors: new Map<string, number>()
 })
 
 /** A tool call waiting for the person: what it is, and when it is denied on its own. */
