@@ -34,6 +34,10 @@ jobs:
     name: Lint and types
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # A private repository's runner has 7 GB, where Node's default heap (about 2 GB) is too small
+    # for the package builds and vue-tsc that upstream's 16 GB public runners pass.
+    env:
+      NODE_OPTIONS: --max-old-space-size=5120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,8 +53,6 @@ jobs:
         run: bun tools/checks/fork-lint/src/index.ts
       - name: Typecheck the application and SDKs
         run: bun run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
 
   unit:
     name: Unit tests
