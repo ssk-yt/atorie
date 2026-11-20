@@ -129,6 +129,8 @@ export default defineConfig({
               PORTLESS_URL: '',
               // Threads run a scripted stand-in agent in tests, kept apart from the user's data.
               OPENFIGMA_THREADS_RUNNER: 'scripted',
+              // Starts as slowly as a CLI does, so a test sees what shows before the reply begins.
+              OPENFIGMA_THREADS_SCRIPT_START_MS: '1500',
               OPENFIGMA_THREADS_PORT: process.env.OPENFIGMA_TEST_THREADS_PORT ?? '28495',
               OPENFIGMA_THREADS_DATA: `${tmpdir()}/openfigma-threads-test`
             },

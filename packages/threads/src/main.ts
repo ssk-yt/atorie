@@ -23,7 +23,9 @@ const companion = createCompanion({
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
   runner:
     process.env.OPENFIGMA_THREADS_RUNNER === 'scripted'
-      ? scriptedRunner(echoScript)
+      ? scriptedRunner(echoScript, {
+          startMs: Number(process.env.OPENFIGMA_THREADS_SCRIPT_START_MS ?? 0)
+        })
       : claudeRunner(),
   workRoot: join(dataRoot, 'threads'),
   mcp: mcpURL ? { url: mcpURL, token: process.env.OPENFIGMA_MCP_TOKEN || null } : null

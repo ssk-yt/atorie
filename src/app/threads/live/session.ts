@@ -18,6 +18,7 @@ import {
   AGENTS,
   MOCK_THREADS,
   type MockLayerRef,
+  type MockLine,
   type MockThread,
   type MockToolCall
 } from '@/app/threads/mock/store'
@@ -43,7 +44,12 @@ const live = reactive({
   documentId: null as string | null,
   runs: new Map<string, LiveRun>(),
   /** How long each finished run took, shown under its reply (05 §6). */
-  durations: new Map<string, number>()
+  durations: new Map<string, number>(),
+  /**
+   * Messages sent and not yet in the transcript: the CLI writes a message only once it starts,
+   * seconds later, and until then it shows from here, so sending never looks lost.
+   */
+  sending: new Map<string, MockLine>()
 })
 
 let room: ThreadsRoom | null = null
@@ -86,6 +92,13 @@ function project(
   for (const line of shown) {
     const duration = line.runId ? live.durations.get(line.runId) : undefined
     if (duration !== undefined) line.elapsed = seconds(duration)
+  }
+  const sending = live.sending.get(record.id)
+  if (sending) {
+    // Shown until the transcript has it: the last message from the same person with the same words.
+    const arrived = shown.findLast((line) => line.role === 'user' && line.author === sending.author)
+    if (arrived?.text === sending.text) live.sending.delete(record.id)
+    else shown.push(sending)
   }
   if (run) {
     shown.push({
@@ -131,7 +144,11 @@ function refresh() {
   const next = records.map((record) =>
     project(record, room?.lines(record.id) ?? [], byId.get(record.id))
   )
-  const unsent = MOCK_THREADS.filter((thread) => unsentThreads.has(thread.id))
+  // A thread being sent for the first time is in both until its record lands: keep one.
+  const recorded = new Set(records.map((record) => record.id))
+  const unsent = MOCK_THREADS.filter(
+    (thread) => unsentThreads.has(thread.id) && !recorded.has(thread.id)
+  )
   replaceItems(MOCK_THREADS, [unsent, next].flat())
 }
 
@@ -272,6 +289,7 @@ export async function sendLive(
   text: string,
   layers: MockLayerRef[]
 ) {
+  live.sending.set(thread.id, { role: 'user', author, text, layers })
   const documentId = ensureThreadsDocumentId(store)
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
@@ -288,7 +306,6 @@ export async function sendLive(
     opened.agents().find((candidate) => candidate.name === thread.agent.name) ??
     opened.agents().at(0)
   if (!agent) throw new Error('エージェントがありません')
-  unsentThreads.delete(thread.id)
   await client.request('threads.create', {
     documentId,
     id: v.parse(threadIdSchema, thread.id),
@@ -299,6 +316,13 @@ export async function sendLive(
     author,
     firstMessage: message
   })
+  // Only now is it kept in the document's threads; until then it showed from here.
+  unsentThreads.delete(thread.id)
+}
+
+/** A message that failed to send stops showing as sent. */
+export function forgetSending(threadId: string) {
+  live.sending.delete(threadId)
 }
 
 /** Stops the thread's run (05 §5.6, the stop button). */

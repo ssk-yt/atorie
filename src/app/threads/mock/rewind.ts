@@ -11,7 +11,7 @@ import { reactive } from 'vue'
 
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
-import { sendLive } from '@/app/threads/live/session'
+import { forgetSending, sendLive } from '@/app/threads/live/session'
 
 import {
   AGENTS,
@@ -113,9 +113,11 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
     // The Companion runs it; the transcript brings the message back once it is written.
     const text = draft.text.trim()
     mockUI.drafts.delete(thread.id)
+    // Shown at once, until the transcript has it (`sendLive`).
     thread.lines.push({ role: 'user', author, text, layers })
     thread.state = 'active'
     sendLive(store, thread, author, text, layers).catch((error: unknown) => {
+      forgetSending(thread.id)
       thread.state = 'error'
       thread.stateDetail = error instanceof Error ? error.message : String(error)
     })

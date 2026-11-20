@@ -301,6 +301,16 @@ function undockAndOpen() {
               >
               <RelatedThreadChip :thread-id="line.fromThread" :from-id="thread.id" compact />
             </div>
+            <!-- A reply on its way that has nothing to show yet: the agent is starting or thinking -->
+            <p
+              v-if="
+                line.role === 'assistant' && line.streaming && !line.text && !line.tools?.length
+              "
+              class="flex items-center gap-1.5 text-muted"
+              data-test-id="thread-reply-pending"
+            >
+              <icon-lucide-loader-circle class="size-3.5 animate-spin" aria-hidden="true" />考え中
+            </p>
             <!-- A reply is Markdown, rendered as it streams, as the built-in chat renders it -->
             <ChatMarkdown
               v-if="line.role === 'assistant' && line.text"

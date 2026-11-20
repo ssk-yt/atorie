@@ -16,8 +16,13 @@ const STEP_MS = 20
  * kind of session lines Claude Code writes, and streams text the same way. Tests and the mock use
  * it, so they need no login, cost nothing, and give the same result every time (07 §1).
  */
-export function scriptedRunner(script: Script, options: { stepMs?: number } = {}): Runner {
+export function scriptedRunner(
+  script: Script,
+  options: { stepMs?: number; startMs?: number } = {}
+): Runner {
   const stepMs = options.stepMs ?? STEP_MS
+  // How long it takes to start before it writes anything, as a CLI takes seconds to.
+  const startMs = options.startMs ?? 0
   return {
     start(input: RunInput, events: RunEvents) {
       const stop = new AbortController()
@@ -26,6 +31,9 @@ export function scriptedRunner(script: Script, options: { stepMs?: number } = {}
           setTimeout(resolve, stepMs)
         })
       const done = (async (): Promise<RunResult> => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, startMs)
+        })
         const history = (await input.transcript.load()) ?? []
         let parentUuid = history.at(-1)?.uuid ?? null
         const line = (type: 'user' | 'assistant', content: unknown[]): SessionEntry => {
