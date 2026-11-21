@@ -22,6 +22,7 @@ import {
   threadById,
   STATE_LABEL,
   useAnchoredGroups,
+  type MockThread,
   type MockThreadState
 } from '@/app/threads/mock/store'
 import { onWindowEnter, onWindowLeave } from '@/app/threads/mock/window-motion'
@@ -172,19 +173,43 @@ const working = computed(() => {
 })
 
 const { isMobile } = useViewportKind()
+
+/** The anchor group a thread's window stands beside, if it has one on this page. */
+function windowGroup(thread: MockThread) {
+  const first = threadAnchorId(store, thread)
+  return (
+    groups.value.find((g) => g.nodeId === first) ??
+    groups.value.find((g) => g.threads.includes(thread))
+  )
+}
+
+// A window with neither a layer nor a pin to stand beside opens in the middle of the view and
+// keeps that place on the canvas, as anchored windows do, rather than the middle of whatever the
+// view shows later, which would slide it across the canvas on every zoom and pan.
+watch(
+  () => [...mockUI.openWindows],
+  (ids) => {
+    for (const id of ids) {
+      const thread = threadById(id)
+      if (!thread || mockUI.offsets.has(id) || windowGroup(thread) || originPin(thread)) continue
+      const center = viewCenter()
+      mockUI.offsets.set(id, { dx: center.x, dy: center.y })
+    }
+  },
+  { immediate: true }
+)
+
 const windows = computed(() =>
   [...mockUI.openWindows]
     .map((id) => threadById(id))
     .filter((thread): thread is NonNullable<typeof thread> => !!thread)
     .map((thread) => {
-      const first = threadAnchorId(store, thread)
-      const group =
-        groups.value.find((g) => g.nodeId === first) ??
-        groups.value.find((g) => g.threads.includes(thread))
+      const group = windowGroup(thread)
       const offset = mockUI.offsets.get(thread.id) ?? { dx: 24, dy: 0 }
+      // Without a layer or a pin, the offset is the window's own place on the canvas.
       const base = group
         ? { x: group.bounds.x + group.bounds.width, y: group.bounds.y }
-        : (originPin(thread) ?? viewCenter())
+        : (originPin(thread) ?? { x: 0, y: 0 })
       const at = toLayer(base.x + offset.dx, base.y + offset.dy)
       // Where it opens from, relative to its own corner: the badge, or the comment pin.
       const from = toLayer(base.x, base.y)
