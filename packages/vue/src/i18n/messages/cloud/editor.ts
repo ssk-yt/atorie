@@ -211,9 +211,10 @@ export const cloudMessageDefaults = {
   draftSignIn: 'Sign in',
   draftSaveOnDevice: 'Save to this computer',
   draftKeepFailed: 'Couldn’t keep this file while you sign up. Save it to this computer instead.',
-  statusGuestDetail: 'You’re viewing as a guest; your changes won’t reach anyone.',
+  statusGuestDetail: 'You’re viewing as a guest. Sign in to comment.',
   statusGuestCanEditDetail: 'You’re viewing as a guest. Sign in to edit this file.',
   signInToEdit: 'Sign in to edit',
+  signInToComment: 'Sign in to comment',
   statusNotLive: 'Not editing live',
   statusNotLiveDetail:
     'The server ended this tab’s live session, so edits no longer pass between it and others. Rejoin to see the latest version.',

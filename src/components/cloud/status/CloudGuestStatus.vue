@@ -15,8 +15,8 @@ const cloudStatus = tv(cloudStatusTheme)
 
 /**
  * A document opened from a link, beside its name, when it is view only: always for a guest
- * without an account, who may sign in to edit when the link lets people signed in edit, and for
- * anyone while the document's owner holds their whole storage allowance.
+ * without an account, who may sign in to edit when the link lets people signed in edit, and to
+ * comment otherwise, and for anyone while the document's owner holds their whole storage allowance.
  */
 const { canEditSignedIn = false, atStorageLimit = false } = defineProps<{
   canEditSignedIn?: boolean
@@ -62,9 +62,9 @@ function signIn() {
             <p :class="ui.detail()">{{ detail }}</p>
           </div>
         </div>
-        <div v-if="canEditSignedIn && !atStorageLimit" :class="ui.actions()">
+        <div v-if="!atStorageLimit" :class="ui.actions()">
           <AppButton size="sm" color="primary" variant="solid" @click="signIn">
-            {{ t.signInToEdit }}
+            {{ canEditSignedIn ? t.signInToEdit : t.signInToComment }}
           </AppButton>
         </div>
       </PopoverContent>
