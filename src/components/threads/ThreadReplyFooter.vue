@@ -3,9 +3,11 @@ import { useClipboard } from '@vueuse/core'
 import { uniq } from 'es-toolkit'
 import { computed, ref } from 'vue'
 
+import { threadsLive } from '@/app/threads/enabled'
+import { previewLive } from '@/app/threads/live/undo'
 import {
   canUndoTurn,
-  lastTurn,
+  turnChangeCount,
   turnConflicts,
   turnReachedOut,
   undoTurn
@@ -23,12 +25,7 @@ const { thread, line } = defineProps<{ thread: MockThread; line: MockLine }>()
 const { copy, copied } = useClipboard({ legacy: true })
 
 const canUndo = computed(() => canUndoTurn(thread, line))
-const changes = computed(() => {
-  const runIds = new Set(lastTurn(thread).map((l) => l.runId))
-  return (thread.runs ?? [])
-    .filter((r) => runIds.has(r.id))
-    .reduce((n, r) => n + r.changes.length, 0)
-})
+const changes = computed(() => turnChangeCount(thread))
 const since = computed(() => (canUndo.value ? turnConflicts(thread) : []))
 const outward = computed(() => (canUndo.value ? turnReachedOut(thread) : []))
 const OUTWARD_LABEL: Record<string, string> = {
@@ -43,7 +40,13 @@ const outwardLabel = computed(() =>
 )
 const confirming = ref(false)
 
-function undo() {
+/** With the live threads, what undoing would overwrite is looked up again before it shows. */
+async function preview() {
+  if (threadsLive && canUndo.value) await previewLive(thread)
+}
+
+async function undo() {
+  await preview()
   if (since.value.length) {
     confirming.value = true
     return
@@ -95,7 +98,9 @@ function apply(which: 'all' | 'clean') {
         "
         type="button"
         class="flex items-center gap-1 rounded p-1 hover:bg-hover hover:text-surface"
+        data-test-id="thread-undo-turn"
         @pointerdown.stop
+        @pointerenter="preview"
         @click="undo"
       >
         <icon-lucide-undo-2 class="size-3" aria-hidden="true" />
@@ -121,19 +126,31 @@ function apply(which: 'all' | 'clean') {
     <ul class="mb-1.5 flex flex-col gap-0.5 text-surface">
       <li v-for="(change, i) in since" :key="i" class="flex flex-wrap items-center gap-x-1.5">
         <span class="font-medium">{{ change.layer }} の{{ change.prop }}</span>
-        <span class="text-muted"
-          >{{ change.changedSince?.by }} が {{ change.changedSince?.at }}に</span
-        >
+        <span class="text-muted">{{
+          change.changedSince?.by
+            ? `${change.changedSince.by} が ${change.changedSince.at}に`
+            : '後から'
+        }}</span>
         <span class="tabular-nums">{{ change.changedSince?.now }}</span>
         <span class="text-muted">に変更 → 取り消すと</span>
         <span class="tabular-nums">{{ change.before }}</span>
       </li>
     </ul>
     <div class="flex flex-wrap gap-1.5">
-      <button type="button" class="rounded bg-accent px-2 py-1 text-white" @click="apply('clean')">
+      <button
+        type="button"
+        data-test-id="thread-undo-keep"
+        class="rounded bg-accent px-2 py-1 text-white"
+        @click="apply('clean')"
+      >
         {{ since.length === 1 ? 'そこは残して戻す' : 'それらは残して戻す' }}
       </button>
-      <button type="button" class="rounded bg-hover px-2 py-1" @click="apply('all')">
+      <button
+        type="button"
+        data-test-id="thread-undo-all"
+        class="rounded bg-hover px-2 py-1"
+        @click="apply('all')"
+      >
         すべて戻す
       </button>
       <button

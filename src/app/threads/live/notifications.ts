@@ -1,10 +1,13 @@
 import * as v from 'valibot'
 
-import { threadIdSchema } from '@open-pencil/threads/protocol'
+import { runTriggerSchema, threadIdSchema } from '@open-pencil/threads/protocol'
 
+import { useCollabIdentity } from '@/app/collab/identity'
 import type { CompanionClient } from '@/app/threads/companion/client'
 
 import { toolDetail, toolName } from './display'
+import type { ThreadsRoom } from './room'
+import { beginRun, endRun } from './runs'
 import { setRunning } from './scheduler'
 import { live } from './state'
 
@@ -41,7 +44,24 @@ function followCursors(client: CompanionClient) {
     })
 }
 
-export function listen(client: CompanionClient, refresh: () => void) {
+const runStartedSchema = v.object({
+  trigger: v.optional(runTriggerSchema, 'user'),
+  startedBy: v.optional(v.string(), '')
+})
+const runEndedSchema = v.object({
+  durationMs: v.number(),
+  result: v.picklist(['success', 'error', 'interrupted', 'maxTurns'])
+})
+
+/**
+ * Listens to what the Companion streams; `room` is the open document's threads, where a run that
+ * ended here leaves its record (04 §1.4).
+ */
+export function listen(
+  client: CompanionClient,
+  refresh: () => void,
+  room: () => ThreadsRoom | null
+) {
   followCursors(client)
   const runOf = (params: unknown) => {
     const parsed = v.safeParse(notificationSchema, params)
@@ -50,6 +70,8 @@ export function listen(client: CompanionClient, refresh: () => void) {
   client.on('run.started', (params) => {
     const at = runOf(params)
     if (!at?.runId) return
+    const started = v.parse(runStartedSchema, params)
+    beginRun(at.threadId, { runId: at.runId, ...started })
     live.runs.set(at.threadId, { runId: at.runId, text: '', tools: [], startedAt: Date.now() })
     setRunning(live.runs.size)
     refresh()
@@ -95,9 +117,19 @@ export function listen(client: CompanionClient, refresh: () => void) {
   })
   client.on('run.ended', (params) => {
     const at = runOf(params)
-    const ended = v.safeParse(v.object({ durationMs: v.number() }), params)
+    const ended = v.safeParse(runEndedSchema, params)
     if (!at?.runId) return
-    if (ended.success) live.durations.set(at.runId, ended.output.durationMs)
+    const threads = room()
+    if (ended.success) {
+      live.durations.set(at.runId, ended.output.durationMs)
+      if (threads) {
+        const keptBy = useCollabIdentity().name.value
+        const { runId, threadId } = at
+        void endRun(threads, threadId, { runId, result: ended.output.result, keptBy })
+          .then(refresh)
+          .catch((error: unknown) => console.warn('[threads] run record', error))
+      }
+    }
     live.runs.delete(at.threadId)
     live.permissions.delete(at.threadId)
     setRunning(live.runs.size)

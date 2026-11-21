@@ -1,5 +1,6 @@
 import type { ModelOption } from '#threads/protocol/schema'
 
+import { callOpenPencilTool } from './scripted-mcp'
 import type {
   Runner,
   RunnerSession,
@@ -30,16 +31,28 @@ export const SCRIPTED_MODELS: ModelOption[] = [
 const TOKENS_PER_CHAR = 50
 const SCRIPTED_WINDOW = 200_000
 
-/** One thing a scripted agent does: say some text, or call a tool and get its result. */
+/**
+ * One thing a scripted agent does: say some text, or call a tool and get its result. A `live` step
+ * calls the OpenPencil tool on the thread's MCP server for real, when it has one.
+ */
 export type ScriptStep =
   | { say: string }
-  | { tool: string; input: Record<string, unknown>; result?: string; ok?: boolean }
+  | { tool: string; input: Record<string, unknown>; result?: string; ok?: boolean; live?: boolean }
 
 /** What the scripted agent does for a prompt; the whole conversation so far is passed too. */
 export type Script = (prompt: string, history: SessionEntry[]) => ScriptStep[]
 
 /** How long the scripted agent waits between pieces, so streaming can be seen and tested. */
 const STEP_MS = 20
+
+type ToolStep = Extract<ScriptStep, { tool: string }>
+
+/** What an allowed tool step answers: the server's result for a live step, else the script's. */
+async function toolOutcome(step: ToolStep, session: SessionOptions) {
+  const called =
+    step.live && session.mcp ? await callOpenPencilTool(session.mcp, step.tool, step.input) : null
+  return { ok: called?.ok ?? step.ok ?? true, result: called?.text ?? step.result ?? 'ok' }
+}
 
 /**
  * A stand-in for a coding agent: it follows a script instead of calling a model, writes the same
@@ -161,8 +174,8 @@ async function runTurn(
     if (signal.aborted) return { result: 'interrupted' }
     await wait()
     const denied = decision.behavior === 'deny' ? decision.message : null
-    const ok = denied === null && (step.ok ?? true)
-    const result = denied ?? step.result ?? 'ok'
+    const { ok, result } =
+      denied === null ? await toolOutcome(step, session) : { ok: false, result: denied }
     events.toolResult(callId, ok, result)
     await write('user', [
       { type: 'tool_result', tool_use_id: callId, content: result, is_error: !ok }

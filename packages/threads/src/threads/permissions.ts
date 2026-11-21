@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 
 import type { PermissionMode, ThreadNotification } from '#threads/protocol/schema'
+import type { ThreadsStore } from '#threads/store/db'
 
 import { randomHex } from '@open-pencil/std/random'
 
@@ -222,4 +223,25 @@ export function denialMessage(outcome: PermissionOutcome, toolName: string): str
   if (outcome.by === 'interrupted') return 'The run was stopped.'
   const reason = outcome.message ? ` They said: ${outcome.message}` : ''
   return `The person denied ${toolName}.${reason} Do not retry it; continue without it or ask.`
+}
+
+/**
+ * Tools allowed for the rest of a thread, on this machine only (03 §2.4 `remember: 'thread'`):
+ * read from the store the first time a thread is asked about, and kept there.
+ */
+export function rememberedTools(store: ThreadsStore | undefined) {
+  const remembered = new Map<string, Set<string>>()
+  const rememberedFor = (threadId: string) => {
+    let tools = remembered.get(threadId)
+    if (!tools) {
+      tools = new Set(store?.remembered.list(threadId))
+      remembered.set(threadId, tools)
+    }
+    return tools
+  }
+  const remember = (threadId: string, toolName: string) => {
+    rememberedFor(threadId).add(toolName)
+    store?.remembered.add(threadId, toolName)
+  }
+  return { rememberedFor, remember }
 }

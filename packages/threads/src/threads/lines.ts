@@ -2,7 +2,8 @@ import {
   MAX_LINE_BYTES,
   type CLIName,
   type OutgoingMessage,
-  type TranscriptLine
+  type TranscriptLine,
+  type Via
 } from '#threads/protocol/schema'
 import type { SessionEntry } from '#threads/runners/types'
 import * as v from 'valibot'
@@ -33,6 +34,7 @@ export function shareableLines(
     tip: string | null
     author?: string
     attachments?: OutgoingMessage
+    via?: Via
   }
 ): { lines: TranscriptLine[]; tip: string | null } {
   const lines: TranscriptLine[] = []
@@ -58,6 +60,7 @@ export function shareableLines(
     if (first && entry.type === 'user' && context.author !== undefined) {
       line.author = context.author
       if (context.attachments) line.attachments = context.attachments
+      if (context.via) line.via = context.via
     }
     lines.push(line)
     tip = entry.uuid

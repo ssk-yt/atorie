@@ -10,6 +10,7 @@ import {
 } from '@open-pencil/scene-graph/plugin-data'
 import {
   agentDefSchema,
+  runRecordSchema,
   threadRecordSchema,
   transcriptLineSchema
 } from '@open-pencil/threads/protocol'
@@ -24,7 +25,10 @@ const threadsSnapshotSchema = v.object({
   v: v.literal(1),
   threads: v.array(threadRecordSchema),
   lines: v.record(v.string(), v.array(transcriptLineSchema)),
-  agents: v.array(agentDefSchema)
+  agents: v.array(agentDefSchema),
+  runs: v.optional(v.array(runRecordSchema)),
+  /** Lines taken back, so a machine that still has them drops them too. */
+  removed: v.optional(v.array(v.string()))
 })
 type ThreadsSnapshot = v.InferOutput<typeof threadsSnapshotSchema>
 
@@ -43,7 +47,9 @@ function snapshotOf(room: ThreadsRoom): ThreadsSnapshot {
     v: 1,
     threads,
     lines: Object.fromEntries(threads.map((thread) => [thread.id, room.lines(thread.id)])),
-    agents: room.agents()
+    agents: room.agents(),
+    runs: threads.flatMap((thread) => room.runs(thread.id)),
+    removed: room.removedLines()
   }
 }
 
@@ -64,10 +70,21 @@ export function importThreadsFromDocument(graph: SceneGraph, room: ThreadsRoom) 
       if (twin && !used.has(twin.id)) room.removeAgent(twin.id)
       if (!twin || !used.has(twin.id)) room.putAgent(agent)
     }
+    const removed = new Set(snapshot.removed)
     for (const thread of snapshot.threads) {
       const here = room.thread(thread.id)
       if (!here || here.updatedAt < thread.updatedAt) room.putThread(thread)
-      room.appendLines(thread.id, snapshot.lines[thread.id] ?? [])
+      // An exchange taken back elsewhere goes here too.
+      const gone = room.lines(thread.id).find((line) => removed.has(line.uuid))
+      if (gone) room.truncateLines(thread.id, gone.uuid)
+      room.appendLines(
+        thread.id,
+        (snapshot.lines[thread.id] ?? []).filter((line) => !removed.has(line.uuid))
+      )
+    }
+    for (const run of snapshot.runs ?? []) {
+      const here = room.run(run.id)
+      if (!here || (!here.reverted && run.reverted)) room.putRun(run)
     }
   })
 }

@@ -13,9 +13,6 @@
   "src/app/threads/mock/mentions.ts": {
     "typescript(no-unnecessary-condition)": 2
   },
-  "src/app/threads/mock/rewind.ts": {
-    "typescript(no-unnecessary-condition)": 1
-  },
   "src/app/threads/mock/store.ts": {
     "eslint(max-lines)": 1,
     "typescript(no-unnecessary-type-assertion)": 6

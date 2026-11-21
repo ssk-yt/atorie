@@ -161,7 +161,7 @@ function captureNode(node: SceneNode): SceneNode {
 }
 
 /** A copy of `node` that leaves out the fields a new layer of its type starts with. */
-function storeLayer(node: SceneNode): StoredLayer {
+export function storeLayer(node: SceneNode): StoredLayer {
   const defaults = createDefaultNode(() => node.id, node.type)
   const fields = pickBy(node, (value, key) => !isEqual(value, defaults[key]))
   const { id, type, parentId, childIds } = node
@@ -444,7 +444,10 @@ export function isEmptyDocumentChange(change: DocumentChange): boolean {
  * there, to the nearest parent that stays, where the outermost removed layer was, keeping their
  * place on the canvas.
  */
-function keepOthersLayers(graph: SceneGraph, removed: readonly StoredLayer[]): void {
+export function keepOthersLayers(
+  graph: SceneGraph,
+  removed: readonly Pick<StoredLayer, 'id'>[]
+): void {
   const removedIds = new Set(removed.map((node) => node.id))
   for (const { id } of removed) {
     const live = graph.getNode(id)

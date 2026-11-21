@@ -5,13 +5,14 @@ import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   transcriptLineSchema,
   type AgentDef,
-  type ModelOption,
   type OutgoingMessage,
   type RunSettings,
+  type RunTrigger,
   type ThreadNotification,
   type ThreadRecord,
   type ThreadsCreateParams,
-  type ThreadsSendParams
+  type ThreadsSendParams,
+  type Via
 } from '#threads/protocol/schema'
 import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
 import * as v from 'valibot'
@@ -22,16 +23,17 @@ import { anchorImages, documentIO, instructionsFor, mcpFor, settingsFor } from '
 import { keep, rateLimitParams } from './events'
 import { claudeSessionId, newRunId } from './ids'
 import { chainTip, sessionEntries } from './lines'
-import { pickEffort, pickModel } from './models'
+import { createModelPicker } from './models'
 import {
   ALWAYS_ASK,
   OPENPENCIL_PREFIX,
   permissionRequests,
+  rememberedTools,
   type PermissionAnswer
 } from './permissions'
 import { createProcessIO, log, type Warm } from './process-io'
 import { createRecords } from './records'
-import { createScheduler, waitReason } from './scheduler'
+import { createMessageQueue, createScheduler, waitReason } from './scheduler'
 import { bundledSkills, cliSkillNames, type SkillInfo } from './skills'
 
 export type { DocumentChannel } from './context'
@@ -39,6 +41,9 @@ export { GRACE_MS, type ThreadServiceOptions } from './options'
 import { GRACE_MS, type ThreadServiceOptions } from './options'
 
 export { PERMISSION_REASON_PREFIX } from './process-io'
+
+/** What a run is for: what started it, a message's origin in another thread, and whether it waits. */
+type RunHow = { trigger: RunTrigger; via?: Via; mode?: 'steer' | 'queue' }
 
 /** A run waiting for its turn to start, or running. */
 type ActiveRun = {
@@ -78,21 +83,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     broadcast,
     timeoutMs: options.permissionTimeoutMs
   })
-  /** Tools allowed for the rest of a thread, on this machine only (03 §2.4 `remember: 'thread'`). */
-  const remembered = new Map<string, Set<string>>()
-  /** What was allowed for a thread, read from the store the first time it is asked about. */
-  const rememberedFor = (threadId: string) => {
-    let tools = remembered.get(threadId)
-    if (!tools) {
-      tools = new Set(store?.remembered.list(threadId))
-      remembered.set(threadId, tools)
-    }
-    return tools
-  }
-  const remember = (threadId: string, toolName: string) => {
-    rememberedFor(threadId).add(toolName)
-    store?.remembered.add(threadId, toolName)
-  }
+  const { rememberedFor, remember } = rememberedTools(store)
   const records = createRecords({ channel: options.channel, broadcast })
   const { channelOf, readThread, readAgent, patch, setState } = records
 
@@ -116,25 +107,8 @@ export function createThreadService(options: ThreadServiceOptions) {
   /** The bundled skills, read once. */
   const skills = () => (bundled ??= bundledSkills())
 
-  let offered: Promise<ModelOption[]> | null = null
-  /** The models this machine's CLI offers, asked once; asked again after a failure. */
-  async function listModels(): Promise<ModelOption[]> {
-    offered ??= options.runner.models().catch(() => {
-      offered = null
-      return []
-    })
-    return offered
-  }
-
-  /** The model and effort a run uses: the requested ones, or the nearest this machine has. */
-  async function runModel(requested: string, effort: string | undefined) {
-    const { model, fallback } = pickModel(requested, await listModels())
-    return {
-      model: model?.id ?? requested,
-      effort: pickEffort(effort, model),
-      fallbackFrom: fallback ? requested : null
-    }
-  }
+  const { list: listModels, pick: runModel } = createModelPicker(() => options.runner.models())
+  const queued = createMessageQueue()
 
   /** Starts a thread's CLI, resuming its session from the shared transcript. */
   async function openWarm(
@@ -287,7 +261,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     at: { documentId: string; record: ThreadRecord; agent: AgentDef; active: ActiveRun },
     author: string,
     message: OutgoingMessage,
-    settings: RunSettings | undefined
+    settings: RunSettings | undefined,
+    how: RunHow
   ) {
     const { documentId, record, active } = at
     const { runId } = active
@@ -306,9 +281,26 @@ export function createThreadService(options: ThreadServiceOptions) {
     if (fallbackFrom) await noteFallback(warm, runId, fallbackFrom)
     broadcast({
       method: 'run.started',
-      params: { documentId, threadId: record.id, runId, cli: 'claude', model: warm.model }
+      params: {
+        documentId,
+        threadId: record.id,
+        runId,
+        cli: 'claude',
+        model: warm.model,
+        trigger: how.trigger,
+        startedBy: author
+      }
     })
-    warm.turn = { runId, author, message, mode: warm.mode, humanPending: true, started: Date.now() }
+    warm.turn = {
+      runId,
+      author,
+      message,
+      trigger: how.trigger,
+      via: how.via,
+      mode: warm.mode,
+      humanPending: true,
+      started: Date.now()
+    }
     store?.sessions.state(record.id, 'running')
     warm.turns += 1
     // What the CLI wrote as it started is this turn's.
@@ -333,6 +325,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     runs.delete(threadId)
     requests.cancel(threadId)
     scheduler.release(threadId)
+    const next = queued.next(threadId)
     // A process that failed is not kept; the next message starts a fresh one. Decided before the
     // tabs hear the run ended, so a message sent at once finds the process as it will be.
     if (outcome.result === 'error') void closeWarm(warm)
@@ -360,6 +353,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     } catch (error) {
       process.stderr.write(`[threads] could not record the end of ${threadId}: ${String(error)}\n`)
     }
+    next?.()
   }
 
   /** A run that failed before its turn could start. */
@@ -396,8 +390,20 @@ export function createThreadService(options: ThreadServiceOptions) {
     record: ThreadRecord,
     author: string,
     message: OutgoingMessage,
-    settings?: RunSettings
-  ) {
+    settings?: RunSettings,
+    how: RunHow = { trigger: 'user' }
+  ): Promise<{ runId?: string; queued?: true }> {
+    if (runs.has(record.id) && how.mode === 'queue') {
+      // Sent as the run ends, with the thread as it is then.
+      const later = () => {
+        void (async () => {
+          const fresh = await readThread(channelOf(documentId), documentId, record.id)
+          await run(documentId, fresh, author, message, settings, how)
+        })().catch((error: unknown) => log(record.id, `queued message failed: ${String(error)}`))
+      }
+      queued.add(record.id, later)
+      return { queued: true }
+    }
     if (runs.has(record.id))
       throw new RPCError(RPC_ERROR.busy, 'This thread is already running', { reason: 'running' })
     await requireCLI()
@@ -432,7 +438,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         return // Taken out of the line.
       }
       try {
-        await begin({ documentId, record, agent, active }, author, message, settings)
+        await begin({ documentId, record, agent, active }, author, message, settings, how)
       } catch (error) {
         await failBefore(documentId, record.id, runId, error)
       }
@@ -463,7 +469,15 @@ export function createThreadService(options: ThreadServiceOptions) {
       }
       await channel.request('data.thread.put', { documentId: params.documentId, record })
       const { firstMessage, settings } = params
-      const { runId } = await run(params.documentId, record, params.author, firstMessage, settings)
+      const how = { trigger: params.trigger ?? 'user', via: params.via }
+      const { runId } = await run(
+        params.documentId,
+        record,
+        params.author,
+        firstMessage,
+        settings,
+        how
+      )
       return { id: record.id, state: 'active' as const, runId }
     },
 
@@ -476,7 +490,21 @@ export function createThreadService(options: ThreadServiceOptions) {
           runner: record.runner
         })
       }
-      return run(params.documentId, record, params.author, params.message, params.settings)
+      const how = { trigger: params.trigger ?? 'user', via: params.via, mode: params.mode }
+      return run(params.documentId, record, params.author, params.message, params.settings, how)
+    },
+
+    /**
+     * The app took the thread's last exchange back and cut its transcript there (03 §2.4
+     * `threads.rewind`): its CLI ends, so the next run resumes from the shorter transcript and the
+     * agent forgets the exchange too. A thread running now is refused.
+     */
+    async rewind(id: string) {
+      if (runs.has(id))
+        throw new RPCError(RPC_ERROR.busy, 'This thread is running', { reason: 'running' })
+      const warm = warms.get(id)
+      if (warm) await closeWarm(warm)
+      return { ok: true }
     },
 
     /**

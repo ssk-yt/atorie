@@ -16,6 +16,7 @@ import { limitToSelection } from '@/app/automation/bridge/selection-scope'
 import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { stepOwnerOf } from '@/app/automation/execution/owners'
 import { useLibraryService } from '@/app/libraries'
+import { noteThreadToolCall } from '@/app/threads/live/runs'
 import { answerThreadTool, THREAD_TOOLS } from '@/app/threads/live/tools'
 
 type FigmaFactory = (
@@ -75,6 +76,8 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
   ): Promise<{ result: unknown; edited: boolean }> {
     const def = ALL_TOOLS.find((t) => t.name === toolName && isToolExposed(t, 'mcp'))
     if (!def) throw new Error(`Unknown tool: ${toolName}`)
+    // A thread's run that reaches outside the thread cannot be taken back (05 §6.1).
+    if (session?.chat) noteThreadToolCall(session.chat, toolName)
     // A thread's agent acting on its own thread (fork), known by its chat: the app answers.
     if (session?.chat && THREAD_TOOLS.has(toolName))
       return { result: answerThreadTool(session.chat, def, toolArgs), edited: false }

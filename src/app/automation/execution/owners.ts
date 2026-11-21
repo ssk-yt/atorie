@@ -1,6 +1,8 @@
+import type { DocumentChange } from '@open-pencil/core'
 import type { UndoEntry } from '@open-pencil/scene-graph/undo'
 
 import type { AgentSession } from '@/app/automation/agents'
+import type { EditorStore } from '@/app/editor/active-store'
 
 /**
  * Who made each automation undo step: the session whose call recorded it (03 §1.4). An agent's
@@ -23,4 +25,20 @@ export function markStepOwner(entry: UndoEntry, owner: string): void {
 
 export function stepOwner(entry: UndoEntry | undefined): string | undefined {
   return entry ? owners.get(entry) : undefined
+}
+
+type OwnedStepListener = (store: EditorStore, owner: string, change: DocumentChange) => void
+const stepListeners = new Set<OwnedStepListener>()
+
+/**
+ * Calls `listener` with each edit a session's call recorded, once its step is in and while the
+ * document's lock is still held, such as a thread keeping what its run changed (04 §1.4).
+ */
+export function onOwnedStep(listener: OwnedStepListener): () => void {
+  stepListeners.add(listener)
+  return () => stepListeners.delete(listener)
+}
+
+export function noteOwnedStep(store: EditorStore, owner: string, change: DocumentChange): void {
+  for (const listener of stepListeners) listener(store, owner, change)
 }

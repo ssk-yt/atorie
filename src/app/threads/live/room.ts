@@ -5,10 +5,12 @@ import * as Y from 'yjs'
 import { randomHex } from '@open-pencil/std/random'
 import {
   agentDefSchema,
+  runRecordSchema,
   threadConfigSchema,
   threadRecordSchema,
   transcriptLineSchema,
   type AgentDef,
+  type RunRecord,
   type ThreadConfig,
   type ThreadRecord,
   type TranscriptLine
@@ -27,7 +29,15 @@ export interface ThreadsRoom {
   thread(id: string): ThreadRecord | null
   putThread(record: ThreadRecord): void
   lines(threadId: string): TranscriptLine[]
+  /** Adds lines not there yet, by ID; a line an exchange taken back removed stays out. */
   appendLines(threadId: string, lines: readonly TranscriptLine[]): number
+  /** Removes a line and every line after it (taking an exchange back, 04 §4.4); returns how many. */
+  truncateLines(threadId: string, fromUuid: string): number
+  /** Lines taken back, by ID, so a copy that still has them does not bring them back. */
+  removedLines(): string[]
+  runs(threadId: string): RunRecord[]
+  run(id: string): RunRecord | null
+  putRun(record: RunRecord): void
   agent(id: string): AgentDef | null
   agents(): AgentDef[]
   putAgent(agent: AgentDef): void
@@ -85,6 +95,8 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
   const threads = doc.getMap<unknown>('threads')
   const agents = doc.getMap<unknown>('agents')
   const config = doc.getMap<unknown>('threadConfig')
+  const runs = doc.getMap<unknown>('threadRuns')
+  const removed = doc.getMap<true>('threadLinesRemoved')
   const lineArray = (threadId: string) => doc.getArray<unknown>(`threadLines:${threadId}`)
 
   const ready = (async () => {
@@ -108,10 +120,30 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
     appendLines(threadId, lines) {
       const array = lineArray(threadId)
       const seen = new Set(room.lines(threadId).map((line) => line.uuid))
-      const fresh = lines.filter((line) => !seen.has(line.uuid))
+      const fresh = lines.filter((line) => !seen.has(line.uuid) && !removed.has(line.uuid))
       if (fresh.length > 0) doc.transact(() => array.push([...fresh]))
       return array.length
     },
+    truncateLines(threadId, fromUuid) {
+      const array = lineArray(threadId)
+      const items = array.toArray()
+      const from = items.findIndex((value) => valid(transcriptLineSchema, value)?.uuid === fromUuid)
+      if (from === -1) return 0
+      const gone = items.slice(from).flatMap((value) => valid(transcriptLineSchema, value) ?? [])
+      doc.transact(() => {
+        for (const line of gone) removed.set(line.uuid, true)
+        array.delete(from, items.length - from)
+      })
+      return items.length - from
+    },
+    removedLines: () => [...removed.keys()],
+    runs: (threadId) =>
+      [...runs.values()]
+        .flatMap((value) => valid(runRecordSchema, value) ?? [])
+        .filter((record) => record.threadId === threadId)
+        .toSorted((a, b) => a.seq - b.seq),
+    run: (id) => valid(runRecordSchema, runs.get(id)),
+    putRun: (record) => runs.set(record.id, record),
     agent: (id) => valid(agentDefSchema, agents.get(id)),
     agents: () => [...agents.values()].flatMap((value) => valid(agentDefSchema, value) ?? []),
     putAgent: (agent) => agents.set(agent.id, agent),

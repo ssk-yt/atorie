@@ -20,7 +20,7 @@ function textOf(entry: SessionEntry): string {
  * The stand-in agent the browser tests run (`OPENFIGMA_THREADS_RUNNER=scripted`): it looks at the
  * selection, says what it got, and answers a passphrase given earlier in the thread, so a test can
  * tell that the conversation resumed through the shared transcript. A prompt that says `eval`
- * calls it, which asks for permission.
+ * calls it, which asks for permission; one that asks for a box (四角を作って) makes one for real.
  */
 export const echoScript: Script = (prompt, history) => {
   const remembered = history
@@ -38,6 +38,16 @@ export const echoScript: Script = (prompt, history) => {
         result: '"Page 1"'
       },
       { say: 'eval の呼び出しが終わりました。' }
+    ]
+  // A real edit through the MCP server, which undoing the exchange takes back.
+  if (prompt.includes('四角を作って'))
+    return [
+      {
+        tool: 'mcp__openpencil__create_shape',
+        input: { type: 'RECTANGLE', x: 40, y: 40, width: 120, height: 80, name: 'Scripted box' },
+        live: true
+      },
+      { say: '四角を作りました。' }
     ]
   return [
     { tool: 'mcp__openpencil__get_selection', input: {}, result: '[]' },

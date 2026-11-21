@@ -10,8 +10,10 @@ import { compact } from 'es-toolkit'
 import { reactive } from 'vue'
 
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
+import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { forgetSending, sendLive } from '@/app/threads/live/session'
+import { liveConflicts, liveExchange, liveMe, undoLive } from '@/app/threads/live/undo'
 
 import {
   AGENTS,
@@ -24,6 +26,9 @@ import {
 
 /** You, in the mock. */
 export const ME = 'sskyt'
+
+/** You: your name with the live threads, the mock's otherwise. */
+const me = () => (threadsLive ? liveMe() : ME)
 
 /** Threads whose last turn was just undone, until something new is sent there. */
 const undoneOnce = reactive(new Set<string>())
@@ -47,7 +52,7 @@ export function canUndoTurn(thread: MockThread, line: MockLine) {
   if (undoneOnce.has(thread.id)) return false
   const turn = lastTurn(thread)
   const lastReply = thread.lines.findLast((l) => l.role === 'assistant')
-  return turn.length > 1 && turn[0].author === ME && lastReply === line
+  return turn.length > 1 && turn[0].author === me() && lastReply === line
 }
 
 /**
@@ -64,6 +69,7 @@ const OUTWARD_TOOLS = new Set([
 
 /** What the last turn sent outside the thread, if anything; such a turn cannot be undone. */
 export function turnReachedOut(thread: MockThread): string[] {
+  if (threadsLive) return liveExchange(thread)?.outbound ?? []
   return lastTurn(thread).flatMap((line) =>
     (line.tools ?? []).filter((t) => OUTWARD_TOOLS.has(t.name)).map((t) => t.name)
   )
@@ -71,16 +77,44 @@ export function turnReachedOut(thread: MockThread): string[] {
 
 /** Changes in the last turn that someone made again since. */
 export function turnConflicts(thread: MockThread): MockChange[] {
+  if (threadsLive) return liveConflicts(thread.id)
   const runIds = new Set(compact(lastTurn(thread).map((l) => l.runId)))
   return (thread.runs ?? [])
     .filter((r) => runIds.has(r.id))
     .flatMap((r) => r.changes.filter((c) => c.changedSince))
 }
 
+/** How many places the last turn changed in the document, which undoing puts back. */
+export function turnChangeCount(thread: MockThread): number {
+  if (threadsLive) return liveExchange(thread)?.count ?? 0
+  const runIds = new Set(lastTurn(thread).map((l) => l.runId))
+  return (thread.runs ?? [])
+    .filter((r) => runIds.has(r.id))
+    .reduce((n, r) => n + r.changes.length, 0)
+}
+
+/** The live threads take the turn back for real; its message returns to the composer. */
+async function undoLiveTurn(thread: MockThread, which: 'all' | 'clean') {
+  try {
+    const { draft, layers } = await undoLive(thread, which === 'all')
+    mockUI.drafts.set(thread.id, draft)
+    const store = getActiveEditorStoreOrNull()
+    const ids = layers.filter((id) => store?.graph.getNode(id))
+    if (store && ids.length) store.select(ids)
+    undoneOnce.add(thread.id)
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error))
+  }
+}
+
 export function undoTurn(thread: MockThread, which: 'all' | 'clean') {
   if (turnReachedOut(thread).length) return
+  if (threadsLive) {
+    void undoLiveTurn(thread, which)
+    return
+  }
   const turn = lastTurn(thread)
-  const message = turn[0]
+  const message = turn.at(0)
   if (!message) return
   const runIds = new Set(compact(turn.map((l) => l.runId)))
   for (const run of thread.runs ?? []) {

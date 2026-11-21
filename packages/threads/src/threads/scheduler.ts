@@ -140,3 +140,20 @@ export function waitReason(reason: WaitReason): string {
   if (reason.kind === 'memory') return 'waiting: memory'
   return `waiting: rateLimit ${new Date(reason.until).toISOString()}`
 }
+
+/** Messages for threads running now, each sent as its thread's run ends (`mode: 'queue'`). */
+export function createMessageQueue() {
+  const waiting = new Map<string, (() => void)[]>()
+  return {
+    add(threadId: string, send: () => void) {
+      waiting.set(threadId, [...(waiting.get(threadId) ?? []), send])
+    },
+    /** The oldest message waiting for the thread, taken out of the line. */
+    next(threadId: string): (() => void) | undefined {
+      const line = waiting.get(threadId)
+      const send = line?.shift()
+      if (line?.length === 0) waiting.delete(threadId)
+      return send
+    }
+  }
+}

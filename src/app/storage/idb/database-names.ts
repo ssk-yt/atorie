@@ -10,6 +10,8 @@ export const APP_DATABASE_NAMES = {
   skills: 'open-pencil-skills',
   /** What thread messages carry: images, files, and large tool results, by SHA-256. */
   threadBlobs: 'openfigma-thread-blobs',
+  /** What each thread run changed in its document, by run, for taking the run back. */
+  threadRuns: 'openfigma-thread-runs',
   /** Written and deleted once per page, to learn whether the engine stores Blobs. */
   blobProbe: 'open-pencil-blob-probe'
 } as const

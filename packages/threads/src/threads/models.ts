@@ -39,3 +39,27 @@ export function pickEffort(requested: string | undefined, model: ModelOption | n
   if (!model || requested === undefined || model.efforts.includes(requested)) return requested
   return model.defaultEffort ?? model.efforts.at(0)
 }
+
+/**
+ * The models a runner offers, asked once (again after a failure), and the model and effort a run
+ * uses: the requested ones, or the nearest this machine has.
+ */
+export function createModelPicker(listOffered: () => Promise<ModelOption[]>) {
+  let offered: Promise<ModelOption[]> | null = null
+  async function list(): Promise<ModelOption[]> {
+    offered ??= listOffered().catch(() => {
+      offered = null
+      return []
+    })
+    return offered
+  }
+  async function pick(requested: string, effort: string | undefined) {
+    const { model, fallback } = pickModel(requested, await list())
+    return {
+      model: model?.id ?? requested,
+      effort: pickEffort(effort, model),
+      fallbackFrom: fallback ? requested : null
+    }
+  }
+  return { list, pick }
+}

@@ -258,7 +258,7 @@ function wire(client: CompanionClient) {
   if (wired === client) return
   const again = wired !== null
   wired = client
-  listen(client, refresh)
+  listen(client, refresh, () => room)
   followScheduler(client)
   void loadModels(client)
   void loadSkills(client)

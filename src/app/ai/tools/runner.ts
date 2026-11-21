@@ -22,7 +22,7 @@ import {
   recordAgentEdit
 } from '@/app/automation/execution/editor'
 import { acquireDocumentEdit } from '@/app/automation/execution/lock'
-import { markStepOwner } from '@/app/automation/execution/owners'
+import { markStepOwner, noteOwnedStep } from '@/app/automation/execution/owners'
 import type { EditorStore } from '@/app/editor/active-store'
 
 import { recordToolChange } from './changes/capture'
@@ -140,6 +140,8 @@ async function editAndRecord(
       // Still under the document's lock: a new step on top is this call's.
       const step = store.undo.peekUndo()
       if (call.owner && step && step !== undoBefore) markStepOwner(step, call.owner)
+      if (call.owner && recorded.change && !isEmptyDocumentChange(recorded.change))
+        noteOwnedStep(store, call.owner, recorded.change)
       if (reply && recorded.change) {
         await recordReplyCall(call, reply, recorded.change, undoBefore, viewPageId)
       }

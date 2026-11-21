@@ -1,9 +1,11 @@
 import type {
   OutgoingMessage,
   PermissionMode,
+  RunTrigger,
   ThreadNotification,
   ThreadRecord,
-  TranscriptLine
+  TranscriptLine,
+  Via
 } from '#threads/protocol/schema'
 import type {
   PermissionDecision,
@@ -27,6 +29,9 @@ export interface Turn {
   runId: string
   author: string
   message: OutgoingMessage
+  trigger: RunTrigger
+  /** Set for a message another thread's agent sent (04 §4.5). */
+  via?: Via
   mode: PermissionMode
   /** The person's own line is not in the transcript yet. */
   humanPending: boolean
@@ -160,7 +165,9 @@ export function createProcessIO(options: {
     const context = { cli: 'claude' as const, runId: turn.runId, tip: warm.tip }
     const shared = shareableLines(
       kept,
-      turn.humanPending ? { ...context, author: turn.author, attachments: turn.message } : context
+      turn.humanPending
+        ? { ...context, author: turn.author, attachments: turn.message, via: turn.via }
+        : context
     )
     warm.tip = shared.tip
     const lines = shared.lines

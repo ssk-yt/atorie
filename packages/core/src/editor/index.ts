@@ -44,6 +44,23 @@ export { DEFAULT_VIEWPORT_CHROME, type ViewportInsets } from './viewport/actions
 export { executeAtomicTool, type AtomicToolOptions } from './history/atomic-tool'
 export { isEmptyDocumentChange, type DocumentChange } from './history/document-change'
 export type { RecordEditOptions } from './history/edit'
+export {
+  combineRunChanges,
+  emptyRunChanges,
+  runChangeCount,
+  runChangesOf,
+  settleRunChanges,
+  type RunChanges,
+  type RunLayerChange,
+  type RunLayerSide,
+  type RunRecordChange
+} from './history/run-changes'
+export {
+  revertRunChanges,
+  type RevertConflict,
+  type RevertOptions,
+  type RevertResult
+} from './history/run-revert'
 export type { PageSnapshot } from './history/snapshot/page'
 export { graphFromDocumentChange, graphFromPageSnapshot } from './history/snapshot/graph'
 export type { ClipboardPayload, ClipboardSnapshot, CopyOptions } from './clipboard/copy'

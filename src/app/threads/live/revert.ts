@@ -1,0 +1,131 @@
+import { compact, uniq } from 'es-toolkit'
+
+import {
+  combineRunChanges,
+  emptyRunChanges,
+  revertRunChanges,
+  type RevertResult,
+  type RunChanges
+} from '@open-pencil/core'
+import type { OutgoingMessage, RunRecord, TranscriptLine } from '@open-pencil/threads/protocol'
+
+import { recordAgentEdit } from '@/app/automation/execution/editor'
+import { acquireDocumentEdit } from '@/app/automation/execution/lock'
+import type { EditorStore } from '@/app/editor/active-store'
+
+import type { ThreadsRoom } from './room'
+import { keptRunChanges, runningHere } from './runs'
+
+/** The last exchange of a thread (04 §4.4): a person's message and every line and run after it. */
+export interface Exchange {
+  message: TranscriptLine
+  runs: RunRecord[]
+  /** The layers and variables its runs changed. */
+  count: number
+  /** Tools its runs called that reach outside the thread; any of them keeps it from being undone. */
+  outbound: string[]
+  /** Why it cannot be taken back on this machine, worded for the person. */
+  blocked?: string
+}
+
+/** A person's own message: written by someone, not passed on from another thread. */
+function isPersonMessage(line: TranscriptLine): boolean {
+  return line.type === 'user' && line.author !== undefined && !line.via
+}
+
+/** The thread's last exchange, when `me` started it; someone else's exchange is theirs to undo. */
+export function lastExchange(room: ThreadsRoom, threadId: string, me: string): Exchange | null {
+  const lines = room.lines(threadId)
+  const start = lines.findLastIndex(isPersonMessage)
+  const message = lines.at(start)
+  if (start === -1 || !message || message.author !== me) return null
+  const runIds = uniq(compact(lines.slice(start).map((line) => line.runId)))
+  const runs = compact(runIds.map((id) => room.run(id)))
+  const exchange: Exchange = {
+    message,
+    runs,
+    count: runs.reduce((sum, run) => sum + run.changes.count, 0),
+    outbound: uniq(runs.flatMap((run) => run.outbound))
+  }
+  if (runs.length < runIds.length) exchange.blocked = 'このやり取りの記録がありません'
+  return exchange
+}
+
+/** What the exchange's runs changed, as one change; null when one ran on another machine. */
+async function exchangeChanges(exchange: Exchange): Promise<RunChanges | null> {
+  let combined = emptyRunChanges()
+  for (const run of exchange.runs) {
+    const changes = await keptRunChanges(run.id)
+    if (changes) combined = combineRunChanges(combined, changes)
+    else if (run.changes.count > 0) return null
+  }
+  return combined
+}
+
+/** Why the exchange cannot be taken back now, if it cannot. */
+function refusal(room: ThreadsRoom, threadId: string, exchange: Exchange | null): string | null {
+  if (!exchange) return '取り消せるのは、自分が送った最後のやり取りだけです'
+  if (exchange.blocked) return exchange.blocked
+  if (exchange.outbound.length > 0) return 'このやり取りは外へ送っているので取り消せません'
+  const state = room.thread(threadId)?.state
+  if (runningHere(threadId) || state === 'active' || state === 'pending')
+    return '実行中は取り消せません'
+  return null
+}
+
+/**
+ * What taking the exchange back would put back and what it would overwrite (`threads.revert`
+ * `dryRun`, 05 §6.3), or null when it cannot be taken back.
+ */
+export async function previewExchange(
+  store: EditorStore,
+  room: ThreadsRoom,
+  threadId: string,
+  me: string
+): Promise<RevertResult | null> {
+  const exchange = lastExchange(room, threadId, me)
+  if (refusal(room, threadId, exchange) || !exchange) return null
+  const changes = await exchangeChanges(exchange)
+  return changes ? revertRunChanges(store.graph, changes, { dryRun: true }) : null
+}
+
+/**
+ * Takes the thread's last exchange back (04 §4.4): the document changes its runs made, as one
+ * undo step, where nobody changed them since unless `force`; then its lines leave the transcript
+ * and its runs are marked undone. Returns the message that started it, for the composer.
+ */
+export async function revertExchange(
+  store: EditorStore,
+  room: ThreadsRoom,
+  threadId: string,
+  me: string,
+  force: boolean
+): Promise<{ message: OutgoingMessage; result: RevertResult }> {
+  const exchange = lastExchange(room, threadId, me)
+  const refused = refusal(room, threadId, exchange)
+  if (refused || !exchange) throw new Error(refused ?? '取り消せません')
+  const changes = await exchangeChanges(exchange)
+  if (!changes) throw new Error('このやり取りは別のマシンで動いたので、ここでは取り消せません')
+  const release = await acquireDocumentEdit(store)
+  let result: RevertResult
+  try {
+    result = await recordAgentEdit(
+      store,
+      { label: 'スレッドの取り消し', pageId: store.state.currentPageId },
+      () => revertRunChanges(store.graph, changes, { force }),
+      { afterStep: release }
+    )
+  } finally {
+    release()
+  }
+  for (const pageId of changes.pageIds)
+    if (store.graph.getNode(pageId)) store.runLayoutForNode(pageId)
+  store.requestRender()
+  const at = new Date().toISOString()
+  room.doc.transact(() => {
+    room.truncateLines(threadId, exchange.message.uuid)
+    for (const run of exchange.runs)
+      room.putRun({ ...run, reverted: { at, by: me, conflicts: result.conflicts.length } })
+  })
+  return { message: exchange.message.attachments ?? { text: '' }, result }
+}

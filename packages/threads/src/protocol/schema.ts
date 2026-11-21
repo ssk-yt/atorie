@@ -183,6 +183,17 @@ export const outgoingMessageSchema = v.object({
 })
 export type OutgoingMessage = v.InferOutput<typeof outgoingMessageSchema>
 
+/** Where a message from another thread came from, and how many agents passed it on (04 §4.5). */
+export const viaSchema = v.object({
+  thread: threadIdSchema,
+  hop: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100))
+})
+export type Via = v.InferOutput<typeof viaSchema>
+
+/** What started a run (04 §1.4): a person, a comment's mention, or another thread's message. */
+export const runTriggerSchema = v.picklist(['user', 'mention', 'message', 'resume'])
+export type RunTrigger = v.InferOutput<typeof runTriggerSchema>
+
 /** One line of a CLI's session as the threads share it (04 §1.3): the raw line, uninterpreted. */
 export const transcriptLineSchema = v.object({
   uuid: shortText(128),
@@ -190,6 +201,8 @@ export const transcriptLineSchema = v.object({
   type: v.picklist(['user', 'assistant', 'system', 'summary']),
   runId: v.optional(runIdSchema),
   author: v.optional(shortText(128)),
+  /** A message another thread's agent sent: from which thread, after how many hops. */
+  via: v.optional(viaSchema),
   ts: v.string(),
   raw: v.pipe(v.string(), v.maxLength(MAX_LINE_BYTES)),
   images: v.optional(v.array(shortText(64))),
@@ -205,6 +218,33 @@ export const transcriptLineSchema = v.object({
   )
 })
 export type TranscriptLine = v.InferOutput<typeof transcriptLineSchema>
+
+/**
+ * One run of a thread (04 §1.4), as the threads share it. What it changed in the document is
+ * kept on the machine that ran it, by run, since only the person who started a run takes it back
+ * there (05 §6.1); the record says how much that is.
+ */
+export const runRecordSchema = v.object({
+  id: runIdSchema,
+  threadId: threadIdSchema,
+  seq: v.number(),
+  trigger: runTriggerSchema,
+  startedBy: shortText(128),
+  startedAt: v.string(),
+  endedAt: v.optional(v.string()),
+  result: v.optional(v.picklist(['success', 'error', 'interrupted', 'maxTurns', 'budget'])),
+  changes: v.object({
+    /** The layers and variables it changed. */
+    count: v.number(),
+    steps: v.number(),
+    /** The peer whose machine keeps them. */
+    keptBy: shortText(128)
+  }),
+  /** Tools it called that reach outside the thread; a run with any cannot be taken back. */
+  outbound: v.array(shortText(64)),
+  reverted: v.optional(v.object({ at: v.string(), by: shortText(128), conflicts: v.number() }))
+})
+export type RunRecord = v.InferOutput<typeof runRecordSchema>
 
 export const agentDefSchema = v.object({
   id: agentIdSchema,
@@ -249,7 +289,9 @@ export const threadsCreateParamsSchema = v.object({
   title: shortText(200),
   author: shortText(128),
   firstMessage: outgoingMessageSchema,
-  settings: v.optional(runSettingsSchema)
+  settings: v.optional(runSettingsSchema),
+  trigger: v.optional(runTriggerSchema),
+  via: v.optional(viaSchema)
 })
 export type ThreadsCreateParams = v.InferOutput<typeof threadsCreateParamsSchema>
 
@@ -259,7 +301,10 @@ export const threadsSendParamsSchema = v.object({
   author: shortText(128),
   message: outgoingMessageSchema,
   settings: v.optional(runSettingsSchema),
-  mode: v.optional(v.picklist(['steer', 'queue']))
+  /** `queue`: a thread running now takes the message once its run ends, rather than refusing. */
+  mode: v.optional(v.picklist(['steer', 'queue'])),
+  trigger: v.optional(runTriggerSchema),
+  via: v.optional(viaSchema)
 })
 export type ThreadsSendParams = v.InferOutput<typeof threadsSendParamsSchema>
 
@@ -267,6 +312,12 @@ export const threadsInterruptParamsSchema = v.object({
   documentId: shortText(128),
   id: threadIdSchema
 })
+
+/**
+ * The app took a thread's last exchange back and cut its transcript there (03 §2.4
+ * `threads.rewind`): the thread's CLI ends, so the next run resumes from the shorter transcript.
+ */
+export const threadsRewindParamsSchema = threadsInterruptParamsSchema
 
 /** A layer as a message's table names it (`canvas.layers.read`, 03 §2.5). */
 export const layerSummarySchema = v.object({ id: v.string(), name: v.string(), type: v.string() })
@@ -338,7 +389,15 @@ export type ThreadNotification =
     }
   | {
       method: 'run.started'
-      params: { documentId: string; threadId: string; runId: string; cli: CLIName; model: string }
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        cli: CLIName
+        model: string
+        trigger: RunTrigger
+        startedBy: string
+      }
     }
   | {
       method: 'run.ended'
