@@ -4,7 +4,7 @@ import type { ToolDef } from '@open-pencil/core/tools'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
 import { answerRelayTool, RELAY_TOOLS } from './relay'
-import { liveRoom } from './session'
+import { liveRoom, threadAgentIdentity } from './session'
 
 /** The tools a thread's agent uses on threads (03 §1.2), answered here, not by Core. */
 export const THREAD_TOOLS: ReadonlySet<string> = new Set(['set_thread_summary', ...RELAY_TOOLS])
@@ -40,4 +40,21 @@ export async function answerThreadTool(
   if (input.state) next.endState = input.state
   room.putThread(next)
   return { ok: true }
+}
+
+/** Comment tools that write under an author's name. */
+const AUTHORED_COMMENT_TOOLS = new Set(['add_comment', 'reply_to_comment'])
+
+/**
+ * A thread's agent comments under its own name unless it gives one (03 §1.4), so the comment is
+ * marked as the agent's (`agent`, which Cloud shows for whom it wrote).
+ */
+export function withThreadAuthor(
+  chat: string,
+  toolName: string,
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  if (!AUTHORED_COMMENT_TOOLS.has(toolName) || typeof args.author === 'string') return args
+  const agent = threadAgentIdentity(chat)
+  return agent ? { ...args, author: agent.name } : args
 }

@@ -7,7 +7,7 @@ import { liveReplies } from '@open-pencil/scene-graph/comments'
 import { useCommentMessages, useCommonMessages } from '@open-pencil/vue/i18n'
 
 import type { MentionPerson } from '@/app/comments/mentions/links'
-import { appRuntimeConfig } from '@/app/runtime/config'
+import { threadsEnabled } from '@/app/threads/enabled'
 import CommentThreadLinks from '@/components/threads/CommentThreadLinks.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppDropdownMenuRoot from '@/components/ui/menu/AppDropdownMenuRoot.vue'
@@ -109,7 +109,7 @@ defineExpose({ focus: () => composer.value?.focus() })
         :at="thread.createdAt"
         :text="thread.text"
       />
-      <CommentThreadLinks v-if="appRuntimeConfig.mockThreads" :comment-id="thread.id" />
+      <CommentThreadLinks v-if="threadsEnabled" :comment-id="thread.id" />
       <CommentMessage
         v-for="entry in replies"
         :key="entry.id"

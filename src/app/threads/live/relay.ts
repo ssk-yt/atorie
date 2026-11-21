@@ -8,7 +8,7 @@ import type { MockLine } from '@/app/threads/mock/store'
 
 import { displayLines } from './display'
 import type { ThreadsRoom } from './room'
-import { companion } from './session'
+import { companionFor } from './session'
 
 /*
  * What a thread's agent does with other threads (03 §1.2, 04 §4.5): start one with another agent,
@@ -75,7 +75,7 @@ async function startThread(room: ThreadsRoom, caller: ThreadRecord, args: unknow
   const hop = nextHop(room, caller.id)
   const refused = pastHopLimit(room, caller, hop, agent.name)
   if (refused) return refused
-  const client = await companion()
+  const client = await companionFor(room.documentId)
   if (!client) return { error: 'The Companion is not connected.' }
   const id = `t_${randomHex(8)}`
   const firstLine = input.prompt.split('\n')[0] ?? ''
@@ -104,7 +104,7 @@ async function postToThread(room: ThreadsRoom, caller: ThreadRecord, args: unkno
   const hop = nextHop(room, caller.id)
   const refused = pastHopLimit(room, caller, hop, agentNameOf(room, target))
   if (refused) return refused
-  const client = await companion()
+  const client = await companionFor(room.documentId)
   if (!client) return { error: 'The Companion is not connected.' }
   try {
     await client.request('threads.send', {

@@ -17,7 +17,7 @@ import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { stepOwnerOf } from '@/app/automation/execution/owners'
 import { useLibraryService } from '@/app/libraries'
 import { noteThreadToolCall } from '@/app/threads/live/runs'
-import { answerThreadTool, THREAD_TOOLS } from '@/app/threads/live/tools'
+import { answerThreadTool, THREAD_TOOLS, withThreadAuthor } from '@/app/threads/live/tools'
 
 type FigmaFactory = (
   store: AutomationTarget['store'],
@@ -90,7 +90,7 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
       store,
       figma,
       def,
-      args: toolArgs,
+      args: session?.chat ? withThreadAuthor(session.chat, toolName, toolArgs) : toolArgs,
       reply: replyOf(target, session),
       owner: session ? stepOwnerOf(session) : undefined,
       signal

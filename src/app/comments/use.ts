@@ -25,6 +25,7 @@ import {
   updateCommentPreferences,
   type CommentPreferences
 } from '@/app/settings/preferences/store'
+import { startThreadsFromComment } from '@/app/threads/live/mentions'
 import { mockMentionPeople } from '@/app/threads/mock/mentions'
 
 import { commentsKeptElsewhere, followDocumentComments } from './document'
@@ -148,6 +149,12 @@ export const useComments = createGlobalState(() => {
     draft.value = null
     activeThreadId.value = thread.id
     mutate((current) => [...current, thread])
+    // A comment that names an agent starts its thread (03 §6).
+    void startThreadsFromComment(store, thread, {
+      id: thread.id,
+      text: body,
+      author: me.value.name
+    })
   }
 
   /** A dragged pin lands on whatever is under it now, as in Figma. */
@@ -168,6 +175,9 @@ export const useComments = createGlobalState(() => {
     if (!body || !canComment.value) return
     const entry = createCommentReply(me.value, body, now())
     update(threadId, (thread) => replyToCommentThread(thread, entry))
+    const store = documentComments.store()
+    const thread = threads.value.find((candidate) => candidate.id === threadId)
+    if (store && thread) void startThreadsFromComment(store, thread, { ...entry, text: body })
   }
 
   function setResolved(threadId: string, resolved: boolean) {

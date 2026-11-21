@@ -137,7 +137,10 @@ function pendingPermissionOf(threadId: string): MockThread['pendingPermission'] 
 function relations(record: ThreadRecord, lines: TranscriptLine[]): Partial<MockThread> {
   const origin = record.origin.kind === 'thread' ? record.origin.thread : undefined
   const starter = origin ? room?.thread(origin) : null
+  // Started from a comment: the comment as it reads now, for its card and the window.
+  const comment = record.origin.kind === 'comment' ? commentRef(record.origin.thread) : undefined
   return {
+    originComment: comment,
     startedBy: origin,
     parent: starter && room?.agent(starter.agent)?.orchestrates ? origin : undefined,
     hop: lines.findLast((line) => line.via)?.via?.hop ?? 0
@@ -340,6 +343,18 @@ export function useLiveThreads() {
 }
 
 /**
+ * The Companion, told this tab has the document open (`threads.subscribe`), so what it writes
+ * for the document's threads comes here; null when it cannot be reached.
+ */
+export async function companionFor(documentId: string): Promise<CompanionClient | null> {
+  const client = await companion()
+  if (!client) return null
+  if (!live.cursors.has(documentId)) await subscribe(client, documentId)
+  else await client.request('threads.subscribe', { documentId })
+  return client
+}
+
+/**
  * Sends a person's message (05 §5.6): a thread not sent yet is created in the document's threads
  * and its first run starts; a thread that exists gets its next turn.
  */
@@ -360,10 +375,8 @@ export async function sendLive(
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
   await opened.ready
-  const client = await companion()
+  const client = await companionFor(documentId)
   if (!client) throw new Error('Companion に接続できません')
-  if (!live.cursors.has(documentId)) await subscribe(client, documentId)
-  else await client.request('threads.subscribe', { documentId })
   const message: OutgoingMessage = {
     text,
     layers: layers.map((layer) => layer.id),

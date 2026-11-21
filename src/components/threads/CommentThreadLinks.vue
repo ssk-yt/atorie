@@ -2,7 +2,13 @@
 import { computed } from 'vue'
 
 import { useEditorStore } from '@/app/editor/active-store'
-import { mockUI, openThread, threadAnchorId, threadById } from '@/app/threads/mock/store'
+import {
+  MOCK_THREADS,
+  mockUI,
+  openThread,
+  threadAnchorId,
+  threadById
+} from '@/app/threads/mock/store'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
@@ -15,11 +21,13 @@ import StateMark from './StateMark.vue'
 const { commentId } = defineProps<{ commentId: string }>()
 const store = useEditorStore()
 
-const threads = computed(() =>
-  (mockUI.commentThreads.get(commentId) ?? [])
+const threads = computed(() => [
+  ...(mockUI.commentThreads.get(commentId) ?? [])
     .map((id) => threadById(id))
-    .filter((thread): thread is NonNullable<typeof thread> => !!thread)
-)
+    .filter((thread): thread is NonNullable<typeof thread> => !!thread),
+  // Live threads a mention in this comment started (05 §12.1).
+  ...MOCK_THREADS.filter((thread) => thread.originComment?.id === commentId && !thread.archived)
+])
 
 function open(id: string) {
   openThread(id)

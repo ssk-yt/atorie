@@ -2,8 +2,11 @@
 import { computed, reactive, ref } from 'vue'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
+import { startThreadsForOpenComments } from '@/app/threads/live/mentions'
 import { useLiveThreads } from '@/app/threads/live/session'
+import { liveMe } from '@/app/threads/live/undo'
 import { agentDefs, editAgent, threadConfig } from '@/app/threads/mock/agents'
 import { archiveWithUndo, restoreArchived } from '@/app/threads/mock/archive'
 import { flyToBounds } from '@/app/threads/mock/camera'
@@ -142,6 +145,23 @@ function startThread() {
   start(threadConfig.defaultAgent)
 }
 
+/** Every open comment without a thread gets one with the default agent (FR-D06). */
+const startingForComments = ref(false)
+async function startForOpenComments() {
+  if (!threadsLive || startingForComments.value) return
+  startingForComments.value = true
+  try {
+    const started = await startThreadsForOpenComments(store, liveMe())
+    toast.info(
+      started > 0
+        ? `未解決のコメント ${started} 件にスレッドを始めました`
+        : 'スレッドを始める未解決のコメントはありません'
+    )
+  } finally {
+    startingForComments.value = false
+  }
+}
+
 /**
  * A new thread with `agent`, always as a floating window: beside the selected layer (the camera
  * glides there), or in the middle of the view when nothing is selected. Its input takes the focus.
@@ -253,7 +273,10 @@ function open(thread: MockThread) {
         ><button
           aria-label="未解決コメントを全部スレッド化"
           type="button"
+          data-test-id="threads-start-for-comments"
           class="shrink-0 rounded p-1 text-muted hover:bg-hover hover:text-surface"
+          :disabled="startingForComments"
+          @click="startForOpenComments"
         >
           <icon-lucide-play class="size-3.5" aria-hidden="true" /></button
       ></Tip>
