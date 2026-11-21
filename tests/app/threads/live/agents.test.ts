@@ -30,7 +30,7 @@ describe('the Agents dialog on the document’s agents', () => {
     saveAgentLive(room, { ...designer, name: 'stylist', tools: ['read', 'code'] })
     const [agent] = room.agents()
     expect(room.agents()).toHaveLength(1)
-    expect(agent?.id).toBe(designer.id)
+    expect<string | undefined>(agent?.id).toBe(designer.id)
     expect(agent?.name).toBe('stylist')
     expect(agent?.abilities).toEqual(['read', 'codeLayers'])
   })

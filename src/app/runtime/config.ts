@@ -24,7 +24,7 @@ export function parseAppRuntimeConfig(search: string): AppRuntimeConfig {
     showRulers: !params.has('no-rulers'),
     collaborationTransport: params.get('collabTransport') === 'test' ? 'test' : 'default',
     collaborationRelayURL: params.get('collabRelay'),
-    mockThreads: import.meta.env.DEV && params.get('mock') === 'threads'
+    mockThreads: import.meta.env.DEV === true && params.get('mock') === 'threads'
   }
 }
 

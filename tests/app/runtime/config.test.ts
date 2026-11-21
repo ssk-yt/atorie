@@ -15,7 +15,8 @@ describe('app runtime configuration', () => {
       showChrome: false,
       showRulers: false,
       collaborationTransport: 'test',
-      collaborationRelayURL: 'ws://localhost:4000'
+      collaborationRelayURL: 'ws://localhost:4000',
+      mockThreads: false
     })
   })
 
@@ -27,7 +28,8 @@ describe('app runtime configuration', () => {
       showChrome: true,
       showRulers: true,
       collaborationTransport: 'default',
-      collaborationRelayURL: null
+      collaborationRelayURL: null,
+      mockThreads: false
     })
   })
 })
