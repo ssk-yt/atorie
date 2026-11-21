@@ -7,9 +7,12 @@ import { computed, ref, watch } from 'vue'
 
 import { useI18n } from '@open-pencil/vue/i18n'
 
-import { useEditorStore } from '@/app/editor/active-store'
+import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { useMotionTransition } from '@/app/shell/motion/transitions'
+import { threadsEnabled } from '@/app/threads/enabled'
+import { threadsAllowedIn } from '@/app/threads/live/access'
 import ChatPanel from '@/components/chat/ChatPanel.vue'
+import ThreadsPanel from '@/components/threads/ThreadsPanel.vue'
 import {
   DRAWER_SPRING_DAMPING,
   DRAWER_SPRING_STIFFNESS,
@@ -26,12 +29,16 @@ import LayerTree from './LayerTree/LayerTree.vue'
 import PagesPanel from './PagesPanel.vue'
 
 type Snap = 'closed' | 'half' | 'full'
-type DrawerTab = 'layers' | 'design' | 'code' | 'ai'
+type DrawerTab = 'layers' | 'design' | 'threads' | 'code' | 'ai'
 
 const store = useEditorStore()
 const { settings, panels } = useI18n()
 
 const headerRef = ref<HTMLElement | null>(null)
+const activeStore = useActiveEditorStoreRef()
+// The document's threads, where they run and the document is not one shown to view (07 §6 3-4).
+const threadsTab = computed(() => threadsEnabled && threadsAllowedIn(activeStore.value))
+const threadsOpen = ref(false)
 
 const { height: headerH } = useElementSize(headerRef, { width: 0, height: 56 })
 const { height: windowH } = useWindowSize()
@@ -44,12 +51,15 @@ const snap = computed({
 })
 
 function getDrawerTab(): DrawerTab {
+  if (threadsOpen.value && threadsTab.value) return 'threads'
   if (store.state.activeRibbonTab === 'code') return 'code'
   if (store.state.activeRibbonTab === 'ai') return 'ai'
   return store.state.panelMode === 'design' ? 'design' : 'layers'
 }
 
 function setDrawerTab(tab: DrawerTab) {
+  threadsOpen.value = tab === 'threads'
+  if (tab === 'threads') return
   if (tab === 'code' || tab === 'ai') {
     store.state.activeRibbonTab = tab
     return
@@ -156,6 +166,17 @@ const drawerTransition = useMotionTransition({
             <icon-lucide-sliders-horizontal class="size-4" />
           </TabsTrigger>
 
+          <TabsTrigger
+            v-if="threadsTab"
+            data-test-id="mobile-ribbon-threads"
+            value="threads"
+            aria-label="スレッド"
+            class="flex h-full cursor-pointer items-center justify-center gap-1.5 px-4 text-xs transition-colors outline-none select-none data-[state=active]:text-primary"
+            @click="toggleTab('threads')"
+          >
+            <icon-lucide-messages-square class="size-4" />
+          </TabsTrigger>
+
           <div class="flex-1" />
 
           <TabsTrigger
@@ -195,6 +216,16 @@ const drawerTransition = useMotionTransition({
             <!-- The Comment tool turns the properties into the comments list, as on desktop. -->
             <CommentsPanel v-if="store.state.activeTool === 'COMMENT'" />
             <DesignPanel v-else />
+          </div>
+        </TabsContent>
+
+        <TabsContent
+          v-if="threadsTab"
+          value="threads"
+          class="mt-0 h-full data-[state=inactive]:hidden"
+        >
+          <div data-test-id="mobile-drawer-threads" class="flex h-full flex-col">
+            <ThreadsPanel />
           </div>
         </TabsContent>
 

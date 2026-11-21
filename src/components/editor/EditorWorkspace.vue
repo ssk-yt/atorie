@@ -18,6 +18,7 @@ import { loadEditorLayout, saveEditorLayout } from '@/app/shell/layout-storage'
 import { appMenuShortcut } from '@/app/shell/menu/shortcut'
 import { remToPx } from '@/app/shell/root-font-size'
 import type { Tab } from '@/app/tabs'
+import { threadsEnabled } from '@/app/threads/enabled'
 import CanvasSplitRoot from '@/components/canvas/CanvasSplitRoot.vue'
 import FloatingChat from '@/components/chat/FloatingChat.vue'
 import CollabPanel from '@/components/collab-panel/CollabPanel.vue'
@@ -31,6 +32,7 @@ import MobileHud from '@/components/MobileHud/MobileHud.vue'
 import PropertiesPanel from '@/components/PropertiesPanel.vue'
 import StatusesDialog from '@/components/statuses/StatusesDialog.vue'
 import MockSceneBar from '@/components/threads/MockSceneBar.vue'
+import ThreadMobileSheet from '@/components/threads/ThreadMobileSheet.vue'
 import EditorToolbar from '@/components/toolbar/EditorToolbar.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import VariablesDialog from '@/components/variables/VariablesDialog.vue'
@@ -267,6 +269,7 @@ const { pending: roomPending } = useRoomActions()
       <EditorToolbar />
     </div>
     <MobileDrawer />
+    <ThreadMobileSheet v-if="threadsEnabled" />
   </div>
 
   <div v-else :key="'bare-' + tab.id" class="flex flex-1 overflow-hidden">

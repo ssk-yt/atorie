@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
+import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
@@ -170,6 +171,7 @@ const working = computed(() => {
   return out
 })
 
+const { isMobile } = useViewportKind()
 const windows = computed(() =>
   [...mockUI.openWindows]
     .map((id) => threadById(id))
@@ -357,7 +359,8 @@ function startDrag(event: PointerEvent, threadId: string) {
       </template>
 
       <!-- Floating windows -->
-      <TransitionGroup :css="false" @enter="onWindowEnter" @leave="onWindowLeave">
+      <!-- On a phone an open thread fills the screen instead (ThreadMobileSheet) -->
+      <TransitionGroup v-if="!isMobile" :css="false" @enter="onWindowEnter" @leave="onWindowLeave">
         <div
           v-for="w in windows"
           :key="w.thread.id"
