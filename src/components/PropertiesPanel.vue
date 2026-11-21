@@ -10,7 +10,6 @@ import { useAIChat } from '@/app/ai/chat/use'
 import { isVersionHistoryOpen } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { countIssues } from '@/app/editor/design-check/issues'
-import { appRuntimeConfig } from '@/app/runtime/config'
 import { threadsEnabled } from '@/app/threads/enabled'
 import { anim } from '@/app/threads/mock/anim'
 import { dockedThreadIds, dockIds } from '@/app/threads/mock/store'
@@ -34,8 +33,8 @@ const checkMessages = useDesignCheckMessages()
 const store = useEditorStore()
 
 const tabStyles = propertiesTabs()
-const mockThreads = appRuntimeConfig.mockThreads
-const dockHasThreads = computed(() => mockThreads && dockedThreadIds().length > 0)
+// Threads docked in the panel, for the mock and for real alike (fork, 05 §7.1).
+const dockHasThreads = computed(() => threadsEnabled && dockedThreadIds().length > 0)
 // The animation console, for the mock's board and for code layers alike (fork, 05 §10.3).
 const dockHasAnims = computed(() => threadsEnabled && dockIds(anim.dock).length > 0)
 /** Tabs that come and go with what they hold, tinted light blue to say so. */
@@ -51,7 +50,8 @@ const lints = computed(() => resolveEditorProfile(store.state).lint)
 // A board opened on the Lint tab shows Design instead.
 watchEffect(() => {
   if (!lints.value && activeTab.value === 'lint') activeTab.value = 'design'
-  if (mockThreads && !dockHasThreads.value && activeTab.value === 'ai') activeTab.value = 'design'
+  if (threadsEnabled && !dockHasThreads.value && activeTab.value === 'ai')
+    activeTab.value = 'design'
   if (threadsEnabled && !dockHasAnims.value && activeTab.value === 'anim')
     activeTab.value = 'design'
 })
@@ -71,7 +71,7 @@ const problemCount = computed(() => {
     class="relative flex min-w-0 flex-1 flex-col overflow-hidden border-s border-border bg-panel"
     style="contain: paint layout style"
   >
-    <DockDropGuide v-if="mockThreads" />
+    <DockDropGuide v-if="threadsEnabled" />
     <CloudVersionHistory v-if="history" />
     <CommentsPanel v-else-if="commenting" />
     <TabsRoot
@@ -105,7 +105,7 @@ const problemCount = computed(() => {
           <span :class="tabStyles.label()">アニメーション</span>
         </TabsTrigger>
         <TabsTrigger
-          v-if="!mockThreads"
+          v-if="!threadsEnabled"
           value="ai"
           data-test-id="properties-tab-ai"
           :class="tabStyles.trigger()"

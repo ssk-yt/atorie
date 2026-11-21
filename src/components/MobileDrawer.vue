@@ -53,7 +53,7 @@ const snap = computed({
 function getDrawerTab(): DrawerTab {
   if (threadsOpen.value && threadsTab.value) return 'threads'
   if (store.state.activeRibbonTab === 'code') return 'code'
-  if (store.state.activeRibbonTab === 'ai') return 'ai'
+  if (store.state.activeRibbonTab === 'ai' && !threadsTab.value) return 'ai'
   return store.state.panelMode === 'design' ? 'design' : 'layers'
 }
 
@@ -188,7 +188,9 @@ const drawerTransition = useMotionTransition({
             <icon-lucide-code class="size-4" />
           </TabsTrigger>
 
+          <!-- The upstream AI chat gives way to threads where they run (fork, 05 §7.1). -->
           <TabsTrigger
+            v-if="!threadsTab"
             data-test-id="mobile-ribbon-ai"
             value="ai"
             class="flex h-full cursor-pointer items-center justify-center px-3 transition-colors outline-none select-none data-[state=active]:text-primary"
@@ -235,7 +237,7 @@ const drawerTransition = useMotionTransition({
           </div>
         </TabsContent>
 
-        <TabsContent value="ai" class="mt-0 h-full data-[state=inactive]:hidden">
+        <TabsContent v-if="!threadsTab" value="ai" class="mt-0 h-full data-[state=inactive]:hidden">
           <div data-test-id="mobile-drawer-ai" class="flex h-full flex-col">
             <ChatPanel />
           </div>
