@@ -105,3 +105,17 @@ test('an agent the person picked to follow keeps its followers while it rests', 
   agent.update({ status: 'idle', cursor: undefined })
   expect(following(store)).toEqual({ kind: 'agent', agentId: agent.id })
 })
+
+test('a thread’s agent works in the background: Follow agents leaves it, choosing it still follows', () => {
+  const { store, pageId } = setup()
+  const red = { r: 1, g: 0, b: 0, a: 1 }
+  const agent = addAgent(store, 'mcp', undefined, {
+    name: 'designer',
+    color: red,
+    background: true
+  })
+  agent.update({ status: 'editing', cursor: { x: 10, y: 10, pageId } })
+  expect(following(store)).toBeNull()
+  follow(store, { kind: 'agent', agentId: agent.id })
+  expect(following(store)).toEqual({ kind: 'agent', agentId: agent.id })
+})

@@ -56,6 +56,11 @@ interface Presence {
   autoFollowed: string | null
   /** The color each of our agents wears outside a room, which it keeps while others come and go. */
   colors: Map<string, Color>
+  /**
+   * Our agents that work in the background, a thread's (fork): Follow agents leaves them be, as
+   * several run at once while the person works elsewhere; they can still be followed by choice.
+   */
+  background: Set<string>
 }
 
 const presences = new WeakMap<EditorStore, Presence>()
@@ -73,7 +78,8 @@ export function presenceOf(store: EditorStore): Presence {
     moving: false,
     declined: new Set(),
     autoFollowed: null,
-    colors: new Map()
+    colors: new Map(),
+    background: new Set()
   }
   presences.set(store, presence)
   store.onEditorEvent('page:changed', () => {
@@ -211,7 +217,9 @@ function isWorking(agent: AgentPresence): boolean {
  */
 function autoFollow(store: EditorStore): void {
   const presence = presenceOf(store)
-  const working = presence.agents.value.filter(isWorking)
+  const working = presence.agents.value.filter(
+    (agent) => isWorking(agent) && !presence.background.has(agent.id)
+  )
   for (const id of presence.declined) {
     if (!working.some((agent) => agent.id === id)) presence.declined.delete(id)
   }
@@ -402,7 +410,7 @@ export function addAgent(
   store: EditorStore,
   kind: AgentKind,
   model?: string,
-  identity?: { name: string; color: Color }
+  identity?: { name: string; color: Color; background?: boolean }
 ): AgentHandle {
   const presence = presenceOf(store)
   const taken = new Set([
@@ -417,6 +425,7 @@ export function addAgent(
     status: 'idle'
   }
   presence.colors.set(agent.id, identity?.color ?? freeColor(presence))
+  if (identity?.background) presence.background.add(agent.id)
   presence.agents.value = [...presence.agents.value, agent]
   const current = () => presence.agents.value.find((entry) => entry.id === agent.id)
   const replace = (next: AgentPresence | null) => {
@@ -424,7 +433,10 @@ export function addAgent(
     presence.agents.value = next
       ? agents.map((entry) => (entry.id === agent.id ? next : entry))
       : agents.filter((entry) => entry.id !== agent.id)
-    if (!next) presence.colors.delete(agent.id)
+    if (!next) {
+      presence.colors.delete(agent.id)
+      presence.background.delete(agent.id)
+    }
     refreshCursors(store)
   }
   return {

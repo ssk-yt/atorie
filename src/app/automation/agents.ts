@@ -92,6 +92,12 @@ function findAgent(store: EditorStore, session: AgentSession): SessionAgent | un
   return undefined
 }
 
+/** A thread's agent as presence shows it: by its thread's name and color, in the background. */
+function threadPresence(chat: string | undefined) {
+  const identity = chat ? threadAgentIdentity(chat) : null
+  return identity ? { ...identity, background: true } : undefined
+}
+
 function sessionAgent(store: EditorStore, session: AgentSession): SessionAgent {
   let agent = findAgent(store, session)
   if (!agent) {
@@ -104,7 +110,7 @@ function sessionAgent(store: EditorStore, session: AgentSession): SessionAgent {
         store,
         session.kind,
         session.client || undefined,
-        session.chat ? (threadAgentIdentity(session.chat) ?? undefined) : undefined
+        threadPresence(session.chat)
       ),
       kind: session.kind,
       replies: ++replyTokens
