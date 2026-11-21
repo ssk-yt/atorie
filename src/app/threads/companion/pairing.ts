@@ -1,0 +1,50 @@
+import { useLocalStorage } from '@vueuse/core'
+import * as v from 'valibot'
+
+/*
+ * A Companion on this machine, paired with the editor (fork): the Companion a person runs on
+ * their own computer (`openfigma-companion`) opens the editor with its port and token after `#`,
+ * which the editor keeps and takes out of the address. On that computer threads then run with
+ * its own Claude Code, rather than the one beside the server the editor is opened from.
+ */
+
+const PAIRING = /(?:^#|&)openfigma-companion=(\d{4,5})\.([0-9a-f]{64})(?:&|$)/
+
+const pairedSchema = v.object({
+  port: v.pipe(v.number(), v.integer(), v.minValue(1024), v.maxValue(65535)),
+  token: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/))
+})
+
+export type PairedCompanion = v.InferOutput<typeof pairedSchema>
+
+const stored = useLocalStorage<string | null>('openfigma:companion', null)
+
+/** Takes a pairing from the address, once, at start, so the token does not stay in it. */
+function takePairing() {
+  const match = PAIRING.exec(location.hash)
+  if (!match) return
+  stored.value = JSON.stringify({ port: Number(match[1]), token: match[2] })
+  history.replaceState(history.state, '', `${location.pathname}${location.search}`)
+}
+takePairing()
+
+/** The Companion paired with this browser, or null when none was. */
+export function pairedCompanion(): PairedCompanion | null {
+  if (!stored.value) return null
+  const parsed = v.safeParse(v.pipe(v.string(), v.parseJson(), pairedSchema), stored.value)
+  return parsed.success ? parsed.output : null
+}
+
+/** Forgets the paired Companion, so this browser uses the server's again. */
+export function forgetPairedCompanion() {
+  stored.value = null
+}
+
+/** The editor's MCP server as an agent on this machine reaches it over HTTP. */
+export function editorMCP(): { mcpUrl: string; mcpToken: string | null } | null {
+  const server = __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__
+  if (!server) return null
+  const url = new URL(server)
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/mcp`
+  return { mcpUrl: url.toString(), mcpToken: __OPENPENCIL_LOCAL_AUTOMATION_TOKEN__ }
+}

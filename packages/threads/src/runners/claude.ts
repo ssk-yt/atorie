@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os'
 
 import type { ModelOption } from '#threads/protocol/schema'
-import { BUNDLED_PLUGIN } from '#threads/threads/skills'
+import { pluginPath } from '#threads/threads/skills'
 import {
   query,
   type EffortLevel,
@@ -227,7 +227,7 @@ function queryOptions(
     settings: { disableClaudeAiConnectors: true },
     includePartialMessages: true,
     // OpenFigma's own skills, and only those the agent turns on (04 §3.3).
-    plugins: [{ type: 'local', path: BUNDLED_PLUGIN, skipMcpDiscovery: true }],
+    plugins: [{ type: 'local', path: pluginPath(), skipMcpDiscovery: true }],
     skills: input.skills,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },
     tools: BUILT_IN_TOOLS,

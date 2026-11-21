@@ -1,6 +1,7 @@
 import { claudeStatus } from '#threads/clis/claude'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
+  companionUseEditorParamsSchema,
   helloParamsSchema,
   modelsListParamsSchema,
   permissionRespondParamsSchema,
@@ -71,6 +72,10 @@ export function createCompanion(options: CompanionOptions = {}) {
     clis = detectCLIs()
     return clis
   }
+  // The MCP server the agents edit through: the one the Companion was started with, or else the
+  // one the app says its editor uses (`companion.useEditor`), as on a person's own machine.
+  const ownMCP = options.mcp ?? null
+  let mcp = ownMCP
   const connections = new Set<Connection>()
   const writers = new Map<string, Connection>()
   const subscribers = new Map<string, Set<Connection>>()
@@ -86,9 +91,11 @@ export function createCompanion(options: CompanionOptions = {}) {
           for (const connection of connections) connection.notify(notification.method, params)
         },
         workRoot: options.workRoot ?? '/tmp/openfigma-threads',
-        mcp: options.mcp ?? null,
+        get mcp() {
+          return mcp
+        },
         cliStatus: async () => (await currentCLIs()).claude,
-        readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(options.mcp ?? null),
+        readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(() => mcp),
         store: options.store,
         permissionTimeoutMs: options.permissionTimeoutMs,
         get peer() {
@@ -128,6 +135,15 @@ export function createCompanion(options: CompanionOptions = {}) {
           clis: await currentCLIs(),
           limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL }
         }
+      }
+    ],
+    [
+      'companion.useEditor',
+      (params) => {
+        const editor = parse(companionUseEditorParamsSchema, params)
+        if (ownMCP) return { using: 'own' }
+        mcp = { url: editor.mcpUrl, token: editor.mcpToken }
+        return { using: 'editor' }
       }
     ],
     [

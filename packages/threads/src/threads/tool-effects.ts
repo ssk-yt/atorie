@@ -29,12 +29,19 @@ export async function readOnlyTools(mcp: {
   }
 }
 
-/** Asks the server once and keeps the answer; asks again after a failure. */
-export function cachedReadOnlyTools(mcp: { url: string; token: string | null } | null) {
+/**
+ * Asks the server once and keeps the answer; asks again after a failure, or once the server is
+ * another (an app tells a Companion started without one where its editor's server is).
+ */
+export function cachedReadOnlyTools(mcp: () => { url: string; token: string | null } | null) {
   let known: Promise<Set<string> | null> | null = null
+  let askedOf: string | null = null
   return async (): Promise<Set<string> | null> => {
-    if (!mcp) return null
-    known ??= readOnlyTools(mcp)
+    const server = mcp()
+    if (!server) return null
+    if (askedOf !== server.url) known = null
+    askedOf = server.url
+    known ??= readOnlyTools(server)
     const tools = await known
     if (!tools) known = null
     return tools

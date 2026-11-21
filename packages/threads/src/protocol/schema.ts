@@ -38,6 +38,15 @@ export const helloParamsSchema = v.object({
 })
 export type HelloParams = v.InferOutput<typeof helloParamsSchema>
 
+/**
+ * Where the app's editor serves OpenPencil's MCP tools, for a Companion started without a server
+ * of its own (`companion.useEditor`), such as one on a person's own machine beside a remote editor.
+ */
+export const companionUseEditorParamsSchema = v.object({
+  mcpUrl: v.pipe(v.string(), v.url(), v.maxLength(500)),
+  mcpToken: v.nullable(v.pipe(v.string(), v.maxLength(500)))
+})
+
 export const cliStatusSchema = v.object({
   found: v.boolean(),
   version: v.optional(v.string()),

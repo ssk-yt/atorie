@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -8,6 +9,7 @@ import { echoScript } from '#threads/runners/echo-script'
 import { scriptedRunner } from '#threads/runners/scripted'
 import { startCompanionServer } from '#threads/server/socket'
 import { openStore } from '#threads/store/db'
+import { preparePlugin } from '#threads/threads/skills'
 
 import { randomHex } from '@open-pencil/std/random'
 import { DAY_MS } from '@open-pencil/std/timing'
@@ -15,12 +17,37 @@ import { DAY_MS } from '@open-pencil/std/timing'
 /** Printed once on stdout when the Companion listens; the app reads the port and token from it. */
 export const READY_PREFIX = 'openfigma-threads-ready'
 
-const requestedPort = Number(process.env.OPENFIGMA_THREADS_PORT ?? 0)
-const token = process.env.OPENFIGMA_THREADS_TOKEN || randomHex(32)
 const dataRoot =
   process.env.OPENFIGMA_THREADS_DATA ||
   join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'openfigma')
+/**
+ * The editor a Companion on a person's own machine serves (`openfigma-companion.exe`): set, it
+ * listens on a fixed port with a token kept across starts, opens the editor to pair with it, and
+ * takes the editor's MCP server from the app. Unset, the dev server started it and says all.
+ */
+const editorURL = process.env.OPENFIGMA_EDITOR_URL
+/** The port a Companion on a person's own machine listens on, which the editor pairs with. */
+const OWN_MACHINE_PORT = 28491
+
+/** This machine's Companion token, made once and kept, so the editor stays paired. */
+function keptToken(): string {
+  const file = join(dataRoot, 'companion-token')
+  if (existsSync(file)) {
+    const kept = readFileSync(file, 'utf8').trim()
+    if (/^[0-9a-f]{64}$/.test(kept)) return kept
+  }
+  const made = randomHex(32)
+  mkdirSync(dataRoot, { recursive: true })
+  writeFileSync(file, made, { mode: 0o600 })
+  return made
+}
+
+const requestedPort = Number(
+  process.env.OPENFIGMA_THREADS_PORT ?? (editorURL ? OWN_MACHINE_PORT : 0)
+)
+const token = process.env.OPENFIGMA_THREADS_TOKEN || (editorURL ? keptToken() : randomHex(32))
 const mcpURL = process.env.OPENFIGMA_MCP_URL
+await preparePlugin(dataRoot)
 // This machine's own record (06 §3), cleaned on start and once a day.
 const store = openStore(join(dataRoot, 'threads.db'))
 store.sessions.settle()
@@ -33,7 +60,11 @@ const companion = createCompanion({
     ? scriptedRunner(echoScript, {
         startMs: Number(process.env.OPENFIGMA_THREADS_SCRIPT_START_MS ?? 0)
       })
-    : claudeRunner(),
+    : claudeRunner({
+        // A compiled Companion has no Claude Code of its own inside: it runs the one installed.
+        executable:
+          process.env.OPENFIGMA_CLAUDE_PATH || (editorURL ? Bun.which('claude') : null) || undefined
+      }),
   // The stand-in is always there and logged in, wherever Claude Code is or is not.
   ...(scripted
     ? {
@@ -65,6 +96,23 @@ process.stdout.write(`${JSON.stringify({ ready: READY_PREFIX, port: server.port,
 process.stderr.write(
   `[threads] listening on ws://127.0.0.1:${server.port}${mcpURL ? `, agents edit through ${mcpURL}` : ''}\n`
 )
+
+/** Opens the editor, which pairs with this Companion from what follows `#`, then forgets it. */
+function openEditor(url: string) {
+  const pairing = `${url.replace(/\/$/, '')}/#openfigma-companion=${server.port}.${token}`
+  const opener: Partial<Record<NodeJS.Platform, string[]>> = {
+    win32: ['cmd', '/c', 'start', ''],
+    darwin: ['open']
+  }
+  const command = [...(opener[process.platform] ?? ['xdg-open']), pairing]
+  try {
+    Bun.spawn(command, { stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' })
+    process.stderr.write(`[threads] opening ${url} to pair with it; keep this window open\n`)
+  } catch {
+    process.stderr.write(`[threads] open this in your browser to pair with it: ${pairing}\n`)
+  }
+}
+if (editorURL) openEditor(editorURL)
 
 const shutdown = async () => {
   clearInterval(cleanup)

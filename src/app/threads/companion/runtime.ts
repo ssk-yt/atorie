@@ -13,6 +13,7 @@ import {
 import { DATA_HANDLERS } from '@/app/threads/live/data-handlers'
 
 import { connectCompanion, type CompanionClient } from './client'
+import { editorMCP, pairedCompanion } from './pairing'
 
 /** Where the dev server forwards to the Companion it started (`vite/threads.ts`). */
 const DEV_COMPANION_PATH = '/__threads'
@@ -61,19 +62,25 @@ function reconnectLater(identity: { peerId: string; userName: string }) {
 const DEV_TOKEN: string | null =
   typeof __OPENFIGMA_THREADS_TOKEN__ === 'string' ? __OPENFIGMA_THREADS_TOKEN__ : null
 
-/** The Companion this page can reach, or null when none was started for it. */
-function companionEndpoint(): { url: string; token: string } | null {
+/**
+ * The Companion this page can reach, or null when none was started for it: one paired on this
+ * machine first (`pairing.ts`), else the one the dev server started.
+ */
+function companionEndpoint(): { url: string; token: string; own: boolean } | null {
+  const paired = pairedCompanion()
+  if (paired) return { url: `ws://127.0.0.1:${paired.port}`, token: paired.token, own: true }
   if (DEV_TOKEN === null) return null
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   return {
     url: `${scheme}://${location.host}${DEV_COMPANION_PATH}`,
-    token: DEV_TOKEN
+    token: DEV_TOKEN,
+    own: false
   }
 }
 
-/** Whether this build can reach a Companion at all (the dev server starts one). */
+/** Whether this page can reach a Companion at all: one paired here, or the dev server's. */
 export function companionConfigured(): boolean {
-  return DEV_TOKEN !== null
+  return pairedCompanion() !== null || DEV_TOKEN !== null
 }
 
 /**
@@ -100,7 +107,9 @@ export async function startCompanion(identity: {
       () => {
         client = null
         companionRuntime.status = 'unavailable'
-        companionRuntime.reason = 'Companion との接続が切れました'
+        companionRuntime.reason = endpoint.own
+          ? 'このパソコンの Companion との接続が切れました。openfigma-companion が動いているか確かめてください'
+          : 'Companion との接続が切れました'
         reconnectLater(identity)
       },
       DATA_HANDLERS
@@ -113,6 +122,9 @@ export async function startCompanion(identity: {
       documentIds: []
     })
     companionRuntime.hello = v.parse(helloResultSchema, answer)
+    // A Companion on this machine edits through the editor's own MCP server, wherever it is.
+    const mcp = endpoint.own ? editorMCP() : null
+    if (mcp) await connected.request('companion.useEditor', mcp)
     companionRuntime.status = 'connected'
     companionRuntime.reason = null
     client = connected
@@ -123,10 +135,18 @@ export async function startCompanion(identity: {
     const mismatch = error instanceof RPCError && error.code === RPC_ERROR.protocolMismatch
     companionRuntime.status = mismatch ? 'mismatch' : 'unavailable'
     const detail = error instanceof Error ? error.message : String(error)
-    companionRuntime.reason = mismatch ? 'アプリと Companion の版が合いません' : detail
+    companionRuntime.reason = failureReason(mismatch, endpoint.own, detail)
     reconnectLater(identity)
     return null
   }
+}
+
+/** Why connecting failed, as the status's hover text says it. */
+function failureReason(mismatch: boolean, own: boolean, detail: string): string {
+  if (mismatch) return 'アプリと Companion の版が合いません'
+  if (own)
+    return `このパソコンの Companion に繋がりません。openfigma-companion を起動してください(${detail})`
+  return detail
 }
 
 /** The connection to the Companion, once `startCompanion` has made it. */

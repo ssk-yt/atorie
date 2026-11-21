@@ -1,9 +1,36 @@
-import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { PLUGIN_FILES } from '#threads/plugin/files'
 
 /** The skills OpenFigma ships to its agents, as a Claude Code plugin (04 §3.3). */
 export const BUNDLED_PLUGIN = fileURLToPath(new URL('../plugin', import.meta.url))
+
+/** Where the plugin is: beside the source, or where `preparePlugin` wrote it out. */
+let pluginRoot = BUNDLED_PLUGIN
+
+export function pluginPath(): string {
+  return pluginRoot
+}
+
+/**
+ * Makes sure Claude Code has a plugin folder to read. A Companion run from the repository has
+ * one beside its source; one compiled into a single executable has only the files inside it, so
+ * it writes them under `dataRoot` and uses that copy, written afresh on every start.
+ */
+export async function preparePlugin(dataRoot: string): Promise<string> {
+  const beside = await stat(join(BUNDLED_PLUGIN, 'skills')).catch(() => null)
+  if (beside?.isDirectory()) return pluginRoot
+  const root = join(dataRoot, 'plugin')
+  for (const [path, text] of Object.entries(PLUGIN_FILES)) {
+    const file = join(root, path)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, text)
+  }
+  pluginRoot = root
+  return root
+}
 /** The plugin's name, which qualifies its skills for the CLI (`openfigma:review`). */
 const PLUGIN_NAME = 'openfigma'
 
@@ -22,7 +49,7 @@ function field(text: string, name: string): string | undefined {
 }
 
 /** The bundled skills, read from the plugin (03 §2.4 `skills.list`). */
-export async function bundledSkills(root = BUNDLED_PLUGIN): Promise<SkillInfo[]> {
+export async function bundledSkills(root = pluginPath()): Promise<SkillInfo[]> {
   const folder = join(root, 'skills')
   const names = await readdir(folder).catch(() => [])
   const skills: SkillInfo[] = []

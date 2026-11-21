@@ -58,6 +58,7 @@ export {
   type TranscriptLine,
   type Via,
   cliStatusSchema,
+  companionUseEditorParamsSchema,
   helloParamsSchema,
   helloResultSchema,
   registerFrameSchema,

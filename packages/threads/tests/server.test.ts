@@ -138,3 +138,25 @@ describe('Companion socket', () => {
     expect(await next()).toMatchObject({ id: null, error: { code: -32700 } })
   })
 })
+
+describe('companion.useEditor', () => {
+  const call = (options: Parameters<typeof createCompanion>[0], params: unknown) => {
+    const method = createCompanion(options).methods.get('companion.useEditor')
+    if (!method) throw new Error('no companion.useEditor')
+    return method(params, null as never)
+  }
+  const EDITOR = { mcpUrl: 'https://editor.example:28492/__mcp/mcp', mcpToken: 'token' }
+
+  test('a Companion started without an MCP server takes the editor’s', async () => {
+    expect(await call({}, EDITOR)).toEqual({ using: 'editor' })
+  })
+
+  test('a Companion started with its own keeps it', async () => {
+    const own = { mcp: { url: 'http://127.0.0.1:7600/mcp', token: null } }
+    expect(await call(own, EDITOR)).toEqual({ using: 'own' })
+  })
+
+  test('an address that is not a URL is refused', () => {
+    expect(() => call({}, { mcpUrl: 'not a url', mcpToken: null })).toThrow('Invalid params')
+  })
+})
