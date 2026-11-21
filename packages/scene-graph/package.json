@@ -57,6 +57,12 @@
       "import": "./dist/color/index.js",
       "default": "./dist/color/index.js"
     },
+    "./code-layers": {
+      "types": "./dist/code-layers/index.d.ts",
+      "bun": "./src/code-layers/index.ts",
+      "import": "./dist/code-layers/index.js",
+      "default": "./dist/code-layers/index.js"
+    },
     "./comments": {
       "types": "./dist/comments/index.d.ts",
       "bun": "./src/comments/index.ts",

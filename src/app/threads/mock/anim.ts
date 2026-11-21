@@ -26,9 +26,20 @@ export type AnimParam =
       unit: string
       value: number
     }
-  | { key: string; label: string; type: 'select'; options: string[]; value: string }
+  | {
+      key: string
+      label: string
+      type: 'select'
+      options: string[]
+      /** What each option reads as, when it is not the option itself. */
+      labels?: Record<string, string>
+      value: string
+    }
   | { key: string; label: string; type: 'toggle'; value: boolean }
   | { key: string; label: string; type: 'color'; value: string }
+  /** A number without a range, typed rather than slid (a code layer's, docs/04 §3.5). */
+  | { key: string; label: string; type: 'number'; step: number; unit: string; value: number }
+  | { key: string; label: string; type: 'text'; value: string }
 
 /** What every animation has, whoever made it. */
 export interface AnimCommon {
@@ -50,6 +61,8 @@ export interface AnimLayer {
   run: number
   /** The child thread whose agent made it, under the board's orchestrating thread. */
   threadId: string
+  /** A code layer of the document (`src/app/code-layers/board.ts`), not one of the mock's. */
+  source?: 'code'
 }
 
 const ms = (value: number, max = 3000): AnimParam => ({
@@ -406,7 +419,7 @@ export const anim = reactive({
   /** What the multiple-selection tab shows: the last selection of two or more. */
   multiIds: [] as string[],
   /** The last time the memory guard stopped some, for its notice. */
-  guard: null as { stopped: string[]; free: string } | null,
+  guard: null as { stopped: string[]; free: string | null } | null,
   hovered: null as string | null
 })
 
@@ -457,7 +470,9 @@ function guardMemory() {
   if (over <= 0) return
   const stopped = anim.order.slice(0, over)
   stop(stopped)
-  anim.guard = { stopped, free: '0.9 GB' }
+  // The mock shows a measurement; a page cannot read free memory, so the app says the limit.
+  const mocked = stopped.some((id) => anim.layers.get(id)?.source !== 'code')
+  anim.guard = { stopped, free: mocked ? '0.9 GB' : null }
 }
 
 export function undoGuard() {

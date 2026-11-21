@@ -122,6 +122,7 @@ export function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
     '- Answer in the language the person writes in.',
     '- When you finish, call set_thread_summary with what you did; set state to awaitingInput if the person must answer before you can go on.',
     '- Other threads: list_threads and get_thread read them; start_thread hands another agent a piece of work, post_to_thread messages a thread. A message from another thread says which thread to answer.',
+    '- Motion is a code layer: create_code_layer runs HTML, CSS, and JavaScript on the canvas with values people tune without you (the animate skill says how).',
     agent.instructions ? `\n${agent.instructions}` : ''
   ].join('\n')
 }

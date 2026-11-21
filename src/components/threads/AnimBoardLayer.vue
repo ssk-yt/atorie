@@ -2,10 +2,12 @@
 import { computed, watch } from 'vue'
 
 import { propertiesTab } from '@/app/ai/chat/panel'
+import { useCodeLayerBoard } from '@/app/code-layers/board'
 import { useEditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
-import { MULTI_TAB, anim, animsIn, toggle, undoGuard } from '@/app/threads/mock/anim'
+import { MULTI_TAB, PLAY_LIMIT, anim, animsIn, toggle, undoGuard } from '@/app/threads/mock/anim'
 import { bringToFront, dockAdd, dockRemove } from '@/app/threads/mock/store'
+import CodeLayerPlayer from '@/components/code-layers/CodeLayerPlayer.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import AnimCell from './AnimCell.vue'
@@ -16,6 +18,8 @@ import AnimCell from './AnimCell.vue'
  */
 const { zoom } = defineProps<{ zoom: number }>()
 const store = useEditorStore()
+// The document's own code layers join the board (fork, docs/05 §10).
+useCodeLayerBoard(store)
 
 const cells = computed(() => {
   void store.state.sceneVersion
@@ -29,6 +33,8 @@ const cells = computed(() => {
         top: b.y * zoom,
         width: b.width * zoom,
         height: b.height * zoom,
+        /** The layer's own size, which a code layer's frame runs at. */
+        size: { width: b.width, height: b.height },
         selected: store.state.selectedIds.has(layer.nodeId),
         hovered: store.state.hoveredNodeId === layer.nodeId
       }
@@ -82,7 +88,9 @@ watch(
   (guard) => {
     if (!guard) return
     toast.warning(
-      `空きメモリが少ないため、古い順に ${guard.stopped.length} 個のアニメーションを止めました(空き ${guard.free})`,
+      guard.free
+        ? `空きメモリが少ないため、古い順に ${guard.stopped.length} 個のアニメーションを止めました(空き ${guard.free})`
+        : `同時に再生できるのは ${PLAY_LIMIT} 個までのため、古い順に ${guard.stopped.length} 個を止めました`,
       {
         label: '再開',
         run: (id) => {
@@ -107,7 +115,15 @@ watch(
       height: `${cell.height}px`
     }"
   >
-    <div class="origin-top-left" :style="{ transform: `scale(${cell.width / 220})` }">
+    <CodeLayerPlayer
+      v-if="cell.layer.source === 'code'"
+      :layer="cell.layer"
+      :width="cell.size.width"
+      :height="cell.size.height"
+      :zoom="zoom"
+      :hovered="cell.hovered"
+    />
+    <div v-else class="origin-top-left" :style="{ transform: `scale(${cell.width / 220})` }">
       <AnimCell :key="cell.layer.run" :layer="cell.layer" :hovered="cell.hovered" />
     </div>
   </div>

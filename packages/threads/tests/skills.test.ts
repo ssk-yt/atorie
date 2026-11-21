@@ -7,6 +7,7 @@ describe('bundled skills', () => {
   test('are read from the plugin with what their SKILL.md says', async () => {
     const skills = await bundledSkills()
     expect(skills.map((skill) => skill.id)).toEqual([
+      'openfigma/animate',
       'openfigma/comment-triage',
       'openfigma/delegate',
       'openfigma/review'
@@ -19,7 +20,7 @@ describe('bundled skills', () => {
 
   test('an agent gets the ones it lists that exist, as the CLI names them', async () => {
     const skills = await bundledSkills()
-    expect(cliSkillNames(['openfigma/review', 'openfigma/animate'], skills)).toEqual([
+    expect(cliSkillNames(['openfigma/review', 'openfigma/missing'], skills)).toEqual([
       'openfigma:review'
     ])
   })

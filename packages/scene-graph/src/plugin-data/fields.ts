@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import { behaviourSchema } from '../behaviours/schema'
+import { codeLayerSchema } from '../code-layers/schema'
 import type { OkHCLPayload } from '../color/okhcl'
 import { commentThreadsSchema } from '../comments/schema'
 import { isExportFormatId, type ExportFormatId } from '../export-format'
@@ -227,7 +228,9 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   /** Which of an icon path's paints its icon's color sets, on each path the source drew in it. */
   iconTint: jsonPluginDataField('iconTint', 'content', iconTintSchema),
   /** One entry per paint that draws a shader, matched to its image paint by the frame's hash. */
-  shader: jsonPluginDataField('shader', 'content', shaderPaintSchema)
+  shader: jsonPluginDataField('shader', 'content', shaderPaintSchema),
+  /** The code a code layer runs, its parameters, and its poster (fork, docs/04 §1.6). */
+  codeLayer: jsonPluginDataField('codeLayer', 'content', codeLayerSchema)
 } satisfies Record<string, PluginDataKey>
 
 const NOT_CONTENT = Object.values(OPEN_PENCIL_PLUGIN_DATA).filter(

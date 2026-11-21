@@ -9,6 +9,13 @@ import {
   lint,
   lintFix
 } from '#core/tools/analyze'
+import {
+  captureCodeLayer,
+  createCodeLayer,
+  getCodeLayer,
+  setCodeLayerParams,
+  updateCodeLayer
+} from '#core/tools/code-layers'
 import { designToComponentMap, designToTokens, importDesignTokens } from '#core/tools/codegen'
 import { addComment, getComments, replyToComment, resolveComment } from '#core/tools/comments'
 import {
@@ -124,6 +131,11 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   postToThread,
   listThreads,
   getThread,
+  createCodeLayer,
+  updateCodeLayer,
+  getCodeLayer,
+  setCodeLayerParams,
+  captureCodeLayer,
   getStatuses,
   setStatus,
   getFontStatus,

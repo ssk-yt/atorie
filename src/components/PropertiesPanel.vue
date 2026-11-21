@@ -11,6 +11,7 @@ import { isVersionHistoryOpen } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
 import { countIssues } from '@/app/editor/design-check/issues'
 import { appRuntimeConfig } from '@/app/runtime/config'
+import { threadsEnabled } from '@/app/threads/enabled'
 import { anim } from '@/app/threads/mock/anim'
 import { dockedThreadIds, dockIds } from '@/app/threads/mock/store'
 import ChatPanel from '@/components/chat/ChatPanel.vue'
@@ -35,7 +36,8 @@ const store = useEditorStore()
 const tabStyles = propertiesTabs()
 const mockThreads = appRuntimeConfig.mockThreads
 const dockHasThreads = computed(() => mockThreads && dockedThreadIds().length > 0)
-const dockHasAnims = computed(() => mockThreads && dockIds(anim.dock).length > 0)
+// The animation console, for the mock's board and for code layers alike (fork, 05 §10.3).
+const dockHasAnims = computed(() => threadsEnabled && dockIds(anim.dock).length > 0)
 /** Tabs that come and go with what they hold, tinted light blue to say so. */
 const TEMPORARY_TAB =
   'text-primary/75! hover:text-primary! data-[state=active]:text-primary! data-[state=active]:after:bg-primary!'
@@ -50,7 +52,8 @@ const lints = computed(() => resolveEditorProfile(store.state).lint)
 watchEffect(() => {
   if (!lints.value && activeTab.value === 'lint') activeTab.value = 'design'
   if (mockThreads && !dockHasThreads.value && activeTab.value === 'ai') activeTab.value = 'design'
-  if (mockThreads && !dockHasAnims.value && activeTab.value === 'anim') activeTab.value = 'design'
+  if (threadsEnabled && !dockHasAnims.value && activeTab.value === 'anim')
+    activeTab.value = 'design'
 })
 
 /** Errors and warnings on the current page; suggestions do not earn an indicator. */
@@ -170,7 +173,7 @@ const problemCount = computed(() => {
       </TabsContent>
 
       <TabsContent
-        v-if="mockThreads"
+        v-if="threadsEnabled"
         value="anim"
         class="flex min-h-0 flex-1 flex-col"
         :force-mount="true"

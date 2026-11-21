@@ -58,3 +58,10 @@ export function withThreadAuthor(
   const agent = threadAgentIdentity(chat)
   return agent ? { ...args, author: agent.name } : args
 }
+
+/** The thread a session's chat is, when it is one of the document's threads. */
+export function threadOfChat(chat: string | undefined): string | undefined {
+  if (!chat) return undefined
+  const id = `t_${chat}`
+  return liveRoom()?.thread(id) ? id : undefined
+}

@@ -76,8 +76,91 @@ export const echoScript: Script = (prompt, history) => {
       },
       { say: '四角を作りました。' }
     ]
+  const animation = animationSteps(prompt)
+  if (animation) return animation
   return [
     { tool: 'mcp__openpencil__get_selection', input: {}, result: '[]' },
     { say: `受け取りました: ${prompt}` }
   ]
+}
+
+/** A card that lifts and settles, as a hover would, with its length, height, and color exposed. */
+const LIFT_CODE = `<div class="card">Hover</div>
+<style>
+  body { display: grid; place-items: center; background: #18181b; }
+  .card {
+    width: 120px; height: 72px; border-radius: 14px; display: grid; place-items: center;
+    background: var(--p-tint); color: #fff; font: 600 14px system-ui;
+    box-shadow: 0 2px 6px #0004;
+    animation: lift calc(var(--p-duration) * 1ms) ease-in-out infinite alternate;
+  }
+  @keyframes lift {
+    to { translate: 0 calc(var(--p-lift) * -1px); box-shadow: 0 calc(var(--p-lift) * 1.5px) calc(var(--p-lift) * 2px) #0006; }
+  }
+</style>`
+
+const LIFT_SCHEMA = {
+  type: 'object',
+  properties: {
+    duration: {
+      type: 'number',
+      minimum: 200,
+      maximum: 3000,
+      multipleOf: 50,
+      default: 900,
+      'x-ui': { label: '長さ', unit: 'ms' }
+    },
+    lift: {
+      type: 'number',
+      minimum: 0,
+      maximum: 40,
+      multipleOf: 1,
+      default: 10,
+      'x-ui': { label: '浮かせる高さ', unit: 'px' }
+    },
+    tint: { type: 'string', format: 'color', default: '#7c3aed', 'x-ui': { label: '色' } }
+  }
+}
+
+/**
+ * Code layers made for real (fork, 07 §8): asked to lift something on hover (浮かせて), the agent
+ * makes a code layer that does; asked for one that breaks (壊れたアニメ), its code throws, and
+ * the runtime contract refuses it.
+ */
+function animationSteps(prompt: string): ScriptStep[] | null {
+  if (prompt.includes('浮かせて'))
+    return [
+      {
+        tool: 'mcp__openpencil__create_code_layer',
+        input: {
+          name: 'Hover lift',
+          x: 400,
+          y: 40,
+          width: 220,
+          height: 220,
+          code: LIFT_CODE,
+          params_schema: LIFT_SCHEMA
+        },
+        live: true
+      },
+      { say: 'ホバーで浮くアニメーションを作りました。項目は 長さ・浮かせる高さ・色 です。' }
+    ]
+  if (prompt.includes('壊れたアニメ'))
+    return [
+      {
+        tool: 'mcp__openpencil__create_code_layer',
+        input: {
+          name: 'Broken',
+          x: 400,
+          y: 300,
+          width: 120,
+          height: 120,
+          code: '<script>throw new Error("boom")</script>',
+          params_schema: { type: 'object', properties: {} }
+        },
+        live: true
+      },
+      { say: 'コードが動かなかったので、レイヤーは作られませんでした。' }
+    ]
+  return null
 }

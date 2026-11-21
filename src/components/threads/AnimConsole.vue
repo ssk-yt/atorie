@@ -64,6 +64,9 @@ function setShared<K extends keyof AnimCommon>(key: K, value: AnimCommon[K]) {
         </div>
         <Tip :label="allPlaying ? '停止' : layers.length > 1 ? `${layers.length} 個を再生` : '再生'"
           ><button
+            :aria-label="
+              allPlaying ? '停止' : layers.length > 1 ? `${layers.length} 個を再生` : '再生'
+            "
             type="button"
             class="flex size-7 items-center justify-center rounded-full bg-accent text-white hover:brightness-110"
             @click="toggle(layers.map((l) => l.nodeId))"
@@ -153,13 +156,36 @@ function setShared<K extends keyof AnimCommon>(key: K, value: AnimCommon[K]) {
               class="max-w-40 min-w-0 rounded border border-border bg-input px-1.5 py-1 text-2xs"
             >
               <option v-for="option in param.options" :key="option" :value="option">
-                {{ option }}
+                {{ param.labels?.[option] ?? option }}
               </option>
             </select>
           </label>
           <label v-else-if="param.type === 'toggle'" class="flex items-center justify-between">
             <span>{{ param.label }}</span>
             <input v-model="param.value" type="checkbox" class="accent-accent" />
+          </label>
+          <label
+            v-else-if="param.type === 'number'"
+            class="flex items-center justify-between gap-3"
+          >
+            <span>{{ param.label }}</span>
+            <span class="flex items-center gap-1">
+              <input
+                v-model.number="param.value"
+                type="number"
+                :step="param.step"
+                class="w-20 rounded border border-border bg-input px-1.5 py-1 text-end text-2xs tabular-nums"
+              />
+              <span v-if="param.unit" class="text-2xs text-muted">{{ param.unit }}</span>
+            </span>
+          </label>
+          <label v-else-if="param.type === 'text'" class="flex items-center justify-between gap-3">
+            <span>{{ param.label }}</span>
+            <input
+              v-model.lazy="param.value"
+              type="text"
+              class="max-w-40 min-w-0 rounded border border-border bg-input px-1.5 py-1 text-2xs"
+            />
           </label>
           <label v-else class="flex items-center justify-between">
             <span>{{ param.label }}</span>

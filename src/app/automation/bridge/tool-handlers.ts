@@ -15,9 +15,15 @@ import {
 import { limitToSelection } from '@/app/automation/bridge/selection-scope'
 import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { stepOwnerOf } from '@/app/automation/execution/owners'
+import { prepareCodeLayerCall, withCodeLayerNotes } from '@/app/code-layers/tools'
 import { useLibraryService } from '@/app/libraries'
 import { noteThreadToolCall } from '@/app/threads/live/runs'
-import { answerThreadTool, THREAD_TOOLS, withThreadAuthor } from '@/app/threads/live/tools'
+import {
+  answerThreadTool,
+  THREAD_TOOLS,
+  threadOfChat,
+  withThreadAuthor
+} from '@/app/threads/live/tools'
 
 type FigmaFactory = (
   store: AutomationTarget['store'],
@@ -82,6 +88,14 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
     if (session?.chat && THREAD_TOOLS.has(toolName))
       return { result: await answerThreadTool(session.chat, def, toolArgs), edited: false }
     const store = target.store
+    // A code layer's code runs here before Core keeps it, or the app answers (fork, 03 §1.3).
+    const prepared = await prepareCodeLayerCall(
+      store,
+      toolName,
+      toolArgs,
+      threadOfChat(session?.chat)
+    )
+    if (prepared.answered) return { result: prepared.result, edited: false }
     const libraryService = useLibraryService()
     libraryService.bindEditor(store)
     registerComponentCatalog(store.graph, libraryService)
@@ -90,7 +104,7 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
       store,
       figma,
       def,
-      args: session?.chat ? withThreadAuthor(session.chat, toolName, toolArgs) : toolArgs,
+      args: session?.chat ? withThreadAuthor(session.chat, toolName, prepared.args) : prepared.args,
       reply: replyOf(target, session),
       owner: session ? stepOwnerOf(session) : undefined,
       signal
@@ -99,7 +113,7 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
       store.requestRender()
       store.flashNodes(extractNodeIds(result))
     }
-    return { result, edited: def.mutates }
+    return { result: withCodeLayerNotes(result, prepared.notes), edited: def.mutates }
   }
 }
 

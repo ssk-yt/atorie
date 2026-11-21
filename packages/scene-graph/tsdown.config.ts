@@ -11,6 +11,7 @@ export default defineConfig(
       'behaviours/index': './src/behaviours/index.ts',
       checkpoint: './src/checkpoint.ts',
       'color/index': './src/color/index.ts',
+      'code-layers/index': './src/code-layers/index.ts',
       'comments/index': './src/comments/index.ts',
       'components/index': './src/components/index.ts',
       'connectors/index': './src/connectors/index.ts',
