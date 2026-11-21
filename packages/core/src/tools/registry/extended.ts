@@ -66,7 +66,13 @@ import {
   nodeToComponent,
   ungroupNodes
 } from '#core/tools/structure'
-import { setThreadSummary } from '#core/tools/threads'
+import {
+  getThread,
+  listThreads,
+  postToThread,
+  setThreadSummary,
+  startThread
+} from '#core/tools/threads'
 import {
   bindVariable,
   createCollection,
@@ -114,6 +120,10 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   replyToComment,
   resolveComment,
   setThreadSummary,
+  startThread,
+  postToThread,
+  listThreads,
+  getThread,
   getStatuses,
   setStatus,
   getFontStatus,

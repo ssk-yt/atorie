@@ -130,6 +130,20 @@ function pendingPermissionOf(threadId: string): MockThread['pendingPermission'] 
   }
 }
 
+/**
+ * Where a thread came from: another thread's agent started it, beside that thread, or under it
+ * when that agent orchestrates (04 §1.2); and the hop of the last message passed to it.
+ */
+function relations(record: ThreadRecord, lines: TranscriptLine[]): Partial<MockThread> {
+  const origin = record.origin.kind === 'thread' ? record.origin.thread : undefined
+  const starter = origin ? room?.thread(origin) : null
+  return {
+    startedBy: origin,
+    parent: starter && room?.agent(starter.agent)?.orchestrates ? origin : undefined,
+    hop: lines.findLast((line) => line.via)?.via?.hop ?? 0
+  }
+}
+
 /** One thread as the window shows it: its record, its transcript, and the run streaming now. */
 function project(
   record: ThreadRecord,
@@ -178,6 +192,7 @@ function project(
     ? { user: record.runner.user, mine: record.runner.peer === PEER_ID }
     : undefined
   thread.archived = record.archived
+  Object.assign(thread, relations(record, lines))
   return thread
 }
 

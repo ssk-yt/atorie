@@ -234,3 +234,42 @@ describe('what outlives the Companion', () => {
     store.close()
   })
 })
+
+describe('messages between threads', () => {
+  test('a message for a thread running now waits for its run, and is marked as relayed', async () => {
+    const { app, inputs, notifications, service } = setup(() => [
+      { tool: 'mcp__openpencil__eval', input: { code: '1' } },
+      { say: 'done' }
+    ])
+    await startThread(service, ID)
+    await until(() => notifications.some((n) => n.method === 'permission.request'))
+
+    const sent = await service.send({
+      documentId: DOC,
+      id: ID,
+      author: 'critic',
+      message: { text: '見ました' },
+      trigger: 'message',
+      via: { thread: thread(9), hop: 2 },
+      mode: 'queue'
+    })
+    expect(sent).toEqual({ queued: true })
+
+    for (const n of notifications)
+      if (n.method === 'permission.request')
+        service.respondPermission({ requestId: n.params.requestId, behavior: 'allow' })
+    await until(() => inputs.length === 2)
+    // The agent hears who sent it and where to answer.
+    expect(inputs[1]?.prompt).toStartWith(`[Message from the agent critic in thread ${thread(9)}`)
+    const started = notifications.filter((n) => n.method === 'run.started')
+    expect(started.at(-1)?.method === 'run.started' && started.at(-1)?.params).toMatchObject({
+      trigger: 'message',
+      startedBy: 'critic'
+    })
+    await until(() => (app.lines.get(ID) ?? []).some((line) => line.via?.thread === thread(9)))
+    const relayed = app.lines.get(ID)?.find((line) => line.via)
+    expect(relayed).toMatchObject({ author: 'critic', via: { thread: thread(9), hop: 2 } })
+    expect(relayed?.attachments?.text).toBe('見ました')
+    await service.interrupt(ID)
+  })
+})

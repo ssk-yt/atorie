@@ -14,12 +14,11 @@ export async function callOpenPencilTool(
   input: Record<string, unknown>
 ): Promise<{ ok: boolean; text: string }> {
   const client = new Client({ name: 'openfigma-scripted', version: '0.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(mcp.url), {
+    requestInit: { headers: mcp.headers }
+  })
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(mcp.url), {
-        requestInit: { headers: mcp.headers }
-      })
-    )
+    await client.connect(transport)
     const result = await client.callTool({
       name: tool.startsWith(OPENPENCIL_PREFIX) ? tool.slice(OPENPENCIL_PREFIX.length) : tool,
       arguments: input
@@ -30,6 +29,8 @@ export async function callOpenPencilTool(
   } catch (error) {
     return { ok: false, text: String(error) }
   } finally {
+    // The server keeps a session until it is ended, and holds only so many.
+    await transport.terminateSession().catch(() => undefined)
     await client.close().catch(() => undefined)
   }
 }

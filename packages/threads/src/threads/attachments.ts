@@ -48,6 +48,18 @@ function filesSection(paths: { path: string; mediaType: string; bytes: number }[
   return ['Attached files, in your working folder:', ...rows].join('\n')
 }
 
+/** Another thread's agent that sent a message (04 §4.5): its name, its thread, and the hop. */
+export interface Sender {
+  author: string
+  thread: string
+  hop: number
+}
+
+/** What a message from another thread starts with, so the agent knows where to answer. */
+function senderLine({ author, thread, hop }: Sender): string {
+  return `[Message from the agent ${author} in thread ${thread} (hop ${hop}). To answer, call post_to_thread with id "${thread}".]`
+}
+
 /**
  * The one message the CLI gets for what the person sent (03 §2.4, composing the message): the
  * text, then a short table of the layers, quotes of the comments, and the paths of the files,
@@ -56,7 +68,7 @@ function filesSection(paths: { path: string; mediaType: string; bytes: number }[
  */
 export async function composeMessage(
   message: OutgoingMessage,
-  context: { cwd: string; blobs: BlobStore; source: AttachmentSource }
+  context: { cwd: string; blobs: BlobStore; source: AttachmentSource; from?: Sender }
 ): Promise<{ prompt: string; images: { mediaType: string; data: string }[] }> {
   const images: { mediaType: string; data: string }[] = []
   for (const image of message.images ?? []) {
@@ -79,6 +91,7 @@ export async function composeMessage(
     ? await context.source.comments(message.comments).catch(() => [])
     : []
   const prompt = compact([
+    context.from ? senderLine(context.from) : null,
     message.text,
     layersSection(layers),
     commentsSection(comments),

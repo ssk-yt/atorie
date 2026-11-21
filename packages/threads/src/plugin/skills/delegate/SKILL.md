@@ -14,5 +14,4 @@ people can see, steer and undo.
 - Every message between agents counts towards the document's hop limit. When a send is refused with `hop_limit`, stop and tell the person what is left.
 - Do not edit the pieces you handed out yourself.
 - When you finish, call `set_thread_summary` with the threads you started and where each stands.
-
-`start_thread` and `post_to_thread` arrive with OpenFigma's thread-to-thread support; until then, say in your reply how you would split the work.
+- `list_threads` shows the agents there are and the threads already working on a layer.

@@ -3,10 +3,11 @@ import * as v from 'valibot'
 import type { ToolDef } from '@open-pencil/core/tools'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
+import { answerRelayTool, RELAY_TOOLS } from './relay'
 import { liveRoom } from './session'
 
-/** The tools a thread's agent uses on its own thread (03 §1.2), answered here, not by Core. */
-export const THREAD_TOOLS = new Set(['set_thread_summary'])
+/** The tools a thread's agent uses on threads (03 §1.2), answered here, not by Core. */
+export const THREAD_TOOLS: ReadonlySet<string> = new Set(['set_thread_summary', ...RELAY_TOOLS])
 
 const summarySchema = v.object({
   summary: v.string(),
@@ -18,12 +19,17 @@ const summarySchema = v.object({
  * A thread tool called from a thread's MCP session (`chat` is the thread's hex): it acts on that
  * thread in the document's threads. The input was checked against `def` already.
  */
-export function answerThreadTool(chat: string, def: ToolDef, args: unknown): unknown {
+export async function answerThreadTool(
+  chat: string,
+  def: ToolDef,
+  args: unknown
+): Promise<unknown> {
   const room = liveRoom()
   const record = room?.thread(`t_${chat}`)
   if (!room || !record) return { error: 'This thread is not open in OpenPencil.' }
   const parsed = v.safeParse(def.input, args)
   if (!parsed.success) return { error: v.summarize(parsed.issues) }
+  if (RELAY_TOOLS.has(def.name)) return answerRelayTool(room, record, def.name, parsed.output)
   const input = v.parse(summarySchema, parsed.output)
   const next: ThreadRecord = {
     ...record,

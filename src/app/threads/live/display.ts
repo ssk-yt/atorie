@@ -90,9 +90,19 @@ function humanLine(line: TranscriptLine, blocks: Block[], context: DisplayContex
     text: sent?.text ?? blocks.map(text).join(''),
     layers
   }
+  // A message another thread's agent sent (04 §4.5).
+  if (line.via) shown.fromThread = line.via.thread
   if (images.length + files.length > 0) shown.attachments = [...images, ...files]
   if (comments.length > 0) shown.comments = comments
   return shown
+}
+
+const startedSchema = v.object({ id: v.pipe(v.string(), v.regex(/^t_[0-9a-f]{16}$/)) })
+
+/** The thread a `start_thread` call started, from its result. */
+function startedThread(output: string): string | undefined {
+  const parsed = v.safeParse(v.pipe(v.string(), v.parseJson(), startedSchema), output)
+  return parsed.success ? parsed.output.id : undefined
 }
 
 /** Folds tool results into the calls they answer. */
@@ -103,6 +113,7 @@ function settleCalls(blocks: Block[], calls: Map<string, MockToolCall>) {
     if (!call) continue
     call.status = field(block, 'is_error') === true ? 'error' : 'ok'
     call.output = resultText(block)
+    if (call.name === 'start_thread') call.childThreadId = startedThread(call.output)
   }
 }
 

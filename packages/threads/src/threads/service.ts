@@ -38,7 +38,7 @@ import { bundledSkills, cliSkillNames, type SkillInfo } from './skills'
 
 export type { DocumentChannel } from './context'
 export { GRACE_MS, type ThreadServiceOptions } from './options'
-import { GRACE_MS, type ThreadServiceOptions } from './options'
+import { GRACE_MS, requireCLI, type ThreadServiceOptions } from './options'
 
 export { PERMISSION_REASON_PREFIX } from './process-io'
 
@@ -271,7 +271,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     warm.grace = null
     const { channel } = warm
     const anchors = await anchorsFor(warm, record)
-    const composed = await composeMessage(message, { cwd: warm.cwd, ...warm.io })
+    const from = how.via && { author, ...how.via }
+    const composed = await composeMessage(message, { cwd: warm.cwd, ...warm.io, from })
     await patch(channel, documentId, record.id, {
       runner: { ...options.peer, since: new Date().toISOString() },
       sessions: { ...record.sessions, claude: { id: warm.sessionId } },
@@ -370,17 +371,6 @@ export function createThreadService(options: ThreadServiceOptions) {
       await setState(channel, documentId, threadId, 'error', String(error)).catch(() => undefined)
   }
 
-  /** Refuses before anything is written when Claude Code is missing or logged out (03 §2.3). */
-  async function requireCLI() {
-    const cli = await options.cliStatus?.()
-    if (!cli || (cli.found && cli.loggedIn)) return
-    throw new RPCError(
-      RPC_ERROR.cliMissing,
-      cli.found ? 'Claude Code is not logged in' : 'Claude Code is not installed',
-      { cli: 'claude', loggedIn: cli.loggedIn }
-    )
-  }
-
   /**
    * A message for a thread: it waits for the scheduler, then runs. The answer comes at once; the
    * thread shows it waits (`pending` with the reason) until its turn starts.
@@ -406,7 +396,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     }
     if (runs.has(record.id))
       throw new RPCError(RPC_ERROR.busy, 'This thread is already running', { reason: 'running' })
-    await requireCLI()
+    await requireCLI(options.cliStatus)
     const channel = channelOf(documentId)
     const agent = await readAgent(channel, documentId, record.agent)
     const runId = newRunId()
@@ -448,7 +438,7 @@ export function createThreadService(options: ThreadServiceOptions) {
 
   return {
     async create(params: ThreadsCreateParams) {
-      await requireCLI()
+      await requireCLI(options.cliStatus)
       const channel = channelOf(params.documentId)
       const agent = await readAgent(channel, params.documentId, params.agent)
       const now = new Date().toISOString()

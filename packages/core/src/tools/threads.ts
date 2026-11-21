@@ -35,3 +35,76 @@ export const setThreadSummary = defineTool({
   }),
   execute: () => toolFailure(NOT_IN_A_THREAD)
 })
+
+const threadIdSchema = v.pipe(
+  v.string(),
+  v.regex(/^t_[0-9a-f]{16}$/),
+  v.description('A thread ID (t_…)')
+)
+
+export const startThread = defineTool({
+  name: 'start_thread',
+  description:
+    'Start a thread of its own for another agent, to hand it a piece of the work or ask its view. ' +
+    'Give the agent by name, the layers it works on, and a self-contained prompt: it does not see ' +
+    'your conversation. It may answer you with post_to_thread. Every message between agents ' +
+    'counts towards the document’s hop limit; a refused one answers hop_limit, and then you stop.',
+  execution: { kind: 'sync', mutation: 'none' },
+  exposure: { ai: false, webmcp: false },
+  input: v.strictObject({
+    agent: v.pipe(v.string(), v.minLength(1), v.maxLength(32), v.description('The agent’s name')),
+    anchors: v.pipe(
+      v.array(v.string()),
+      v.maxLength(64),
+      v.description('Layer IDs the thread is about; empty for the whole document')
+    ),
+    prompt: v.pipe(v.string(), v.minLength(1), v.maxLength(20_000), v.description('What to do')),
+    title: v.optional(v.pipe(v.string(), v.maxLength(200), v.description('A short title')))
+  }),
+  execute: () => toolFailure(NOT_IN_A_THREAD)
+})
+
+export const postToThread = defineTool({
+  name: 'post_to_thread',
+  description:
+    'Send a message to another thread: one you started, one that wrote to you (its ID comes with ' +
+    'its message), or any other. A thread running now takes it once its run ends. Counts towards ' +
+    'the hop limit like start_thread.',
+  execution: { kind: 'sync', mutation: 'none' },
+  exposure: { ai: false, webmcp: false },
+  input: v.strictObject({
+    id: threadIdSchema,
+    text: v.pipe(v.string(), v.minLength(1), v.maxLength(20_000), v.description('The message'))
+  }),
+  execute: () => toolFailure(NOT_IN_A_THREAD)
+})
+
+export const listThreads = defineTool({
+  name: 'list_threads',
+  description:
+    'List the document’s threads, with the agents there are, to find one to message or see who ' +
+    'works on a layer.',
+  execution: { kind: 'sync', mutation: 'none' },
+  exposure: { ai: false, webmcp: false },
+  input: v.strictObject({
+    node: v.optional(v.pipe(v.string(), v.description('Only threads about this layer ID'))),
+    state: v.optional(v.pipe(v.string(), v.description('Only threads in this state'))),
+    started_by: v.optional(v.pipe(v.string(), v.description('A person’s name or a thread ID'))),
+    include_archived: v.optional(v.boolean())
+  }),
+  execute: () => toolFailure(NOT_IN_A_THREAD)
+})
+
+export const getThread = defineTool({
+  name: 'get_thread',
+  description: 'Read a thread: its state, summary, and its last lines.',
+  execution: { kind: 'sync', mutation: 'none' },
+  exposure: { ai: false, webmcp: false },
+  input: v.strictObject({
+    id: threadIdSchema,
+    lines: v.optional(
+      v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(200), v.description('How many'))
+    )
+  }),
+  execute: () => toolFailure(NOT_IN_A_THREAD)
+})

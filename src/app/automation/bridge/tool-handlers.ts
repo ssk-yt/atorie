@@ -80,7 +80,7 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
     if (session?.chat) noteThreadToolCall(session.chat, toolName)
     // A thread's agent acting on its own thread (fork), known by its chat: the app answers.
     if (session?.chat && THREAD_TOOLS.has(toolName))
-      return { result: answerThreadTool(session.chat, def, toolArgs), edited: false }
+      return { result: await answerThreadTool(session.chat, def, toolArgs), edited: false }
     const store = target.store
     const libraryService = useLibraryService()
     libraryService.bindEditor(store)

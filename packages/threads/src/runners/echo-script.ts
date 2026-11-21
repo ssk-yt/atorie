@@ -1,7 +1,32 @@
-import type { Script } from './scripted'
+import type { Script, ScriptStep } from './scripted'
 import type { SessionEntry } from './types'
 
 const PASSPHRASE = /合言葉は「([^」]+)」/
+/** The thread a message from another thread came from (`composeMessage`'s first line). */
+const SENDER = /in thread (t_[0-9a-f]{16})/
+
+/** What the stand-in does with other threads: asks one for a review, answers, or plays ping-pong. */
+function relaySteps(prompt: string): ScriptStep[] | null {
+  const sender = SENDER.exec(prompt)?.[1]
+  const post = (text: string): ScriptStep => ({
+    tool: 'mcp__openpencil__post_to_thread',
+    input: { id: sender, text },
+    live: true
+  })
+  const start = (text: string): ScriptStep => ({
+    tool: 'mcp__openpencil__start_thread',
+    input: { agent: 'designer', anchors: [], prompt: text },
+    live: true
+  })
+  if (sender && prompt.includes('ピンポン'))
+    return [post('ピンポン'), { say: 'ピンポンを返しました。' }]
+  if (sender && prompt.includes('見てください'))
+    return [post('見ました: よいです'), { say: '返しました。' }]
+  if (prompt.includes('ピンポンして')) return [start('ピンポン'), { say: 'ピンポンを始めました。' }]
+  if (prompt.includes('見てもらって'))
+    return [start('見てください: ボタン'), { say: '頼みました。' }]
+  return null
+}
 
 function textOf(entry: SessionEntry): string {
   const message: unknown = Reflect.get(entry, 'message')
@@ -39,6 +64,8 @@ export const echoScript: Script = (prompt, history) => {
       },
       { say: 'eval の呼び出しが終わりました。' }
     ]
+  const relay = relaySteps(prompt)
+  if (relay) return relay
   // A real edit through the MCP server, which undoing the exchange takes back.
   if (prompt.includes('四角を作って'))
     return [

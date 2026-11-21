@@ -1,3 +1,4 @@
+import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import type { CLIStatus, ThreadNotification } from '#threads/protocol/schema'
 import type { Runner } from '#threads/runners/types'
 import type { ThreadsStore } from '#threads/store/db'
@@ -38,4 +39,15 @@ export interface ThreadServiceOptions {
    * (03 §2.3 `-32004`). Without it, the runner is trusted.
    */
   cliStatus?: () => Promise<CLIStatus>
+}
+
+/** Refuses before anything is written when Claude Code is missing or logged out (03 §2.3). */
+export async function requireCLI(cliStatus: (() => Promise<CLIStatus>) | undefined) {
+  const cli = await cliStatus?.()
+  if (!cli || (cli.found && cli.loggedIn)) return
+  throw new RPCError(
+    RPC_ERROR.cliMissing,
+    cli.found ? 'Claude Code is not logged in' : 'Claude Code is not installed',
+    { cli: 'claude', loggedIn: cli.loggedIn }
+  )
 }

@@ -121,6 +121,7 @@ export function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
     '- Edit the document only through the openpencil MCP tools. Never use subagents.',
     '- Answer in the language the person writes in.',
     '- When you finish, call set_thread_summary with what you did; set state to awaitingInput if the person must answer before you can go on.',
+    '- Other threads: list_threads and get_thread read them; start_thread hands another agent a piece of work, post_to_thread messages a thread. A message from another thread says which thread to answer.',
     agent.instructions ? `\n${agent.instructions}` : ''
   ].join('\n')
 }

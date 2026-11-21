@@ -12,10 +12,11 @@ export async function readOnlyTools(mcp: {
   const client = new Client({ name: 'openfigma-threads', version: '0.0.0' })
   const headers: Record<string, string> = {}
   if (mcp.token) headers.Authorization = `Bearer ${mcp.token}`
+  const transport = new StreamableHTTPClientTransport(new URL(mcp.url), {
+    requestInit: { headers }
+  })
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers } })
-    )
+    await client.connect(transport)
     const { tools } = await client.listTools()
     return new Set(
       tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name)
@@ -23,6 +24,7 @@ export async function readOnlyTools(mcp: {
   } catch {
     return null
   } finally {
+    await transport.terminateSession().catch(() => undefined)
     await client.close().catch(() => undefined)
   }
 }
