@@ -6,8 +6,10 @@ import { computed, ref } from 'vue'
 import { useI18n } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
 
+import { useActiveEditorStoreRef } from '@/app/editor/active-store'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { threadsEnabled } from '@/app/threads/enabled'
+import { threadsAllowedIn } from '@/app/threads/live/access'
 import AppMenu from '@/components/shell/AppMenu.vue'
 import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
 import splitterTheme from '@/theme/splitter'
@@ -19,18 +21,26 @@ import ThreadsPanel from './threads/ThreadsPanel.vue'
 
 const { menu, panels } = useI18n()
 const mockThreads = appRuntimeConfig.mockThreads
-const threadsTab = threadsEnabled
+const activeStore = useActiveEditorStoreRef()
+// No threads on a Cloud document shown to view (07 §6 3-4).
+const threadsTab = computed(() => threadsEnabled && threadsAllowedIn(activeStore.value))
 const activePanel = ref<'file' | 'assets' | 'threads'>(mockThreads ? 'threads' : 'file')
 const panelModel = computed({
-  get: () => activePanel.value,
+  // Back on the layers when the tab shows a document without threads.
+  get: () => (activePanel.value === 'threads' && !threadsTab.value ? 'file' : activePanel.value),
   set: (value: string) => {
     if (value === 'file' || value === 'assets' || value === 'threads') activePanel.value = value
   }
 })
+const tabTestIds: Record<string, string> = {
+  file: 'left-panel-layers-tab',
+  assets: 'left-panel-assets-tab',
+  threads: 'left-panel-threads-tab'
+}
 const panelOptions = computed(() => [
   { value: 'file', label: menu.value.file },
   { value: 'assets', label: panels.value.assets },
-  ...(threadsTab ? [{ value: 'threads', label: 'スレッド' }] : [])
+  ...(threadsTab.value ? [{ value: 'threads', label: 'スレッド' }] : [])
 ])
 const panelTabsUI = { root: 'w-full' }
 const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
@@ -51,17 +61,14 @@ const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
         :ui="panelTabsUI"
       >
         <template #option="{ option }">
-          <span
-            v-test-id="option.value === 'file' ? 'left-panel-layers-tab' : 'left-panel-assets-tab'"
-            class="truncate"
-          >
+          <span v-test-id="tabTestIds[option.value]" class="truncate">
             {{ option.label }}
           </span>
         </template>
       </SegmentedControl>
     </div>
     <AssetsPanel v-if="activePanel === 'assets'" />
-    <ThreadsPanel v-else-if="activePanel === 'threads'" />
+    <ThreadsPanel v-else-if="activePanel === 'threads' && threadsTab" />
     <SplitterGroup
       v-else
       direction="vertical"

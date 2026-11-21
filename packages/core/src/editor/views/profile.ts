@@ -20,6 +20,7 @@ export const EDIT_VIEW: CanvasView = { id: 'edit' }
 /** A host that takes nothing away: the document's kind and the view decide everything. */
 export const NO_HOST_RESTRICTIONS: EditorRestrictions = {
   readOnly: false,
+  readOnlyComments: false,
   tools: null,
   pathEdits: 'all',
   layerEdits: 'all'
@@ -27,6 +28,8 @@ export const NO_HOST_RESTRICTIONS: EditorRestrictions = {
 
 /** The tools a read-only document keeps, as Figma's toolbar shows while a version is viewed. */
 export const READ_ONLY_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['SELECT', 'HAND'])
+/** The tools a read-only document keeps when it takes comments, as Figma's viewers can comment. */
+const READ_ONLY_COMMENT_TOOLS: ReadonlySet<Tool> = new Set<Tool>([...READ_ONLY_TOOLS, 'COMMENT'])
 
 /** What the document's kind decides: its tools and keys, its grids, and how deep a click goes. */
 type DocumentBehaviour = Pick<
@@ -120,7 +123,11 @@ function commonTools(
 /** Narrows a profile by the host's restrictions; a restriction only ever takes away. */
 function restrict(profile: EditorProfile, restrictions: EditorRestrictions): EditorProfile {
   let tools = commonTools(profile.tools, restrictions.tools)
-  if (restrictions.readOnly) tools = commonTools(tools, READ_ONLY_TOOLS)
+  if (restrictions.readOnly)
+    tools = commonTools(
+      tools,
+      restrictions.readOnlyComments ? READ_ONLY_COMMENT_TOOLS : READ_ONLY_TOOLS
+    )
   return {
     ...profile,
     edits: profile.edits && !restrictions.readOnly,

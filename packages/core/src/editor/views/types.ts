@@ -30,6 +30,11 @@ export interface EditorRestrictions {
    * and copied from, not changed.
    */
   readOnly: boolean
+  /**
+   * Whether a read-only document still takes comments, as for a viewer the server lets comment.
+   * Comments are not edits to the document: the Comment tool stays beside Move and Hand.
+   */
+  readOnlyComments: boolean
   /** The only tools the host offers, or null to leave the profile's tools as they are. */
   tools: ReadonlySet<Tool> | null
   /** How much of a path vector edit mode may change. */

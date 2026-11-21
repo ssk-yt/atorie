@@ -10,7 +10,7 @@ import { provideEditor } from '@open-pencil/vue'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { watchCloudAISetup } from '@/app/ai/providers/openpencil/setup'
-import { startCloud } from '@/app/cloud/integration'
+import { isCloudBinding, startCloud, viewsCloudDocument } from '@/app/cloud/integration'
 import { useAutosaveFeedback } from '@/app/document/autosave/feedback'
 import { useDocumentCloseProtection } from '@/app/document/close/use'
 import { endRecoverySession, startRecoverySession } from '@/app/document/recovery/session'
@@ -27,6 +27,8 @@ import { useWebUpdates } from '@/app/shell/updater/web'
 import { openSaveTo } from '@/app/storage/save-to/session'
 import { kickSyncEngine } from '@/app/storage/sync'
 import { prepareForReload } from '@/app/tabs'
+import { tellThreadsAboutCloud } from '@/app/threads/live/access'
+import { keepThreadsOffCloud } from '@/app/threads/live/file'
 import CampaignPromptHost from '@/components/campaigns/CampaignPromptHost.vue'
 import { CloudHosts } from '@/components/cloud/integration'
 import UnsavedChangesDialog from '@/components/document/UnsavedChangesDialog.vue'
@@ -57,6 +59,7 @@ useHead({
 
 provideEditor(useFollowingEditorStore())
 useAppTheme()
+tellThreadsAboutCloud({ isCloudBinding, viewsCloudDocument })
 useDocumentCloseProtection()
 useAutosaveFeedback()
 useRestartApprovals()
@@ -82,6 +85,8 @@ onMounted(() => {
       saveTo: (store, serverId) => openSaveTo(store, { profileId: serverId })
     })
   )
+  // A document going to Cloud leaves the copy of its threads behind (07 §6 3-3).
+  onUnmounted(keepThreadsOffCloud())
   // Signing in to a Cloud plan with AI sets the models up, so nobody has to choose one.
   onUnmounted(watchCloudAISetup())
 })

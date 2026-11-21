@@ -14,6 +14,8 @@ if [ ! -f "$env_file" ]; then
   } > "$env_file"
 fi
 set -a; . "$env_file"; set +a
+# This fork's editor, which the server serves; built once, then by site.sh after changes.
+[ -f site/index.html ] || ./site.sh
 # The object store's credentials file, with the secret filled in; never committed.
 envsubst < s3.json.template > s3.json
 chmod 600 s3.json

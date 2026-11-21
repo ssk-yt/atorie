@@ -63,6 +63,10 @@ export function isCloudBinding(): boolean {
   return false
 }
 
+export function viewsCloudDocument(): boolean {
+  return false
+}
+
 /** Save, as it is without Cloud. */
 export function saveDocument(store: EditorStore): Promise<unknown> {
   return store.saveFigFile()

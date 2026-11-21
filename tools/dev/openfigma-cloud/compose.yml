@@ -1,5 +1,6 @@
 # OpenFigma's Cloud on this machine, for sharing designs over the tailnet (docs/07 §6, 3-1).
-# Upstream's published server, pinned to the version this fork is based on. Start it with up.sh,
+# Upstream's published server, serving this fork's editor (site.sh). Pinned to the first release
+# with every route that editor calls: the fork's upstream base sits between beta.5 and beta.6. Start it with up.sh,
 # which reads the secrets from ~/.config/openfigma/cloud.env and publishes the two HTTPS ports.
 #
 # The server shares the host's network: it reaches the object store at the same tailnet address
@@ -8,7 +9,7 @@ name: openfigma-cloud
 
 services:
   openpencil:
-    image: ghcr.io/open-pencil/cloud:0.17.0-beta.5
+    image: ghcr.io/open-pencil/cloud:0.17.0-beta.6
     network_mode: host
     depends_on:
       postgres:
@@ -23,6 +24,8 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
     volumes:
       - ./openfigma-cloud.toml:/etc/openpencil/openpencil-cloud.toml:ro
+      # This fork's editor in place of the image's (site.sh builds it): share links open in it.
+      - ./site:/app/site:ro
     restart: unless-stopped
 
   seaweedfs:

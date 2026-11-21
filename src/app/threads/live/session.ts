@@ -28,6 +28,7 @@ import {
   type MockThread
 } from '@/app/threads/mock/store'
 
+import { threadsAllowedIn } from './access'
 import { keepConfig, showAgents } from './agents'
 import { blobURL } from './blobs'
 import { displayLines, toolName } from './display'
@@ -227,7 +228,7 @@ function openRoom(documentId: string | null) {
     const store = useActiveEditorStoreRef().value
     if (store && threadsDocumentId(store) === documentId) {
       importThreadsFromDocument(store.graph, opened)
-      stopMirroring = mirrorThreadsIntoDocument(store.graph, opened)
+      stopMirroring = mirrorThreadsIntoDocument(store, opened)
     }
     refresh()
     // What this device kept of the document's threads: unsent ones, drafts, windows, the dock.
@@ -302,7 +303,7 @@ export function useLiveThreads() {
   keepPrefsLocally()
   if (live.documentId === null && !stopObserving) {
     watch(
-      () => (storeRef.value ? threadsDocumentId(storeRef.value) : null),
+      () => (threadsAllowedIn(storeRef.value) ? threadsDocumentId(storeRef.value) : null),
       (documentId) => {
         if (documentId !== live.documentId) openRoom(documentId)
       },
@@ -338,6 +339,7 @@ export async function sendLive(
     comments: []
   }
 ) {
+  if (!threadsAllowedIn(store)) throw new Error('この文書ではスレッドを動かせません')
   live.sending.set(thread.id, { role: 'user', author, text, layers, ...attached })
   const documentId = ensureThreadsDocumentId(store)
   if (live.documentId !== documentId) openRoom(documentId)
@@ -477,7 +479,7 @@ export function liveRoom(): ThreadsRoom | null {
  */
 export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
   const store = useActiveEditorStoreRef().value
-  if (!store) return null
+  if (!threadsAllowedIn(store)) return null
   const documentId = ensureThreadsDocumentId(store)
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
@@ -492,7 +494,7 @@ export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
 export function threadChatStore(chat: string | undefined): EditorStore | undefined {
   if (!chat || !room?.thread(`t_${chat}`)) return undefined
   const store = useActiveEditorStoreRef().value
-  return store && threadsDocumentId(store) === room.documentId ? store : undefined
+  return threadsAllowedIn(store) && threadsDocumentId(store) === room.documentId ? store : undefined
 }
 
 /** The document whose threads are open, if any. */

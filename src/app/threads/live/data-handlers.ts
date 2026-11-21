@@ -11,6 +11,7 @@ import {
 import { makeFigmaFromStore } from '@/app/automation/bridge/figma-factory'
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 
+import { threadsAllowedIn } from './access'
 import { getBlobBase64, putBlobBase64 } from './blobs'
 import { threadsDocumentId } from './identity'
 import { openThreadsRoom } from './room'
@@ -43,7 +44,7 @@ const plainComment = (body: string) => body.replace(/\[(@[^\]]+)\]\([^)]*\)/g, '
 /** The open document's editor, if it is the one the Companion asks about. */
 function storeFor(documentId: string) {
   const store = getActiveEditorStoreOrNull()
-  return store && threadsDocumentId(store) === documentId ? store : null
+  return threadsAllowedIn(store) && threadsDocumentId(store) === documentId ? store : null
 }
 const idSchema = v.object({ documentId: v.string(), id: v.string() })
 const threadLinesSchema = v.object({ documentId: v.string(), threadId: v.string() })

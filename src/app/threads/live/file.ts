@@ -1,4 +1,6 @@
+import { isEqual } from 'es-toolkit'
 import * as v from 'valibot'
+import { watchEffect } from 'vue'
 
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import {
@@ -12,6 +14,9 @@ import {
   transcriptLineSchema
 } from '@open-pencil/threads/protocol'
 
+import { getTabsSnapshot } from '@/app/tabs'
+
+import { keepsThreadsCopy, ownsCloudDocument, type ThreadsDocumentStore } from './access'
 import type { ThreadsRoom } from './room'
 
 /** How the threads travel inside the file (06 §2.3): one JSON value on the DOCUMENT node. */
@@ -67,20 +72,27 @@ export function importThreadsFromDocument(graph: SceneGraph, room: ThreadsRoom) 
   })
 }
 
+/** Puts the threads' copy in the document, or takes it out with `undefined`; nothing if unchanged. */
+function setThreadsCopy(graph: SceneGraph, snapshot: ThreadsSnapshot | undefined) {
+  const root = graph.getNode(graph.rootId)
+  if (!root) return
+  const pluginData = withPluginData(root.pluginData, threadsSnapshotField, snapshot)
+  if (!isEqual(pluginData, root.pluginData)) graph.updateNode(root.id, { pluginData })
+}
+
 /**
  * Keeps a copy of the threads in the document, which a save writes into the `.fig`, as comments
- * are kept: outside the undo history. Returns how to stop. A document kept in Cloud keeps
- * its threads on this machine only, so none is written there (phase 3, 07 §6 3-3).
+ * are kept: outside the undo history. Returns how to stop. A document kept in Cloud gets no copy:
+ * its threads stay on this machine (07 §6 3-3).
  */
-export function mirrorThreadsIntoDocument(graph: SceneGraph, room: ThreadsRoom): () => void {
+export function mirrorThreadsIntoDocument(
+  store: ThreadsDocumentStore,
+  room: ThreadsRoom
+): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
   const write = () => {
     timer = undefined
-    const root = graph.getNode(graph.rootId)
-    if (!root) return
-    graph.updateNode(root.id, {
-      pluginData: withPluginData(root.pluginData, threadsSnapshotField, snapshotOf(room))
-    })
+    if (keepsThreadsCopy(store)) setThreadsCopy(store.graph, snapshotOf(room))
   }
   const stop = room.observe(() => {
     clearTimeout(timer)
@@ -93,4 +105,21 @@ export function mirrorThreadsIntoDocument(graph: SceneGraph, room: ThreadsRoom):
       write()
     }
   }
+}
+
+/**
+ * Takes the threads' copy out of every document of this person's kept in Cloud, the moment it
+ * goes there: before its first upload writes it, and before its room shares it (07 §6 3-3).
+ * A document shown to view is left alone; it is not this person's to change. Returns how to stop.
+ */
+export function keepThreadsOffCloud(
+  stores: () => readonly ThreadsDocumentStore[] = () => getTabsSnapshot().map((tab) => tab.store)
+): () => void {
+  return watchEffect(
+    () => {
+      for (const store of stores())
+        if (ownsCloudDocument(store)) setThreadsCopy(store.graph, undefined)
+    },
+    { flush: 'sync' }
+  )
 }

@@ -115,6 +115,23 @@ describe('host restrictions', () => {
     expect(editor.state.activeTool).toBe('HAND')
   })
 
+  test('a read-only document that takes comments keeps the Comment tool, and its key', () => {
+    const editor = createEditor()
+    editor.setReadOnly(true)
+    editor.setHostRestrictions({ readOnlyComments: true })
+    const profile = resolveEditorProfile(editor.state)
+    expect([profile.edits, profile.tools && [...profile.tools]]).toEqual([
+      false,
+      ['SELECT', 'HAND', 'COMMENT']
+    ])
+    expect(profile.toolKeys.C).toBe('COMMENT')
+    editor.setTool('COMMENT')
+    expect(editor.state.activeTool).toBe('COMMENT')
+    // Taking comments away leaves Move, as any tool no longer offered does.
+    editor.setHostRestrictions({ readOnlyComments: false })
+    expect(editor.state.activeTool).toBe('SELECT')
+  })
+
   test('lifting the restriction gives the view its own profile back', () => {
     const editor = createEditor()
     editor.setReadOnly(true)

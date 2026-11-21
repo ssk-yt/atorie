@@ -196,11 +196,14 @@ export function createReadOnlyActions(
 
   /**
    * Narrows what the editor offers, as a host that is not a general design tool does: only some
-   * tools, path edits that move handles alone, or layers kept as they are. Each restriction given
+   * tools, path edits that move handles alone, or layers kept as they are. A read-only document
+   * may keep its Comment tool, for a viewer who may comment. Each restriction given
    * replaces the one before; one left out stays. A tool no longer on offer gives way to Move.
    */
   function setHostRestrictions(
-    restrictions: Partial<Pick<EditorRestrictions, 'tools' | 'pathEdits' | 'layerEdits'>>
+    restrictions: Partial<
+      Pick<EditorRestrictions, 'tools' | 'pathEdits' | 'layerEdits' | 'readOnlyComments'>
+    >
   ): void {
     const fixing =
       restrictions.layerEdits !== undefined &&

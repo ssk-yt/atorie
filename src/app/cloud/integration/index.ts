@@ -9,6 +9,7 @@ import type { SaveToCloud } from '../drafts/save'
 import { watchCloudRooms } from '../rooms/live'
 import { watchCloudAccountSwitches } from '../sessions/forget'
 import { startCloudSessions } from '../sessions/startup'
+import { watchViewerComments } from '../sharing/viewer'
 
 export {
   cloudAIAvailable,
@@ -26,6 +27,7 @@ export { cloudDocumentAddress } from '../documents/link'
 export { isCloudBinding } from '../documents/status'
 export { saveDocument } from '../drafts/save'
 export { openCloudShare } from '../sharing/dialog'
+export { viewsCloudDocument } from '../sharing/viewer'
 export { cloudSaveDestinations, cloudUploadFailure, signInToSaveTo } from '../documents/save'
 export { useHomeCloud } from '../home'
 export { officialCloudSignedIn } from '../servers/official'
@@ -55,11 +57,13 @@ export function startCloud(options: {
   const stopComments = watchCloudComments()
   const stopAccountSwitches = watchCloudAccountSwitches()
   const stopNotices = watchCloudDocumentNotices()
+  const stopViewerComments = watchViewerComments()
   void startCloudSessions(options)
   return () => {
     stopRooms()
     stopComments()
     stopAccountSwitches()
     stopNotices()
+    stopViewerComments()
   }
 }
