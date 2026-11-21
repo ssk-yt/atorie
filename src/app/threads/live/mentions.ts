@@ -37,6 +37,21 @@ export function mentionedNames(text: string): string[] {
   return uniq(names)
 }
 
+/**
+ * The document's agents, for the comment composer's `@` list (05 §12.2): written as plain
+ * `@name`, which starts the agent's thread once the comment is sent, never as an account link.
+ */
+export async function mentionableAgents(store: EditorStore | null | undefined) {
+  if (!threadsLive || !threadsAllowedIn(store)) return []
+  const room = await ensureLiveRoom()
+  return (room?.agents() ?? []).map((agent) => ({
+    id: `agent-${agent.name}`,
+    name: agent.name,
+    image: null,
+    plain: true
+  }))
+}
+
 /** A comment entry a thread starts from: the comment itself or one of its replies. */
 interface CommentEntry {
   id: string

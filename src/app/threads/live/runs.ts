@@ -13,7 +13,9 @@ import type { RunRecord, RunTrigger } from '@open-pencil/threads/protocol'
 import { onOwnedStep } from '@/app/automation/execution/owners'
 import type { EditorStore } from '@/app/editor/active-store'
 import { APP_DATABASE_NAMES, connectAppDatabase, defineAppDatabase } from '@/app/storage/idb'
+import { MOCK_THREADS } from '@/app/threads/mock/store'
 
+import { followLayerChanges, noteAgentChange } from './changed'
 import type { ThreadsRoom } from './room'
 
 interface ThreadRunDatabase extends DBSchema {
@@ -66,7 +68,11 @@ const CHAT_OWNER = 'chat:'
 /** A thread's run takes each edit its session records (`stepOwnerOf`: `chat:<thread hex>`). */
 onOwnedStep((store, owner, change) => {
   if (!owner.startsWith(CHAT_OWNER)) return
-  const log = logs.get(`t_${owner.slice(CHAT_OWNER.length)}`)
+  const threadId = `t_${owner.slice(CHAT_OWNER.length)}`
+  followLayerChanges(store)
+  const agent = MOCK_THREADS.find((thread) => thread.id === threadId)?.agent.name
+  if (agent) noteAgentChange(store, change, agent)
+  const log = logs.get(threadId)
   if (!log) return
   log.store = store
   log.changes = combineRunChanges(log.changes, runChangesOf(change))

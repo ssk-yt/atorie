@@ -65,6 +65,8 @@ test('undoing after someone changed the same layer asks first, and can leave tha
   await threadWindow().getByTestId('thread-undo-turn').click()
   await expect(threadWindow()).toContainText('取り消すと、後から別の人が変えた所も上書きされます')
   await expect(threadWindow()).toContainText('Renamed box の名前')
+  // Who changed it and when, as this tab saw: here, you, a moment ago.
+  await expect(threadWindow()).toContainText('が たった今')
 
   await threadWindow().getByTestId('thread-undo-keep').click()
   await expect.poll(() => layersNamed('Renamed box')).toHaveLength(1)

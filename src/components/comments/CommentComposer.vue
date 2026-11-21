@@ -232,7 +232,10 @@ defineExpose({ focus })
         @mousedown.prevent="pick(person)"
         @mouseenter="highlighted = index"
       >
-        <MockMentionOption v-if="appRuntimeConfig.mockThreads" :account="person.id" />
+        <MockMentionOption
+          v-if="appRuntimeConfig.mockThreads || person.plain"
+          :account="person.id"
+        />
         <PersonAvatar v-else :name="person.name" :color="who.color(undefined)" size="sm" />
         <span class="truncate">{{ person.name }}</span>
       </li>

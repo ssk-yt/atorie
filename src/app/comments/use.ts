@@ -26,10 +26,9 @@ import {
   type CommentPreferences
 } from '@/app/settings/preferences/store'
 import { startThreadsFromComment } from '@/app/threads/live/mentions'
-import { mockMentionPeople } from '@/app/threads/mock/mentions'
 
 import { commentsKeptElsewhere, followDocumentComments } from './document'
-import type { MentionPerson } from './mentions/links'
+import { mentionablePeople } from './mentions/people'
 
 /** A comment preference the list and menus read and change in place. */
 function preference<K extends keyof CommentPreferences>(
@@ -101,11 +100,7 @@ export const useComments = createGlobalState(() => {
     return kept.value ? kept.value.canDelete(threadId, replyId) : true
   }
 
-  /** Whom a comment may name: the people the server lets see the document; nobody elsewhere. */
-  function mentionable(): Promise<readonly MentionPerson[]> {
-    if (appRuntimeConfig.mockThreads) return Promise.resolve(mockMentionPeople())
-    return kept.value?.people() ?? Promise.resolve([])
-  }
+  const mentionable = () => mentionablePeople(storeRef.value, kept.value)
 
   // An open thread is read, including what arrives while it is open.
   watch(

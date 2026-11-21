@@ -46,3 +46,23 @@ test('agents passing messages back and forth stop at the hop limit, and the pers
     timeout: 60_000
   })
 })
+
+test('threads an orchestrating agent starts nest under its thread in the list', async () => {
+  test.setTimeout(90_000)
+  const panel = () => editor.page.getByTestId('layers-panel')
+  await panel().getByRole('button', { name: 'Agents', exact: true }).click()
+  await editor.page.getByRole('switch', { name: 'まとめ役' }).click()
+  await editor.page.getByRole('button', { name: '保存', exact: true }).click()
+  await editor.page.keyboard.press('Escape')
+
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  await send('critic に見てもらって')
+  await expect(threadWindow()).toContainText('受け取りました:')
+  // The thread it started is folded under it, and shows once unfolded.
+  const show = panel().getByRole('button', { name: '立てたスレッドを表示' }).first()
+  await expect(show).toBeVisible()
+  await show.click()
+  await expect(panel()).toContainText('見てください: ボタン')
+})

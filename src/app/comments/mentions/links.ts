@@ -15,8 +15,11 @@ import type { CommentPerson } from '@open-pencil/cloud/contract'
  * changes, and turns exactly those into links on send; links are read and written with mdast.
  */
 
-/** Someone a comment may name: a person the document's server lists for it. */
-export type MentionPerson = CommentPerson
+/**
+ * Someone a comment may name: a person the document's server lists for it, or, written `plain`,
+ * a name that is no account, such as an agent's, which stays `@name` text rather than a link.
+ */
+export type MentionPerson = CommentPerson & { plain?: boolean }
 
 const PERSON = 'openpencil://person/'
 /** What an account ID may hold, so it stands in a URL as it is. */
@@ -117,9 +120,10 @@ export function insertMention(
     }
     return []
   })
+  const mention = { start, end: start + name.length, person }
   return {
     text: `${text.slice(0, start)}${name} ${text.slice(end)}`,
-    picked: [...kept, { start, end: start + name.length, person }],
+    picked: person.plain ? kept : [...kept, mention],
     caret: start + name.length + 1
   }
 }

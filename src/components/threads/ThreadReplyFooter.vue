@@ -128,7 +128,7 @@ function apply(which: 'all' | 'clean') {
         <span class="font-medium">{{ change.layer }} の{{ change.prop }}</span>
         <span class="text-muted">{{
           change.changedSince?.by
-            ? `${change.changedSince.by} が ${change.changedSince.at}に`
+            ? `${change.changedSince.by} が ${change.changedSince.at}${change.changedSince.at === 'たった今' ? '' : 'に'}`
             : '後から'
         }}</span>
         <span class="tabular-nums">{{ change.changedSince?.now }}</span>

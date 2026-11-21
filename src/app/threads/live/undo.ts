@@ -4,11 +4,12 @@ import type { RevertConflict } from '@open-pencil/core'
 import type { OutgoingMessage } from '@open-pencil/threads/protocol'
 
 import { useCollabIdentity } from '@/app/collab/identity'
-import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
+import { getActiveEditorStoreOrNull, type EditorStore } from '@/app/editor/active-store'
 import type { MockAttachment, MockChange, MockDraft, MockThread } from '@/app/threads/mock/store'
 
 import { getBlob } from './blobs'
-import { fieldLabel, valueLabel } from './labels'
+import { lastLayerChange } from './changed'
+import { ageLabel, fieldLabel, valueLabel } from './labels'
 import { commentRef } from './outgoing'
 import { lastExchange, previewExchange, revertExchange } from './revert'
 import { companion, liveRoom } from './session'
@@ -31,14 +32,20 @@ export function liveExchange(thread: MockThread): { count: number; outbound: str
 }
 
 /** A place taking the exchange back would overwrite, as the confirmation lists it (05 §6.3). */
-function shownConflict(conflict: RevertConflict): MockChange {
+function shownConflict(store: EditorStore, conflict: RevertConflict): MockChange {
   const gone = conflict.field === 'layer'
+  // Who changed it and when, as far as this tab saw.
+  const changed = lastLayerChange(store, conflict.nodeId)
   return {
     layer: conflict.nodeName,
     prop: fieldLabel(conflict.field),
     before: gone ? '戻せません' : valueLabel(conflict.restoreTo),
     after: '',
-    changedSince: { now: gone ? '削除' : valueLabel(conflict.current), by: '', at: '' }
+    changedSince: {
+      now: gone ? '削除' : valueLabel(conflict.current),
+      by: changed?.by ?? '',
+      at: changed ? ageLabel(Date.now() - changed.at) : ''
+    }
   }
 }
 
@@ -52,7 +59,10 @@ export async function previewLive(thread: MockThread): Promise<void> {
   const room = liveRoom()
   if (!store || !room) return
   const result = await previewExchange(store, room, thread.id, liveMe())
-  previews.set(thread.id, (result?.conflicts ?? []).map(shownConflict))
+  previews.set(
+    thread.id,
+    (result?.conflicts ?? []).map((conflict) => shownConflict(store, conflict))
+  )
 }
 
 /** What a message attached, as files again, so sending it once more attaches them anew. */

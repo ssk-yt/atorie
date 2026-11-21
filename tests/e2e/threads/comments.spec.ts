@@ -23,7 +23,11 @@ test('a comment that names an agent starts its thread, which the comment card li
   const box = expectDefined(await editor.canvas.canvas.boundingBox(), 'canvas bounds')
   await editor.page.mouse.click(box.x + 150, box.y + 150)
   const composer = editor.page.getByRole('textbox', { name: 'Add a comment' })
-  await composer.fill('@designer 四角を作って')
+  // The `@` list offers the document's agents; one picked stays plain `@name` text.
+  await composer.pressSequentially('@desi')
+  await editor.page.getByRole('option', { name: 'designer' }).click()
+  await composer.pressSequentially('四角を作って')
+  await expect(composer).toHaveValue('@designer 四角を作って')
   await composer.press('Enter')
 
   // The thread opens on its own and its agent does what the comment asked.
