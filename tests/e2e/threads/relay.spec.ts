@@ -51,6 +51,11 @@ test('threads an orchestrating agent starts nest under its thread in the list', 
   test.setTimeout(90_000)
   const panel = () => editor.page.getByTestId('layers-panel')
   await panel().getByRole('button', { name: 'Agents', exact: true }).click()
+  // The document has every template agent; the threads here start with designer.
+  await editor.page
+    .getByRole('dialog')
+    .getByRole('tab', { name: /designer/ })
+    .click()
   await editor.page.getByRole('switch', { name: 'まとめ役' }).click()
   await editor.page.getByRole('button', { name: '保存', exact: true }).click()
   await editor.page.keyboard.press('Escape')

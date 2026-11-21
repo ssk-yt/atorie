@@ -2,7 +2,6 @@ import * as v from 'valibot'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
 
-import { randomHex } from '@open-pencil/std/random'
 import {
   agentDefSchema,
   runRecordSchema,
@@ -15,6 +14,8 @@ import {
   type ThreadRecord,
   type TranscriptLine
 } from '@open-pencil/threads/protocol'
+
+import { AGENT_TEMPLATES_VERSION, templateAgents } from './templates'
 
 /**
  * A document's threads as the threads sync room holds them (06 §2.1): the ledger, each thread's
@@ -51,28 +52,8 @@ export interface ThreadsRoom {
 
 const rooms = new Map<string, ThreadsRoom>()
 
-/** The agent a new document starts with (04 §1.8, the `designer` template). */
-function designerTemplate(): AgentDef {
-  return {
-    id: `a_${randomHex(4)}`,
-    name: 'designer',
-    description: 'レイアウトと見た目',
-    color: '#7c3aed',
-    runtime: 'claude',
-    model: 'opus',
-    effort: 'medium',
-    mode: 'auto',
-    abilities: ['read', 'edit', 'export', 'comment', 'threads', 'codeLayers'],
-    skills: ['openfigma/review', 'openfigma/comment-triage', 'openfigma/animate'],
-    orchestrates: false,
-    replyPolicy: 'never',
-    maxTurns: 40,
-    instructions:
-      'あなたはプロダクトデザイナーです。頼まれたレイヤーを、OpenPencil のツールで直接編集してください。',
-    updatedBy: 'openfigma',
-    updatedAt: new Date().toISOString()
-  }
-}
+/** Where a document records which template agents it has been given (`templates.ts`). */
+const TEMPLATES_KEY = 'agentTemplates'
 
 function valid<T extends v.GenericSchema>(schema: T, value: unknown): v.InferOutput<T> | null {
   const parsed = v.safeParse(schema, value)
@@ -101,9 +82,19 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
 
   const ready = (async () => {
     await loaded
-    if (agents.size > 0) return
-    const designer = designerTemplate()
-    agents.set(designer.id, designer)
+    // Once per template version: the agents a document lacks by name join it, so documents made
+    // before them get them too, and one removed afterwards stays removed.
+    const seeded = config.get(TEMPLATES_KEY)
+    if (typeof seeded === 'number' && seeded >= AGENT_TEMPLATES_VERSION) return
+    const names = new Set(
+      [...agents.values()].flatMap((value) => valid(agentDefSchema, value)?.name ?? [])
+    )
+    doc.transact(() => {
+      for (const agent of templateAgents()) {
+        if (!names.has(agent.name)) agents.set(agent.id, agent)
+      }
+      config.set(TEMPLATES_KEY, AGENT_TEMPLATES_VERSION)
+    })
   })()
 
   const room: ThreadsRoom = {

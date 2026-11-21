@@ -18,7 +18,7 @@ describe('the Agents dialog on the document’s agents', () => {
     showAgents(room)
     const designer = agentDefs.find((def) => def.name === 'designer')
     expect(designer?.id).toMatch(/^a_[0-9a-f]{8}$/)
-    expect(designer?.tools).toEqual(['read', 'edit', 'export', 'comment', 'threads'])
+    expect(designer?.tools).toEqual(['read', 'edit', 'export', 'comment', 'threads', 'code'])
     expect(threadConfig.defaultAgent).toBe('designer')
   })
 
@@ -28,8 +28,8 @@ describe('the Agents dialog on the document’s agents', () => {
     const designer = agentDefs.find((def) => def.name === 'designer')
     if (!designer) throw new Error('no designer')
     saveAgentLive(room, { ...designer, name: 'stylist', tools: ['read', 'code'] })
-    const [agent] = room.agents()
-    expect(room.agents()).toHaveLength(1)
+    const agent = room.agents().find((candidate) => candidate.id === designer.id)
+    expect(room.agents()).toHaveLength(9)
     expect<string | undefined>(agent?.id).toBe(designer.id)
     expect(agent?.name).toBe('stylist')
     expect(agent?.abilities).toEqual(['read', 'codeLayers'])
@@ -40,15 +40,11 @@ describe('the Agents dialog on the document’s agents', () => {
     showAgents(room)
     const designer = agentDefs.find((def) => def.name === 'designer')
     if (!designer) throw new Error('no designer')
-    saveAgentLive(room, { ...designer, id: undefined, name: 'critic' })
-    expect(
-      room
-        .agents()
-        .map((agent) => agent.name)
-        .toSorted()
-    ).toEqual(['critic', 'designer'])
-    deleteAgentLive(room, 'critic')
-    expect(room.agents().map((agent) => agent.name)).toEqual(['designer'])
+    saveAgentLive(room, { ...designer, id: undefined, name: 'reviewer' })
+    const reviewer = room.agents().find((agent) => agent.name === 'reviewer')
+    expect(reviewer?.id).not.toBe(designer.id)
+    deleteAgentLive(room, 'reviewer')
+    expect(room.agents().map((agent) => agent.name)).not.toContain('reviewer')
   })
 
   test('the General page writes the rules for everyone, the agent by its ID', async () => {
@@ -60,5 +56,54 @@ describe('the Agents dialog on the document’s agents', () => {
     expect(room.config().maxHops).toBe(5)
     expect(room.config().defaultAgent).toBe(room.agents()[0]?.id)
     stop()
+  })
+})
+
+describe('the agents a document starts with', () => {
+  const ROSTER = [
+    'animator',
+    'builder',
+    'critic',
+    'designer',
+    'librarian',
+    'orchestrator',
+    'researcher',
+    'tester',
+    'writer'
+  ]
+  const names = (room: ReturnType<typeof threadsRoom>) =>
+    room
+      .agents()
+      .map((agent) => agent.name)
+      .toSorted()
+
+  test('a new document has the whole roster, the orchestrator orchestrating', async () => {
+    const room = await freshRoom()
+    expect(names(room)).toEqual(ROSTER)
+    expect(room.agents().find((agent) => agent.name === 'orchestrator')?.orchestrates).toBe(true)
+    expect(room.agents().find((agent) => agent.name === 'animator')?.abilities).toContain(
+      'codeLayers'
+    )
+  })
+
+  test('a document made with designer alone gets the others once, and a removed one stays removed', async () => {
+    const doc = new Y.Doc()
+    const first = threadsRoom('d_00000000000000ab', doc, Promise.resolve())
+    await first.ready
+    const designer = first.agents().find((agent) => agent.name === 'designer')
+    if (!designer) throw new Error('no designer')
+    // As a document from before the roster: designer only, never given the templates.
+    const older = new Y.Doc()
+    older.getMap('agents').set(designer.id, designer)
+    const upgraded = threadsRoom('d_00000000000000ac', older, Promise.resolve())
+    await upgraded.ready
+    expect(names(upgraded)).toEqual(ROSTER)
+    expect(upgraded.agents().filter((agent) => agent.name === 'designer')).toHaveLength(1)
+
+    const critic = upgraded.agents().find((agent) => agent.name === 'critic')
+    if (critic) upgraded.removeAgent(critic.id)
+    const reopened = threadsRoom('d_00000000000000ad', older, Promise.resolve())
+    await reopened.ready
+    expect(names(reopened)).not.toContain('critic')
   })
 })
