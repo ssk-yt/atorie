@@ -71,7 +71,7 @@ export function listen(
     const at = runOf(params)
     if (!at?.runId) return
     const started = v.parse(runStartedSchema, params)
-    beginRun(at.threadId, { runId: at.runId, ...started })
+    beginRun(room(), at.threadId, { runId: at.runId, ...started })
     live.runs.set(at.threadId, { runId: at.runId, text: '', tools: [], startedAt: Date.now() })
     setRunning(live.runs.size)
     refresh()

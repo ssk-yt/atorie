@@ -242,6 +242,10 @@ export const runRecordSchema = v.object({
   }),
   /** Tools it called that reach outside the thread; a run with any cannot be taken back. */
   outbound: v.array(shortText(64)),
+  /** The thread's title and summary as the run found them, which taking it back restores. */
+  threadBefore: v.optional(
+    v.object({ title: shortText(200), summary: v.optional(shortText(2000)) })
+  ),
   reverted: v.optional(v.object({ at: v.string(), by: shortText(128), conflicts: v.number() }))
 })
 export type RunRecord = v.InferOutput<typeof runRecordSchema>

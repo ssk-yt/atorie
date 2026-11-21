@@ -53,6 +53,7 @@ interface RunLog {
   store: EditorStore | null
   changes: RunChanges
   outbound: Set<string>
+  threadBefore?: RunRecord['threadBefore']
 }
 
 /** Runs going now, by thread. */
@@ -73,13 +74,16 @@ onOwnedStep((store, owner, change) => {
 
 /** A thread's run started on this machine (`run.started`). */
 export function beginRun(
+  room: ThreadsRoom | null,
   threadId: string,
   run: { runId: string; trigger: RunTrigger; startedBy: string }
 ): void {
   // Sent again after a reconnect: the run already has its log.
   if (logs.get(threadId)?.runId === run.runId) return
+  const record = room?.thread(threadId)
   logs.set(threadId, {
     ...run,
+    threadBefore: record ? { title: record.title, summary: record.summary } : undefined,
     startedAt: new Date().toISOString(),
     store: null,
     changes: emptyRunChanges(),
@@ -119,7 +123,8 @@ export async function endRun(
     endedAt: new Date().toISOString(),
     result: ended.result,
     changes: { count: runChangeCount(changes), steps: changes.stepCount, keptBy: ended.keptBy },
-    outbound: [...log.outbound]
+    outbound: [...log.outbound],
+    threadBefore: log.threadBefore
   })
 }
 

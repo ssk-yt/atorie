@@ -62,6 +62,16 @@ async function exchangeChanges(exchange: Exchange): Promise<RunChanges | null> {
   return combined
 }
 
+/** The thread's title and summary go back to what they were before the exchange. */
+function restoreSummary(room: ThreadsRoom, threadId: string, before: RunRecord['threadBefore']) {
+  const record = room.thread(threadId)
+  if (!record || !before) return
+  const next = { ...record, title: before.title, updatedAt: new Date().toISOString() }
+  if (before.summary === undefined) delete next.summary
+  else next.summary = before.summary
+  room.putThread(next)
+}
+
 /** Why the exchange cannot be taken back now, if it cannot. */
 function refusal(room: ThreadsRoom, threadId: string, exchange: Exchange | null): string | null {
   if (!exchange) return '取り消せるのは、自分が送った最後のやり取りだけです'
@@ -123,6 +133,7 @@ export async function revertExchange(
   store.requestRender()
   const at = new Date().toISOString()
   room.doc.transact(() => {
+    restoreSummary(room, threadId, exchange.runs[0]?.threadBefore)
     room.truncateLines(threadId, exchange.message.uuid)
     for (const run of exchange.runs)
       room.putRun({ ...run, reverted: { at, by: me, conflicts: result.conflicts.length } })
