@@ -4,6 +4,7 @@
  * Connects to the bridge via WebSocket, receives RPC requests,
  * executes them against the live EditorStore, and sends results back.
  */
+import { useEventListener } from '@vueuse/core'
 import * as v from 'valibot'
 
 import { randomHex } from '@open-pencil/std/random'
@@ -48,6 +49,13 @@ const sessionSockets = new Map<string, Set<WebSocket>>()
  */
 /** How long the bridge waits before connecting again: the app restarts in about this long. */
 const RECONNECT_DELAY_MS = 2 * SECOND_MS
+
+/** Tells the MCP server this page is the one the person is looking at. */
+const FRONT_MESSAGE = JSON.stringify({ type: 'front' })
+
+function inFront(): boolean {
+  return document.visibilityState === 'visible' && document.hasFocus()
+}
 
 export function automationFiles(automationURL: string, token: string): AutomationFiles {
   const base = new URL(automationURL.replace(/^ws/, 'http'))
@@ -95,6 +103,7 @@ export function connectAutomation(
     socket.onopen = () => {
       console.debug('[Automation] WebSocket connected to MCP server')
       socket.send(JSON.stringify({ type: 'register', token }))
+      if (inFront()) socket.send(FRONT_MESSAGE)
     }
 
     socket.onmessage = async (event) => {
@@ -175,6 +184,14 @@ export function connectAutomation(
     }
   }
 
+  // Every open editor shares the MCP server; new agent sessions go to the one in front.
+  const stopFocus = useEventListener(window, 'focus', sayFront)
+  const stopVisible = useEventListener(document, 'visibilitychange', sayFront)
+
+  function sayFront() {
+    if (inFront() && ws?.readyState === WebSocket.OPEN) ws.send(FRONT_MESSAGE)
+  }
+
   function scheduleReconnect() {
     clearTimeout(reconnectTimer)
     reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS)
@@ -182,6 +199,8 @@ export function connectAutomation(
 
   function disconnect() {
     intentionalDisconnect = true
+    stopFocus()
+    stopVisible()
     clearTimeout(reconnectTimer)
     ws?.close()
     ws = null

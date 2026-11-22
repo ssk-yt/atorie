@@ -44,6 +44,14 @@ const requestMessageSchema = v.looseObject({
   id: v.pipe(v.string(), v.nonEmpty())
 })
 
+/** The app page tells the bridge it came to the front; see `bringToFront`. */
+const frontMessageSchema = v.looseObject({ type: v.literal('front') })
+
+/** The MCP session a call comes from, which tool calls carry as `args.agent.session`. */
+const sessionRouteSchema = v.looseObject({
+  args: v.looseObject({ agent: v.looseObject({ session: v.pipe(v.string(), v.nonEmpty()) }) })
+})
+
 const responseMessageSchema = v.looseObject({
   type: v.literal('response'),
   id: v.pipe(v.string(), v.nonEmpty()),
@@ -65,6 +73,14 @@ function responsePayload(result: unknown): RPCJSONObject {
     return result as RPCJSONObject
   }
   return { result }
+}
+
+/** A call sent to an app page, with the page it went to: only that page may answer it. */
+type BrowserCall = PendingRequest & { socket: WebSocket }
+
+function sessionOf(body: Record<string, unknown>): string | null {
+  const route = v.safeParse(sessionRouteSchema, body)
+  return route.success ? route.output.args.agent.session : null
 }
 
 function sendJSON(ws: WebSocket, body: Record<string, unknown>) {
@@ -94,7 +110,7 @@ export function createBrowserRPCBridge({
   appWaitTimeoutMs = APP_WAIT_TIMEOUT,
   rpcTimeoutMs = RPC_TIMEOUT
 }: BrowserRPCBridgeOptions) {
-  const pending = new Map<string, PendingRequest>()
+  const pending = new Map<string, BrowserCall>()
   const clients = new Set<WebSocket>()
   const connectionWaiters = new Set<PendingRequest>()
   // Track which WebSocket clients have authenticated via a valid
@@ -102,12 +118,42 @@ export function createBrowserRPCBridge({
   // all other message types (request, response) are rejected.
   const authenticatedClients = new Set<WebSocket>()
   const connectionListeners = new Set<ConnectionListener>()
-  let browserWs: WebSocket | null = null
-  let browserRegistered = false
+  /**
+   * Every registered app page, the one most recently in front last. Pages share the bridge: one
+   * registering never closes another, since two open editors would otherwise take it from each
+   * other on every reconnect, failing each other's calls.
+   */
+  const browsers: WebSocket[] = []
+  /**
+   * The page each MCP session's calls go to: the one in front at its first call, for as long as
+   * that page stays, so an agent keeps editing the document it started in when the person brings
+   * another editor to the front.
+   */
+  const sessionBrowsers = new Map<string, WebSocket>()
   let bridgeClosed = false
 
+  function frontBrowser(): WebSocket | null {
+    return browsers.filter((ws) => ws.readyState === ws.OPEN).at(-1) ?? null
+  }
+
   function isConnected(): boolean {
-    return Boolean(browserWs && browserRegistered)
+    return frontBrowser() !== null
+  }
+
+  /** The page a call goes to: its session's, else the one in front, which the session keeps. */
+  function browserFor(body: Record<string, unknown>): WebSocket | null {
+    const session = sessionOf(body)
+    const pinned = session ? sessionBrowsers.get(session) : undefined
+    if (pinned && pinned.readyState === pinned.OPEN) return pinned
+    const front = frontBrowser()
+    if (session && front) sessionBrowsers.set(session, front)
+    return front
+  }
+
+  function bringToFront(ws: WebSocket) {
+    const index = browsers.indexOf(ws)
+    if (index !== -1) browsers.splice(index, 1)
+    browsers.push(ws)
   }
 
   function notifyConnectionChange() {
@@ -164,19 +210,21 @@ export function createBrowserRPCBridge({
       // cleared the set. Without this re-check, the waiter would stall for
       // appWaitTimeoutMs even though the browser is connected.
       connectionWaiters.add(waiter)
-      if (browserWs && browserWs.readyState === browserWs.OPEN && browserRegistered) {
+      if (isConnected()) {
         waiter.resolve(undefined)
         connectionWaiters.delete(waiter)
       }
     })
   }
 
-  function rejectAllPending(reason: string) {
-    for (const [, req] of pending) {
+  /** Fails the calls sent to `socket`, or every call when no socket is named. */
+  function rejectPending(reason: string, socket?: WebSocket) {
+    for (const [id, req] of pending) {
+      if (socket && req.socket !== socket) continue
+      pending.delete(id)
       clearTimeout(req.timer)
       req.reject(new Error(reason))
     }
-    pending.clear()
   }
 
   function sendRegisterPrompt(ws: WebSocket) {
@@ -200,8 +248,8 @@ export function createBrowserRPCBridge({
     if (bridgeClosed) return Promise.reject(new Error('Server shutting down'))
     return new Promise((resolve, reject) => {
       const doSend = () => {
-        const ws = browserWs
-        if (!ws || ws.readyState !== ws.OPEN || !browserRegistered) {
+        const ws = browserFor(body)
+        if (!ws) {
           reject(new Error(APP_NOT_CONNECTED_MESSAGE))
           return
         }
@@ -213,7 +261,7 @@ export function createBrowserRPCBridge({
           sendJSON(ws, { type: 'cancel', id })
           settle.reject(new Error(`RPC timeout (${Math.round(rpcTimeoutMs / 1000)}s)`))
         }, rpcTimeoutMs)
-        pending.set(id, { resolve: settle.resolve, reject: settle.reject, timer })
+        pending.set(id, { resolve: settle.resolve, reject: settle.reject, timer, socket: ws })
         try {
           ws.send(JSON.stringify({ ...body, type: 'request', id }))
         } catch (e) {
@@ -225,7 +273,7 @@ export function createBrowserRPCBridge({
         }
       }
 
-      if (browserWs && browserWs.readyState === browserWs.OPEN && browserRegistered) {
+      if (isConnected()) {
         doSend()
       } else {
         void waitForConnection().then(doSend).catch(reject)
@@ -258,28 +306,17 @@ export function createBrowserRPCBridge({
     }
     // Mark this client as authenticated — it can now send requests.
     authenticatedClients.add(ws)
-    const previousBrowserWs = browserWs
-    browserWs = ws
-    browserRegistered = true
-    if (previousBrowserWs && previousBrowserWs !== ws) {
-      // Reject in-flight requests to the old browser. Without this, pending
-      // requests sit in the pending map until the RPC timeout (20s), because
-      // handleClose for the old socket returns early (browserWs is already
-      // set to the new socket, so browserWs !== previousBrowserWs).
-      rejectAllPending('Browser reconnected')
-      if (previousBrowserWs.readyState === ws.OPEN) {
-        previousBrowserWs.close()
-      }
-    }
+    // A page joins behind the others: the one the person is looking at says so with `front`, so a
+    // page in the background reconnecting does not take the calls.
+    if (!browsers.includes(ws)) browsers.unshift(ws)
     notifyConnectionWaiters()
     notifyConnectionChange()
     broadcastRegisterPrompt()
   }
 
   function handleBrowserResponse(msg: v.InferOutput<typeof responseMessageSchema>, ws: WebSocket) {
-    if (!browserRegistered || browserWs !== ws) return
     const req = pending.get(msg.id)
-    if (!req) return
+    if (!req || req.socket !== ws) return
     pending.delete(msg.id)
     clearTimeout(req.timer)
     if (msg.ok === false) {
@@ -333,6 +370,10 @@ export function createBrowserRPCBridge({
       ws.close()
       return
     }
+    if (v.is(frontMessageSchema, msg)) {
+      if (browsers.includes(ws)) bringToFront(ws)
+      return
+    }
     const request = v.safeParse(requestMessageSchema, msg)
     if (request.success) {
       void handleClientRequest(ws, request.output)
@@ -345,10 +386,13 @@ export function createBrowserRPCBridge({
   function handleClose(ws: WebSocket) {
     clients.delete(ws)
     authenticatedClients.delete(ws)
-    if (browserWs !== ws) return
-    browserWs = null
-    browserRegistered = false
-    rejectAllPending('Browser disconnected')
+    const index = browsers.indexOf(ws)
+    if (index === -1) return
+    browsers.splice(index, 1)
+    for (const [session, socket] of sessionBrowsers) {
+      if (socket === ws) sessionBrowsers.delete(session)
+    }
+    rejectPending('Browser disconnected', ws)
     // Intentionally NOT rejecting connectionWaiters here. If a request
     // entered waitForConnection() before the close event (e.g. during a
     // CLOSING→CLOSED transition), the waiter should keep waiting the full
@@ -372,10 +416,10 @@ export function createBrowserRPCBridge({
 
   function close() {
     bridgeClosed = true
-    rejectAllPending('Server shutting down')
+    rejectPending('Server shutting down')
     rejectConnectionWaiters('Server shutting down')
-    browserWs = null
-    browserRegistered = false
+    browsers.length = 0
+    sessionBrowsers.clear()
     clients.clear()
     authenticatedClients.clear()
     connectionListeners.clear()

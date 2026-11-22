@@ -121,6 +121,41 @@ async function registerBrowser(
   expect(bridge.isConnected()).toBe(true)
 }
 
+/** A tool call from MCP session `session`, as the server forwards it to the app. */
+function sessionCall(session: string) {
+  return { command: 'tool', args: { name: 'get_selection', agent: { session, kind: 'mcp' } } }
+}
+
+/** The id of the next request the app page `clientWs` receives. */
+function nextRequest(clientWs: WebSocket): Promise<string> {
+  return new Promise((resolve) => {
+    clientWs.on('message', function handler(raw: Buffer) {
+      const msg = JSON.parse(raw.toString())
+      if (msg.type !== 'request') return
+      clientWs.off('message', handler)
+      resolve(msg.id)
+    })
+  })
+}
+
+/** Has the app page `clientWs` answer every request with its name. */
+function answerAs(clientWs: WebSocket, page: string) {
+  clientWs.on('message', (raw: Buffer) => {
+    const msg = JSON.parse(raw.toString())
+    if (msg.type === 'request') {
+      clientWs.send(JSON.stringify({ type: 'response', id: msg.id, ok: true, page }))
+    }
+  })
+}
+
+/** The app page `clientWs` comes to the front, as it does when it gains focus. */
+async function sayFront(clientWs: WebSocket) {
+  clientWs.send(JSON.stringify({ type: 'front' }))
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 20)
+  })
+}
+
 describe('BrowserRpcBridge reconnection', () => {
   const servers: { httpServer: Server; wss: WebSocketServer }[] = []
 
@@ -136,34 +171,82 @@ describe('BrowserRpcBridge reconnection', () => {
     servers.push(srv)
   }
 
-  test('rejects pending requests from a disconnected browser on reconnect', async () => {
+  test('a second page does not take calls already sent to the first', async () => {
     const pairA = await setupWsPair()
     track(pairA)
     const pairB = await setupWsPair()
     track(pairB)
-
     const bridge = createBrowserRPCBridge({
       authToken: AUTH_TOKEN,
       onConnectionChange: () => undefined
     })
-
-    // Register the old browser
     await registerBrowser(pairA.serverWs, pairA.clientWs, bridge)
 
-    // Send an RPC — goes to old browser (no response, sits in pending map).
-    // Attach .catch() immediately to prevent unhandled rejection when
-    // rejectAllPending fires during registerBrowser below.
-    const rpcPromise = bridge.sendRPC(RPC_BODY)
+    const request = nextRequest(pairA.clientWs)
+    const call = bridge.sendRPC(RPC_BODY)
+    const id = await request
+    await registerBrowser(pairB.serverWs, pairB.clientWs, bridge)
+    pairA.clientWs.send(JSON.stringify({ type: 'response', id, ok: true, page: 'A' }))
 
-    // A new browser reconnects on a different WS connection.
-    // This triggers rejectAllPending() inside registerBrowser.
-    const start = Date.now()
+    expect(await call).toEqual({ ok: true, page: 'A' })
+    expect(pairA.clientWs.readyState).toBe(WebSocket.OPEN)
+  })
+
+  test('a session goes to the page in front at its first call and stays there', async () => {
+    const pairA = await setupWsPair()
+    track(pairA)
+    const pairB = await setupWsPair()
+    track(pairB)
+    const bridge = createBrowserRPCBridge({
+      authToken: AUTH_TOKEN,
+      onConnectionChange: () => undefined
+    })
+    await registerBrowser(pairA.serverWs, pairA.clientWs, bridge)
+    await registerBrowser(pairB.serverWs, pairB.clientWs, bridge)
+    answerAs(pairA.clientWs, 'A')
+    answerAs(pairB.clientWs, 'B')
+
+    // B joined behind A, so calls stay with A until B comes to the front.
+    expect(await bridge.sendRPC(sessionCall('first'))).toMatchObject({ page: 'A' })
+    await sayFront(pairB.clientWs)
+    expect(await bridge.sendRPC(sessionCall('second'))).toMatchObject({ page: 'B' })
+    expect(await bridge.sendRPC(RPC_BODY)).toMatchObject({ page: 'B' })
+
+    await sayFront(pairA.clientWs)
+    expect(await bridge.sendRPC(sessionCall('second'))).toMatchObject({ page: 'B' })
+    expect(await bridge.sendRPC(sessionCall('first'))).toMatchObject({ page: 'A' })
+    expect(await bridge.sendRPC(sessionCall('third'))).toMatchObject({ page: 'A' })
+  })
+
+  test('a page that closes fails only the calls sent to it', async () => {
+    const pairA = await setupWsPair()
+    track(pairA)
+    const pairB = await setupWsPair()
+    track(pairB)
+    const bridge = createBrowserRPCBridge({
+      authToken: AUTH_TOKEN,
+      onConnectionChange: () => undefined
+    })
+    await registerBrowser(pairA.serverWs, pairA.clientWs, bridge)
     await registerBrowser(pairB.serverWs, pairB.clientWs, bridge)
 
-    // Assert the rejection directly instead of sleeping for handler propagation.
-    await expect(rpcPromise).rejects.toThrow('Browser reconnected')
-    const elapsed = Date.now() - start
-    expect(elapsed).toBeLessThan(5_000)
+    const toA = nextRequest(pairA.clientWs)
+    const callA = bridge.sendRPC(sessionCall('on-a'))
+    await toA
+    await sayFront(pairB.clientWs)
+    const toB = nextRequest(pairB.clientWs)
+    const callB = bridge.sendRPC(sessionCall('on-b'))
+    const idB = await toB
+
+    pairA.clientWs.close()
+    await expect(callA).rejects.toThrow('Browser disconnected')
+    pairB.clientWs.send(JSON.stringify({ type: 'response', id: idB, ok: true, page: 'B' }))
+    expect(await callB).toEqual({ ok: true, page: 'B' })
+    expect(bridge.isConnected()).toBe(true)
+
+    // The closed page's session moves to the page still open.
+    answerAs(pairB.clientWs, 'B')
+    expect(await bridge.sendRPC(sessionCall('on-a'))).toMatchObject({ page: 'B' })
   })
 
   test('keeps connection waiters pending across browser reconnects', async () => {
@@ -186,7 +269,7 @@ describe('BrowserRpcBridge reconnection', () => {
       setTimeout(resolve, 200)
     })
 
-    // sendRPC enters waitForConnection() because browserWs is null.
+    // sendRPC enters waitForConnection() because no page is registered.
     // The waiter should survive handleClose and stay pending.
     const rpcPromise = bridge.sendRPC(RPC_BODY)
     // Consume the eventual rejection (after APP_WAIT_TIMEOUT) to prevent
@@ -226,7 +309,7 @@ describe('BrowserRpcBridge reconnection', () => {
     await registerBrowser(pairA.serverWs, pairA.clientWs, bridge)
 
     // Close client — triggers serverWs 'close', bridge.handleClose,
-    // browserWs set to null, browserRegistered = false
+    // and the page leaves the bridge
     pairA.clientWs.close()
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 200)
@@ -342,7 +425,7 @@ describe('BrowserRpcBridge reconnection', () => {
     const capturedId = await capturedIdPromise
 
     // Have the non-browser client inject a fake response with a random UUID.
-    // The ws guard (browserWs !== ws) fires because the message arrives from
+    // The guard (only the page a call went to may answer) fires because the message arrives from
     // a non-browser WebSocket — it returns before pending.get(msg.id) is
     // reached. The matching-UUID case is tested in the next test.
     const fakeId = randomUUID()
@@ -368,7 +451,7 @@ describe('BrowserRpcBridge reconnection', () => {
   })
 
   test('response with matching UUID from non-browser WebSocket is rejected by ws guard', async () => {
-    // This test specifically exercises the browserWs !== ws guard with
+    // This test specifically exercises the guard that only the page a call went to may answer, with
     // a matching request UUID, which is the more dangerous attack vector.
     const browserPair = await setupWsPair()
     track(browserPair)
@@ -416,7 +499,7 @@ describe('BrowserRpcBridge reconnection', () => {
     const requestId = capturedId
 
     // The attacker sends a fake response with the REAL request UUID
-    // from a different WebSocket. The browserWs !== ws guard must
+    // from a different WebSocket. The guard must
     // prevent this from resolving the pending request.
     attackerPair.clientWs.send(
       JSON.stringify({ type: 'response', id: requestId, ok: true, injected: true })
