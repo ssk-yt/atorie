@@ -6,8 +6,8 @@ schema_version = 2
 [deployment]
 mode = "self-hosted"
 public_url = "https://host.example.ts.net:28496"
-# The development editor (vite) connects as an editor at another address.
-trusted_origins = ["https://host.example.ts.net:28492"]
+# The stable editor (28492) and the development one (28490) connect as editors at other addresses.
+trusted_origins = ["https://host.example.ts.net:28492", "https://host.example.ts.net:28490"]
 indexing = "deny"
 local_editor = true
 
