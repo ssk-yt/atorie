@@ -60,7 +60,9 @@ export const helloResultSchema = v.object({
   protocol: v.number(),
   companionVersion: v.string(),
   clis: v.object({ claude: cliStatusSchema, codex: cliStatusSchema }),
-  limits: v.object({ maxParallel: v.number() })
+  limits: v.object({ maxParallel: v.number() }),
+  /** The name of the computer the Companion runs on; Companions built before it leave it out. */
+  machine: v.optional(v.string())
 })
 export type HelloResult = v.InferOutput<typeof helloResultSchema>
 

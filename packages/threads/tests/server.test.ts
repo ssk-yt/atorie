@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { hostname } from 'node:os'
 
 import { createCompanion } from '#threads/companion'
 import { PROTOCOL_VERSION } from '#threads/protocol/schema'
@@ -93,7 +94,8 @@ describe('Companion socket', () => {
           claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' },
           codex: NO_CLI
         },
-        limits: { maxParallel: 3 }
+        limits: { maxParallel: 3 },
+        machine: hostname()
       }
     })
   })

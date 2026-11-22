@@ -15,6 +15,12 @@ const STATUS_LABEL = {
   unavailable: '接続できません',
   mismatch: '版が合いません'
 } as const
+
+/** Where threads run, as `companionRuntime.place` says it. */
+const PLACE_LABEL = {
+  own: 'このパソコン',
+  server: 'サーバー'
+} as const
 </script>
 
 <template>
@@ -26,6 +32,15 @@ const STATUS_LABEL = {
       </Tip>
     </div>
     <template v-if="companionRuntime.hello">
+      <div class="flex items-center gap-2" data-test-id="companion-place">
+        <span class="text-muted">実行する場所</span>
+        <span class="ms-auto truncate text-surface">
+          {{ PLACE_LABEL[companionRuntime.place ?? 'server'] }}
+          <template v-if="companionRuntime.hello.machine">
+            · {{ companionRuntime.hello.machine }}</template
+          >
+        </span>
+      </div>
       <div class="flex items-center gap-2">
         <span class="text-muted">Claude Code</span>
         <span class="ms-auto text-surface">

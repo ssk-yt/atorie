@@ -19,6 +19,8 @@ test('a thread started from the panel runs its agent and remembers earlier turns
   test.setTimeout(60_000)
   await panel().getByText('スレッド', { exact: true }).click()
   await expect(editor.page.getByTestId('companion-status')).toContainText('接続済み')
+  // Without a Companion paired here, threads run beside the server the editor came from.
+  await expect(editor.page.getByTestId('companion-place')).toContainText('サーバー')
 
   await panel()
     .getByRole('button', { name: /^新しいスレッド/ })

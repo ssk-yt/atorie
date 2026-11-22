@@ -1,3 +1,5 @@
+import { hostname } from 'node:os'
+
 import { claudeStatus } from '#threads/clis/claude'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
@@ -133,7 +135,8 @@ export function createCompanion(options: CompanionOptions = {}) {
           protocol: PROTOCOL_VERSION,
           companionVersion: COMPANION_VERSION,
           clis: await currentCLIs(),
-          limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL }
+          limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL },
+          machine: hostname()
         }
       }
     ],

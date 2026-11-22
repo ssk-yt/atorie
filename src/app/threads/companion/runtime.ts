@@ -27,6 +27,11 @@ export interface CompanionRuntime {
   reason: string | null
   /** Counts connections made, so what listens on one can tell a new one came (03 §2.1). */
   connections: number
+  /**
+   * Where threads run: on this computer, with a Companion paired with this browser, or beside the
+   * server the editor is opened from. Null until a Companion answers.
+   */
+  place: 'own' | 'server' | null
 }
 
 /** The connection to this machine's Companion, which the threads UI reads. */
@@ -34,7 +39,8 @@ export const companionRuntime = reactive<CompanionRuntime>({
   status: 'idle',
   hello: null,
   reason: null,
-  connections: 0
+  connections: 0,
+  place: null
 })
 
 let client: CompanionClient | null = null
@@ -127,6 +133,7 @@ export async function startCompanion(identity: {
     if (mcp) await connected.request('companion.useEditor', mcp)
     companionRuntime.status = 'connected'
     companionRuntime.reason = null
+    companionRuntime.place = endpoint.own ? 'own' : 'server'
     client = connected
     attempts = 0
     companionRuntime.connections += 1
