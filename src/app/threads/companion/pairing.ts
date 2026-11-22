@@ -19,14 +19,20 @@ export type PairedCompanion = v.InferOutput<typeof pairedSchema>
 
 const stored = useLocalStorage<string | null>('openfigma:companion', null)
 
-/** Takes a pairing from the address, once, at start, so the token does not stay in it. */
-function takePairing() {
+/** Takes a pairing from the address, so the token does not stay in it; true when there was one. */
+function takePairing(): boolean {
   const match = PAIRING.exec(location.hash)
-  if (!match) return
+  if (!match) return false
   stored.value = JSON.stringify({ port: Number(match[1]), token: match[2] })
   history.replaceState(history.state, '', `${location.pathname}${location.search}`)
+  return true
 }
 takePairing()
+// Pasted into a tab that already has the editor open, the address changes only after `#`, which
+// loads nothing: the editor takes the pairing then, and loads again to connect to it.
+addEventListener('hashchange', () => {
+  if (takePairing()) location.reload()
+})
 
 /** The Companion paired with this browser, or null when none was. */
 export function pairedCompanion(): PairedCompanion | null {
