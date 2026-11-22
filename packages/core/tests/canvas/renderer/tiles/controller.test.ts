@@ -105,6 +105,46 @@ describe('tile scheduling', () => {
     }
   })
 
+  test('on a dense display, renders at the CSS scale while moving and the device scale once still', () => {
+    const { graph, surface, renderer, pageId } = createGridScene(ck)
+    renderer.dpr = 2
+    renderer.viewportWidth = 640
+    renderer.viewportHeight = 400
+    const controller = stillController()
+    try {
+      expect(renderUntilSettled(controller, { renderer, graph }).covered).toBe(true)
+      expect(controller.isRendered({ pageId, level: 2, x: 0, y: 0 })).toBe(true)
+
+      // A pan reveals tiles: at half the device density they cost a quarter, and stand in.
+      renderer.panX = -1200
+      renderer.navigationPhase = 'pan'
+      const moving = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 1)
+      expect(moving.metrics.interruptibleCompleted).toBeGreaterThan(0)
+      expect(controller.isRendered({ pageId, level: 1, x: 2, y: 0 })).toBe(true)
+      expect(controller.isRendered({ pageId, level: 2, x: 6, y: 0 })).toBe(false)
+      expect(moving.covered).toBe(false)
+      expect(moving.fallbackTileCount).toBeGreaterThan(0)
+      expect(moving.uncoveredAreaCount).toBe(0)
+
+      // Still, the view renders at the device scale and shows nothing scaled.
+      renderer.navigationPhase = 'idle'
+      const settled = renderFramesWhile(
+        controller,
+        { renderer, graph },
+        40,
+        (frame) => !frame.covered,
+        1,
+        1
+      )
+      expect(settled.covered).toBe(true)
+      expect(settled.fallbackTileCount).toBe(0)
+      expect(controller.isRendered({ pageId, level: 2, x: 6, y: 0 })).toBe(true)
+    } finally {
+      controller.destroy()
+      renderer.destroy()
+    }
+  })
+
   test('presents a new level once every visible tile exists, then tiles as they land', () => {
     const { graph, surface, renderer } = createGridScene(ck)
     // Free while settling; afterwards 10 ms a reading, so an idle frame renders one tile.

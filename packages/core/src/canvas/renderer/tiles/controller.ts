@@ -221,7 +221,7 @@ export class TiledSceneController {
     const scale = renderer.zoom * renderer.dpr
     const level = exactTileLevel(scale)
     const zooming = renderer.navigationPhase === 'zoom' && level !== this.lastLevel
-    const renderLevel = zooming ? tileLevel(scale) : level
+    const renderLevel = this.renderLevel(renderer, level, zooming)
     if (level !== this.lastLevel || this.navigationActive) this.backgroundSaturated = false
     this.lastLevel = level
     this.viewportBytes = viewportTileBytes(
@@ -359,6 +359,19 @@ export class TiledSceneController {
     this.navigationGeneration = -1
     this.navigationActive = false
     this.surfacePool.clear()
+  }
+
+  /**
+   * The level the frame renders tiles at. On a display denser than one device pixel per CSS
+   * pixel, a moving frame renders the quantized step at or above the CSS scale (fork): a 4K
+   * screen at 200 % has four times the pixels to fill, which a laptop GPU cannot raster while
+   * the view moves, and tiles at that density cost about a quarter. They stand in, scaled, for
+   * the exact level, which renders once the view settles. Otherwise a zoom in motion renders the
+   * quantized step at or above the device scale, and anything else the exact level.
+   */
+  private renderLevel(renderer: SkiaRenderer, level: number, zooming: boolean): number {
+    if (this.navigationActive && renderer.dpr > 1) return tileLevel(renderer.zoom)
+    return zooming ? tileLevel(renderer.zoom * renderer.dpr) : level
   }
 
   private isNavigationActive(renderer: SkiaRenderer): boolean {
