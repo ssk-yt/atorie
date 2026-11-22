@@ -1,4 +1,5 @@
 import { uniq } from 'es-toolkit'
+import { limitAsync } from 'es-toolkit/promise'
 import type { FontFaceData, RemoteFontSource, ResolveFontResult } from 'unifont'
 
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style'
@@ -121,29 +122,45 @@ function familyFacesOf(result: ResolveFontResult): FamilyFace[] {
   return [...faces.values()]
 }
 
-/** Whether a face's `unicode-range` (`U+3000-303F`, `U+4E??`) holds `codePoint`. */
-function inUnicodeRange(range: readonly string[], codePoint: number): boolean {
-  return range.some((part) => {
+/** A face's `unicode-range` (`U+3000-303F`, `U+4E??`) as the code point spans it holds. */
+function unicodeSpans(range: readonly string[]): Array<[number, number]> {
+  return range.map((part) => {
     const [start = '', end = start] = part.trim().replace(/^U\+/iu, '').split('-')
-    const low = Number.parseInt(start.replaceAll('?', '0'), 16)
-    const high = Number.parseInt(end.replaceAll('?', 'F'), 16)
-    return codePoint >= low && codePoint <= high
+    return [
+      Number.parseInt(start.replaceAll('?', '0'), 16),
+      Number.parseInt(end.replaceAll('?', 'F'), 16)
+    ]
   })
+}
+
+/** Whether `sorted`, code points in ascending order, holds one from `low` to `high`. */
+function holdsBetween(sorted: readonly number[], low: number, high: number): boolean {
+  let from = 0
+  let to = sorted.length
+  while (from < to) {
+    const middle = (from + to) >>> 1
+    if ((sorted[middle] ?? Number.POSITIVE_INFINITY) < low) from = middle + 1
+    else to = middle
+  }
+  return from < sorted.length && (sorted[from] ?? Number.POSITIVE_INFINITY) <= high
 }
 
 /**
  * The faces to download for `characters`: those whose `unicode-range` holds one of them, as a
  * browser picks the files of a split family. A CJK family comes in a hundred or more such shards.
  * Without characters, every face; when no range holds one, such as an emoji asked of a text
- * family, only the first face, the provider's default subset, so the family still loads.
+ * family, only the first face, the provider's default subset, so the family still loads. Each
+ * range is read once and the characters searched in order (fork): a page of Japanese asks
+ * thousands of characters of hundreds of files, which took a minute matched one by one.
  */
 function facesForCharacters(result: ResolveFontResult, characters: string): FontFaceData[] {
-  const codePoints = Array.from(characters, (character) => character.codePointAt(0) ?? 0)
+  const codePoints = uniq(Array.from(characters, (character) => character.codePointAt(0) ?? 0))
   if (codePoints.length === 0) return result.fonts
+  const sorted = codePoints.toSorted((a, b) => a - b)
   const covering = result.fonts.filter(
     (face) =>
       !face.unicodeRange ||
-      codePoints.some((codePoint) => inUnicodeRange(face.unicodeRange ?? [], codePoint))
+      unicodeSpans(face.unicodeRange).some(([low, high]) => holdsBetween(sorted, low, high))
   )
   return covering.length > 0 ? covering : result.fonts.slice(0, 1)
 }
@@ -206,6 +223,13 @@ export interface ResolvedWebFont {
   provider: WebFontProviderId
 }
 
+/**
+ * Font files a resolver downloads at once (fork). A CJK family comes in a hundred files a weight,
+ * and a page set in a few of them asks for thousands together, more than a browser holds in
+ * flight: past its limit requests fail, and their text draws without its faces.
+ */
+export const MAX_CONCURRENT_FONT_DOWNLOADS = 12
+
 export class WebFontResolver {
   private enabled = new Set<WebFontProviderId>(
     WEB_FONT_PROVIDER_IDS.filter((provider) => DEFAULT_WEB_FONT_PROVIDER_SETTINGS[provider])
@@ -218,6 +242,34 @@ export class WebFontResolver {
   private fontPromises = new Map<string, Promise<ArrayBuffer[]>>()
   private remoteFetch: WebFontFetch | null = null
   private fetchProxyQueue: Promise<void> = Promise.resolve()
+  /** One font file as a TrueType font, `null` when it cannot be had; a few at a time. */
+  private readonly fetchFace = limitAsync(
+    async (url: string, init: RequestInit): Promise<ArrayBuffer | null> => {
+      const response = await this.fetchRemote(url, init)
+      return response.ok ? sfntFont(await response.arrayBuffer()) : null
+    },
+    MAX_CONCURRENT_FONT_DOWNLOADS
+  )
+  /**
+   * Font files downloaded, or downloading, by URL (fork). A variable family's weights share its
+   * files, and every request for more characters asks again for the files it already has: a page
+   * of Japanese text asked for each of Noto Sans JP's files some fifty times. One that could not
+   * be had is asked for again next time.
+   */
+  private readonly faceFiles = new Map<string, Promise<ArrayBuffer | null>>()
+
+  private downloadFace(url: string, init: RequestInit): Promise<ArrayBuffer | null> {
+    const known = this.faceFiles.get(url)
+    if (known) return known
+    // Shared by whoever asks next, so it is not cut short by the first caller's signal.
+    const download = this.fetchFace(url, { ...init, signal: null }).catch(() => null)
+    this.faceFiles.set(url, download)
+    void download.then((font) => {
+      if (!font) this.faceFiles.delete(url)
+      return undefined
+    })
+    return download
+  }
 
   setEnabled(settings: Partial<Record<WebFontProviderId, boolean>>): void {
     this.enabled = new Set(WEB_FONT_PROVIDER_IDS.filter((provider) => settings[provider] === true))
@@ -232,6 +284,7 @@ export class WebFontResolver {
     this.familiesCache.clear()
     this.facesCache.clear()
     this.failedFonts.clear()
+    this.faceFiles.clear()
   }
 
   resetFailures(family?: string, style?: string): void {
@@ -484,11 +537,9 @@ export class WebFontResolver {
       signal?.throwIfAborted()
       const faces = resolvedRemoteFaces(result, characters)
       const buffers = await Promise.all(
-        faces.map(async ({ source, init }) => {
-          const response = await this.fetchRemote(source.url, { ...init, signal })
-          return response.ok ? sfntFont(await response.arrayBuffer()) : null
-        })
+        faces.map(({ source, init }) => this.downloadFace(source.url, { ...init }))
       )
+      signal?.throwIfAborted()
       return buffers.filter(isArrayBuffer)
     } catch (error) {
       if (signal?.aborted) throw error

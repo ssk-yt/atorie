@@ -6,6 +6,8 @@ import { fakeGoogleFonts } from '#core-tests/helpers/google-fonts'
 import { isVariableFont, isWOFF2, WebFontResolver } from '@open-pencil/core/text'
 import { FIXTURES } from '@open-pencil/test-support/paths'
 
+import { MAX_CONCURRENT_FONT_DOWNLOADS } from '#core/text/web-font/resolver'
+
 const FONT_URL = 'https://fonts.gstatic.com/s/test/faces.woff2'
 
 interface Family {
@@ -35,10 +37,14 @@ async function googleResolver(families: Family[], icons: string[] = []) {
  * its Japanese subset in numbered unicode-range shards with no file of the subset's own. It records
  * the font files downloaded.
  */
-async function fontsourceResolver(family: string) {
+async function fontsourceResolver(
+  family: string,
+  shards: Record<string, string> = { '[0]': 'U+4e00-4fff', '[1]': 'U+3000-30ff' }
+) {
   const woff2 = await Bun.file(join(FIXTURES, 'fonts', 'InterVariable-Faces.woff2')).arrayBuffer()
   const id = family.toLowerCase().replaceAll(' ', '-')
   const downloads: string[] = []
+  const inFlight = { now: 0, most: 0 }
   const resolver = new WebFontResolver()
   resolver.setEnabled({ fontsource: true })
   resolver.setRemoteFetch(async (input) => {
@@ -62,16 +68,20 @@ async function fontsourceResolver(family: string) {
       })
     if (url === `https://api.fontsource.org/v1/fonts/${id}`)
       return Response.json({
-        unicodeRange: { '[0]': 'U+4e00-4fff', '[1]': 'U+3000-30ff', latin: 'U+0000-00ff' },
+        unicodeRange: { ...shards, latin: 'U+0000-00ff' },
         variants: {}
       })
     if (url.startsWith('https://cdn.jsdelivr.net/')) {
       downloads.push(url.slice(url.lastIndexOf('/') + 1))
+      inFlight.now++
+      inFlight.most = Math.max(inFlight.most, inFlight.now)
+      await Bun.sleep(1)
+      inFlight.now--
       return new Response(woff2.slice(0))
     }
     return new Response(null, { status: 404 })
   })
-  return { resolver, downloads }
+  return { resolver, downloads, inFlight }
 }
 
 describe('web fonts', () => {
@@ -89,6 +99,38 @@ describe('web fonts', () => {
     // 語 asks for the Japanese shards, but the ones served stop short of it.
     await resolver.fetchFont([family], 'Regular', '語')
     expect(downloads).toEqual(['latin-wght-normal.woff2'])
+  })
+
+  test('downloads a family split in many files a few at a time, and every one of them', async () => {
+    const family = 'Web Font Test Many Shards'
+    // Sixty files of 256 characters each, as a CJK family comes, and a character in every one.
+    const shards = Object.fromEntries(
+      Array.from({ length: 60 }, (_, index) => {
+        const start = 0x4e00 + index * 0x100
+        return [`[${index}]`, `U+${start.toString(16)}-${(start + 0xff).toString(16)}`]
+      })
+    )
+    const characters = Array.from({ length: 60 }, (_, index) =>
+      String.fromCodePoint(0x4e00 + index * 0x100)
+    ).join('')
+    const { resolver, downloads, inFlight } = await fontsourceResolver(family, shards)
+    const font = await resolver.fetchFont([family], 'Regular', characters)
+    expect(font?.buffers).toHaveLength(60)
+    expect(downloads).toHaveLength(60)
+    expect(inFlight.most).toBeLessThanOrEqual(MAX_CONCURRENT_FONT_DOWNLOADS)
+  })
+
+  test("downloads a variable family's files once for all its weights and later characters", async () => {
+    const family = 'Web Font Test Shared Files'
+    const { resolver, downloads } = await fontsourceResolver(family)
+    await resolver.fetchFont([family], 'Regular', 'Aボ')
+    await resolver.fetchFont([family], 'Bold', 'Aボ')
+    await resolver.fetchFont([family], 'Medium', 'Aボ一')
+    expect(downloads.toSorted()).toEqual([
+      '0-wght-normal.woff2',
+      '1-wght-normal.woff2',
+      'latin-wght-normal.woff2'
+    ])
   })
 
   test('loads a font served as WOFF2 as the TrueType font it holds', async () => {
