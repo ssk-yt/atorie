@@ -49,3 +49,54 @@ test('a thread window with no layer stays where it opened on the canvas as the v
   expect(still?.x).toBeCloseTo(placed.x, 0)
   expect(still?.y).toBeCloseTo(placed.y, 0)
 })
+
+test("picking a thread from its layer's list shows its window when the view has left it", async () => {
+  test.setTimeout(60_000)
+  // The canvas takes the keys again, from the composer the test before left focused, and the
+  // rectangle goes clear of the window it left in the middle of the view.
+  await editor.canvas.canvas.click({ position: { x: 20, y: 20 } })
+  await editor.canvas.drawRect(60, 60, 80, 80)
+  await panel().getByText('スレッド', { exact: true }).click()
+  // The thread stands beside the rectangle, selected once it exists.
+  await expect
+    .poll(() =>
+      editor.page.evaluate(() => {
+        const store = window.openPencil?.getStore?.()
+        const rect = store && [...store.graph.getAllNodes()].find((n) => n.type === 'RECTANGLE')
+        if (!store || !rect) return false
+        store.select([rect.id])
+        return store.state.selectedIds.has(rect.id)
+      })
+    )
+    .toBe(true)
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  const composer = threadWindow().locator('textarea')
+  await composer.fill('こんにちは')
+  await composer.press('Enter')
+  const id = await threadWindow().getAttribute('data-thread-window')
+  const itsWindow = editor.page.locator(`[data-thread-window="${id}"]`)
+  await threadWindow().getByRole('button', { name: '閉じる' }).click()
+  await expect(itsWindow).toHaveCount(0)
+
+  // The layer at the right edge of the view: its window, right of it, would open off screen.
+  const canvas = await editor.canvas.canvas.boundingBox()
+  if (!canvas) throw new Error('no canvas')
+  await editor.page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2)
+  for (let step = 0; step < 4; step++) {
+    await editor.page.mouse.wheel(-100, 0)
+    await editor.page.waitForTimeout(50)
+  }
+  const badge = editor.page.getByRole('button', { name: /^1 本のスレッド/ })
+  await badge.click()
+  await editor.page.getByTestId('badge-thread-list').locator('li').first().click()
+
+  // The view glides to the window, which ends inside it.
+  await expect
+    .poll(async () => {
+      const box = await itsWindow.boundingBox()
+      return !!box && box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width
+    })
+    .toBe(true)
+})

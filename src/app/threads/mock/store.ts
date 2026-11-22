@@ -715,6 +715,8 @@ export const mockUI = reactive({
   dock: { panes: [{ tabs: [] as string[], active: null as string | null }] as DockPane[] },
   /** A request from the dock to open a thread floating at a screen point; the layer consumes it. */
   floatAt: null as { threadId: string; clientX: number; clientY: number } | null,
+  /** A thread whose window the view should show, once it is drawn; the layer consumes it. */
+  reveal: null as string | null,
   /** A floating window being dragged over the UI, so the right panel can offer a drop target. */
   windowDrag: null as { threadId: string; clientX: number; clientY: number } | null,
   /** Where the dragged window would land in the right panel, as the panel's guide reports it. */
@@ -884,6 +886,37 @@ export function openBeside(id: string, fromId: string) {
       : Math.max(a.left + gap, r.left - gap - r.width)
   // The canvas layer turns this screen point into the window's place and opens it.
   mockUI.floatAt = { threadId: id, clientX: x, clientY: r.top }
+}
+
+/**
+ * Opens a thread picked from a list and shows it: a docked one becomes its pane's tab, and a
+ * floating one the view moves to when it is off screen, as it may be where it was last placed.
+ */
+export function showThread(id: string) {
+  openThread(id)
+  const pane = mockUI.dock.panes.find((p) => p.tabs.includes(id))
+  if (pane) pane.active = id
+  else mockUI.reveal = id
+}
+
+/**
+ * Opens a thread with no layer to stand beside in the middle of the view, where the canvas
+ * layer opens a new one, rather than where it was last, which the view may have left; a docked
+ * thread shows in the dock as usual.
+ */
+export function openInView(id: string) {
+  const area = document.querySelector('[data-canvas-overlay="threads"]')
+  if (!area || dockedThreadIds().includes(id)) {
+    openThread(id)
+    return
+  }
+  const a = area.getBoundingClientRect()
+  // The canvas layer's own middle of the view (`viewCenter` in ThreadsLayer.vue).
+  mockUI.floatAt = {
+    threadId: id,
+    clientX: a.left + a.width / 2 - 192,
+    clientY: a.top + a.height / 3
+  }
 }
 
 export function closeThread(id: string) {

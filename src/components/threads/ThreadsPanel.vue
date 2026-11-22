@@ -18,6 +18,7 @@ import {
   MOCK_THREADS,
   mockUI,
   newThread,
+  openInView,
   openThread,
   threadAnchorId,
   threadAnchorIds,
@@ -183,16 +184,19 @@ function start(agent: string) {
   mockUI.focusComposer = thread.id
 }
 
+/** Shows a thread: the view flies to its layer, or a thread with none comes into the view. */
 function open(thread: MockThread) {
-  openThread(thread.id)
   const nodeId = threadAnchorId(store, thread)
-  if (nodeId) {
-    store.select(threadAnchorIds(store, thread))
-    const b = store.graph.getAbsoluteBounds(nodeId)
-    void flyToBounds(store, b.x - 80, b.y - 80, b.x + b.width + 900, b.y + b.height + 80, {
-      maxZoom: 1
-    })
+  if (!nodeId) {
+    openInView(thread.id)
+    return
   }
+  openThread(thread.id)
+  store.select(threadAnchorIds(store, thread))
+  const b = store.graph.getAbsoluteBounds(nodeId)
+  void flyToBounds(store, b.x - 80, b.y - 80, b.x + b.width + 900, b.y + b.height + 80, {
+    maxZoom: 1
+  })
 }
 </script>
 

@@ -5,7 +5,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { byUrgency, searchHits } from '@/app/threads/mock/order'
 import {
   flashLine,
-  openThread,
+  showThread,
   threadAnchorIds,
   type MockLine,
   type MockThread
@@ -42,7 +42,7 @@ const shown = computed(() =>
 )
 
 function open(thread: MockThread, line?: MockLine) {
-  openThread(thread.id)
+  showThread(thread.id)
   store.select(threadAnchorIds(store, thread))
   if (!line?.text) return
   flashLine(thread.id, line.text)
@@ -50,7 +50,10 @@ function open(thread: MockThread, line?: MockLine) {
 </script>
 
 <template>
-  <div class="w-72 rounded-lg border border-border bg-panel text-xs shadow-xl">
+  <div
+    class="w-72 rounded-lg border border-border bg-panel text-xs shadow-xl"
+    data-test-id="badge-thread-list"
+  >
     <div class="flex items-center gap-2 border-b border-border px-3 py-2">
       <span class="font-semibold text-surface"
         >{{ store.graph.getNode(nodeId)?.name }} のスレッド</span

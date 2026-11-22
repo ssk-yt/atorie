@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
@@ -239,9 +239,48 @@ watch(
           const b = store.graph.getAbsoluteBounds(nodeId)
           return { x: b.x + b.width, y: b.y }
         })()
-      : { x: 0, y: 0 }
+      : // The place the window takes is from what it stands beside, as `windows` reads it.
+        (originPin(thread) ?? { x: 0, y: 0 })
     mockUI.offsets.set(thread.id, { dx: world.x - base.x, dy: world.y - base.y })
     openThread(thread.id)
+  }
+)
+
+/** Room kept around a window the view moves to, in screen pixels. */
+const REVEAL_MARGIN = 40
+
+/** The floating windows drawn now, by thread, for the view to find one. */
+const windowElements = new Map<string, Element>()
+function keepWindowElement(id: string, target: Element | ComponentPublicInstance | null) {
+  const element = target && '$el' in target ? target.$el : target
+  if (element instanceof Element) windowElements.set(id, element)
+  else windowElements.delete(id)
+}
+
+// A window picked from a list may stand where the view is not: the view glides to it, at the
+// same zoom when it fits, so picking a thread always shows it.
+watch(
+  () => mockUI.reveal,
+  async (id) => {
+    if (!id) return
+    mockUI.reveal = null
+    await nextTick()
+    const element = windowElements.get(id)
+    if (!element || !canvasEl) return
+    const area = canvasEl.getBoundingClientRect()
+    const r = element.getBoundingClientRect()
+    const inView =
+      r.left >= area.left && r.right <= area.right && r.top >= area.top && r.bottom <= area.bottom
+    if (inView) return
+    const from = store.screenToCanvas(
+      r.left - area.left - REVEAL_MARGIN,
+      r.top - area.top - REVEAL_MARGIN
+    )
+    const to = store.screenToCanvas(
+      r.right - area.left + REVEAL_MARGIN,
+      r.bottom - area.top + REVEAL_MARGIN
+    )
+    void flyToBounds(store, from.x, from.y, to.x, to.y, { maxZoom: store.state.zoom })
   }
 )
 
@@ -355,6 +394,7 @@ function startDrag(event: PointerEvent, threadId: string) {
             :data-active="badge.selected || mockUI.listFor === badge.nodeId || undefined"
             @pointerenter="badgeHover = badge.nodeId"
             @pointerleave="badgeHover = null"
+            :aria-label="badgeTitle(badge.threads.length, badge.urgent)"
             @click.stop="toggleList(badge.nodeId)"
           >
             <StateMark :state="badge.urgent" class="-ms-0.5" />
@@ -410,6 +450,7 @@ function startDrag(event: PointerEvent, threadId: string) {
             ></Tip>
             <ThreadWindow
               v-else
+              :ref="(target) => keepWindowElement(w.thread.id, target)"
               :data-thread-window="w.thread.id"
               :thread="w.thread"
               :focused="mockUI.focused === w.thread.id"
