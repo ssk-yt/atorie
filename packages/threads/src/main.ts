@@ -105,11 +105,15 @@ function openEditor(url: string) {
     darwin: ['open']
   }
   const command = [...(opener[process.platform] ?? ['xdg-open']), pairing]
+  // Shown either way: the browser that opens may not be the one the person works in.
+  process.stderr.write(
+    `[threads] To use this computer's Claude Code, open this in the browser you design in:\n\n  ${pairing}\n\n` +
+      '[threads] Keep this window open while you work.\n'
+  )
   try {
     Bun.spawn(command, { stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' })
-    process.stderr.write(`[threads] opening ${url} to pair with it; keep this window open\n`)
   } catch {
-    process.stderr.write(`[threads] open this in your browser to pair with it: ${pairing}\n`)
+    // No browser to open: the address above is enough.
   }
 }
 if (editorURL) openEditor(editorURL)
