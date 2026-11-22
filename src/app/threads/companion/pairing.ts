@@ -1,4 +1,4 @@
-import { useLocalStorage } from '@vueuse/core'
+import { isClient, useEventListener, useLocalStorage } from '@vueuse/core'
 import * as v from 'valibot'
 
 /*
@@ -27,12 +27,14 @@ function takePairing(): boolean {
   history.replaceState(history.state, '', `${location.pathname}${location.search}`)
   return true
 }
-takePairing()
-// Pasted into a tab that already has the editor open, the address changes only after `#`, which
-// loads nothing: the editor takes the pairing then, and loads again to connect to it.
-addEventListener('hashchange', () => {
-  if (takePairing()) location.reload()
-})
+if (isClient) {
+  takePairing()
+  // Pasted into a tab that already has the editor open, the address changes only after `#`,
+  // which loads nothing: the editor takes the pairing then, and loads again to connect to it.
+  useEventListener('hashchange', () => {
+    if (takePairing()) location.reload()
+  })
+}
 
 /** The Companion paired with this browser, or null when none was. */
 export function pairedCompanion(): PairedCompanion | null {
