@@ -100,3 +100,23 @@ test("picking a thread from its layer's list shows its window when the view has 
     })
     .toBe(true)
 })
+
+test('what a thread says can be selected and copied', async () => {
+  test.setTimeout(60_000)
+  await editor.page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  const composer = threadWindow().locator('textarea')
+  await composer.fill('合言葉は「りんご」です')
+  await composer.press('Enter')
+  const reply = threadWindow().getByText('受け取りました: 合言葉は「りんご」です')
+  await expect(reply).toBeVisible()
+
+  // Three clicks select the line; the copy key copies it, not the layers.
+  await reply.click({ clickCount: 3 })
+  await editor.page.keyboard.press('ControlOrMeta+c')
+  await expect
+    .poll(() => editor.page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('受け取りました: 合言葉は「りんご」です')
+})

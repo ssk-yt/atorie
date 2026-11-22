@@ -294,8 +294,8 @@ function undockAndOpen() {
         ref="conversation"
         :class="
           docked
-            ? 'min-h-0 flex-1 flex flex-col gap-3 overflow-auto p-3'
-            : 'max-h-72 flex flex-col gap-3 overflow-auto p-3'
+            ? 'min-h-0 flex-1 flex flex-col gap-3 overflow-auto p-3 select-text'
+            : 'max-h-72 flex flex-col gap-3 overflow-auto p-3 select-text'
         "
       >
         <div
