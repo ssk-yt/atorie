@@ -187,23 +187,28 @@ interface FontRenderInvalidator {
 }
 
 /**
- * Prepares the fonts of `nodeIds` with the app's loader, keeping them off the canvas meanwhile;
- * resolves to whether that changed any face their text draws with.
+ * Prepares the fonts of `nodeIds` with the app's loader, keeping them off the canvas meanwhile
+ * unless `hide` is false; resolves to whether that changed any face their text draws with. Their
+ * text draws and measures again only then, or when preparing failed: under a page of thousands
+ * of texts, redrawing them all when nothing changed takes seconds (fork).
  */
 export async function ensureGraphFonts(
   graph: SceneGraph,
   nodeIds: string[],
-  renderer?: FontRenderInvalidator | null
+  renderer?: FontRenderInvalidator | null,
+  { hide = true }: { hide?: boolean } = {}
 ): Promise<boolean> {
+  let changed = true
   try {
     const prepared = await prepareGraphFonts(graph, nodeIds, {
       loadFont,
-      hide: true,
+      hide,
       treatUnknownCoverageAsMissing: IS_TAURI
     })
-    return prepared.changed
+    changed = prepared.changed
+    return changed
   } finally {
-    renderer?.invalidateNodesForFonts(graph, nodeIds)
+    if (changed) renderer?.invalidateNodesForFonts(graph, nodeIds)
   }
 }
 

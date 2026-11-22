@@ -59,7 +59,10 @@ interface AgentEditOptions {
  * Runs an agent's edit as one undo step of what it wrote and the layout that follows, with no
  * wait between them. Loading the fonts its page draws text in and laying it out again come after
  * the step closes: they are presentation, and what anyone else changes while fonts load must not
- * land in the agent's step. A font that fails to load leaves the edit standing.
+ * land in the agent's step. A font that fails to load leaves the edit standing. The page stays on
+ * the canvas meanwhile (fork): its fonts are asked for whole, and hiding it would hide every
+ * frame on it whenever the agent's text needs a font, as a CJK face loaded in pieces often does;
+ * text new to the page draws in a fallback until its face comes, then again in it.
  */
 export async function recordAgentEdit<T>(
   store: EditorStore,
@@ -76,7 +79,8 @@ export async function recordAgentEdit<T>(
   await afterStep?.()
   try {
     const page = store.graph.getNode(options.pageId)
-    const loaded = page && (await ensureGraphFonts(store.graph, page.childIds, store.renderer))
+    const loaded =
+      page && (await ensureGraphFonts(store.graph, page.childIds, store.renderer, { hide: false }))
     if (loaded && isLive?.() !== false) {
       relayout()
       store.requestRender()

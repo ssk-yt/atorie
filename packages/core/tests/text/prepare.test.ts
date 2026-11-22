@@ -119,3 +119,36 @@ describe('fallback faces of a family found nowhere', () => {
     }
   })
 })
+
+/**
+ * Whether preparing changed anything decides whether text draws and measures again: a fallback
+ * pack the text already used is no change, or every agent edit on a page of CJK text would shape
+ * all of it again.
+ */
+describe('what preparing changes', () => {
+  beforeAll(async () => {
+    const inter = expectDefined(
+      await fontManager.fetchBundledFont('/InterVariable.ttf'),
+      'bundled Inter font'
+    )
+    await fontManager.markLoaded('Inter', 'Regular', inter)
+  })
+
+  test('a fallback pack the text already drew with is no change; a new one is', async () => {
+    const families: string[] = []
+    const spy = spyOn(fontManager, 'ensureFallbackPack').mockImplementation(async () => {
+      if (families.length === 0) {
+        families.push('Regression CJK Fallback')
+        fontManager.setCJKFallbackFamily('Regression CJK Fallback')
+      }
+      return { cjk: [...families] }
+    })
+    try {
+      const { graph, nodeIds } = graphWithText('你好世界')
+      expect((await prepareGraphFonts(graph, nodeIds)).changed).toBe(true)
+      expect((await prepareGraphFonts(graph, nodeIds)).changed).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})

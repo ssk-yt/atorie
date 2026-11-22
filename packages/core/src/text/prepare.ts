@@ -118,6 +118,10 @@ export async function prepareTextFonts(
     ({ family, style }) => `${family}\u0000${style}`
   )
   const generationBefore = fontManager.generation()
+  const fallbacksBefore = new Set([
+    ...fontManager.getCJKFallbackFamilies(),
+    ...fontManager.getArabicFallbackFamilies()
+  ])
   let completed = 0
   onProgress?.({ phase: 'resolving-fonts', detail: label, completed, total: faces.length })
   const loadFace = async ({ family, style }: { family: string; style: string }) => {
@@ -170,9 +174,13 @@ export async function prepareTextFonts(
     requirements.nodes.map(laidOutEmojiCharacters).join('')
   if (emoji && !canDrawPlatformEmoji())
     await fontManager.loadRemoteFont(NOTO_COLOR_EMOJI_FAMILY, 'Regular', emoji)
+  // A fallback the text already drew with changes nothing: only a face registered, or a family
+  // new to the fallbacks, does, so text already drawn in its faces is not shaped again.
   const changed =
     fontManager.generation() !== generationBefore ||
-    Object.values(fallbacks).some((families) => families.length > 0)
+    Object.values(fallbacks).some((families) =>
+      families.some((family) => !fallbacksBefore.has(family))
+    )
   // Text drawn before these fonts came in draws again with them.
   if (changed)
     for (const node of requirements.nodes) if (node.type === 'TEXT') node.textPicture = null
