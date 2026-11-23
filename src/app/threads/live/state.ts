@@ -9,6 +9,8 @@ import type { MockLine, MockToolCall } from '@/app/threads/mock/store'
 /** A run in progress, as its notifications stream it, until its lines are in the transcript. */
 export interface LiveRun {
   runId: string
+  /** The page on another machine streaming it (03 §4.3); none for this machine's own runs. */
+  peer?: string
   text: string
   tools: (MockToolCall & { callId: string })[]
   startedAt: number

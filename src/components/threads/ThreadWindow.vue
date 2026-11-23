@@ -165,6 +165,7 @@ function undockAndOpen() {
       <RunnerMark
         v-if="locked && thread.runner"
         :user="thread.runner.user"
+        :quiet="thread.runner.health"
         :running="thread.state === 'active'"
       />
       <StateMark v-else :state="thread.state" />
@@ -249,6 +250,7 @@ function undockAndOpen() {
         <RunnerMark
           v-if="locked && thread.runner"
           :user="thread.runner.user"
+          :quiet="thread.runner.health"
           :running="thread.state === 'active'"
         />
         <Tip :label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"

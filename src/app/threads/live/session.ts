@@ -34,6 +34,7 @@ import { displayLines, toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
+import { runnerHealth, runnerOf, watchPeers } from './liveness'
 import { keepLocally, keepPrefsLocally } from './local'
 import { liveModels, loadModels, loadSkills, modelLabel } from './models'
 import { hearThreadStream, listen } from './notifications'
@@ -173,7 +174,10 @@ function project(
   thread.agent = agent
   thread.title = record.title
   thread.state = record.state
-  thread.stateDetail = stateDetail(record)
+  // Another machine's permission box is answered there only (01 FR-H09): here, whose it is.
+  const elsewhere = record.runner && record.runner.peer !== PEER_ID ? record.runner.user : null
+  thread.stateDetail =
+    elsewhere && record.state === 'awaitingInput' ? `${elsewhere} の許可待ち` : stateDetail(record)
   thread.updatedAtLabel = ageLabel(Date.now() - Date.parse(record.updatedAt))
   thread.waiting = record.state === 'pending' && !!record.stateReason?.startsWith('waiting:')
   thread.pendingPermission = pendingPermissionOf(record.id)
@@ -190,17 +194,46 @@ function project(
   }
   thread.anchorNodeId = record.anchors[0]
   thread.lines = shown
-  thread.runner = record.runner
-    ? { user: record.runner.user, mine: record.runner.peer === PEER_ID }
-    : undefined
+  thread.runner = runnerOf(record)
   thread.archived = record.archived
   Object.assign(thread, relations(record, lines))
   return thread
 }
 
+/**
+ * Drops what another machine streamed of a run it no longer runs (03 §4.3): its lock moved, or
+ * it went quiet, so the rest of that reply will not come; the transcript has what was written.
+ */
+function dropStaleStreams(): boolean {
+  let dropped = false
+  for (const [threadId, run] of live.runs) {
+    if (!run.peer) continue
+    const runner = room?.thread(threadId)?.runner
+    if (runner?.peer === run.peer && !runnerHealth(run.peer)) continue
+    live.runs.delete(threadId)
+    dropped = true
+  }
+  return dropped
+}
+
+/** Looks again at whether the runners of threads on other machines still answer. */
+function refreshRunners() {
+  if (!room) return
+  if (dropStaleStreams()) {
+    refresh()
+    return
+  }
+  for (const thread of MOCK_THREADS) {
+    const record = room.thread(thread.id)
+    if (record?.runner && thread.runner?.health !== runnerHealth(record.runner.peer))
+      thread.runner = runnerOf(record)
+  }
+}
+
 /** Brings the thread list in line with the open document's threads, keeping each object. */
 function refresh() {
   if (!room) return
+  dropStaleStreams()
   showAgents(room)
   const records = room.threads().toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
   const byId = new Map(MOCK_THREADS.map((thread) => [thread.id, thread]))
@@ -269,8 +302,10 @@ function openRoom(documentId: string | null) {
         useThreadStream(link.stream, (event) => hearThreadStream(event, refresh, () => room))
         // The others tell from this machine's beat whether its runs still answer (03 §4.2).
         const stopPresence = sharePresence(opened.awareness)
+        const stopWatching = watchPeers(opened.awareness, refreshRunners)
         stopSharing = () => {
           stopPresence()
+          stopWatching()
           useThreadStream(null, () => undefined)
           link.leave()
         }
@@ -411,8 +446,17 @@ export async function sendLive(
   const record = opened.thread(thread.id)
   if (record && !opened.agent(record.agent))
     throw new Error(`エージェント「${record.agentName}」は削除されています`)
+  // Only someone who may edit the document sends (03 §2.8); the Companion checks it again.
+  const permission = store.state.hostRestrictions.readOnly ? 'view' : 'edit'
   if (record) {
-    await client.request('threads.send', { documentId, id: thread.id, author, message, settings })
+    await client.request('threads.send', {
+      documentId,
+      id: thread.id,
+      author,
+      message,
+      settings,
+      permission
+    })
     live.choices.delete(thread.id)
     return
   }
@@ -429,7 +473,8 @@ export async function sendLive(
     title: thread.title,
     author,
     firstMessage: message,
-    settings
+    settings,
+    permission
   })
   live.choices.delete(thread.id)
   // Only now is it kept in the document's threads; until then it showed from here.

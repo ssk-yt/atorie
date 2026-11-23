@@ -1,3 +1,4 @@
+import type { EditorStore } from '@/app/editor/active-store'
 import { companionRuntime } from '@/app/threads/companion/runtime'
 
 /*
@@ -5,8 +6,12 @@ import { companionRuntime } from '@/app/threads/companion/runtime'
  * stay readable either way: only sending waits.
  */
 
-/** Why a message cannot be sent from this machine now, or null when it can. */
-export function sendBlockedReason(): string | null {
+/**
+ * Why a message cannot be sent from this machine now, or null when it can. `store` is the
+ * document's tab: only someone who may edit the document directs its agents (03 §2.8).
+ */
+export function sendBlockedReason(store?: Pick<EditorStore, 'state'>): string | null {
+  if (store?.state.hostRestrictions.readOnly) return 'この文書を編集できる人だけが指示できます'
   const { status, hello } = companionRuntime
   if (status === 'mismatch') return 'アプリと Companion の版が合いません。アプリを更新してください'
   if (status === 'connecting' || status === 'idle') return 'Companion に接続しています'

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
@@ -8,21 +10,38 @@ defineOptions({ inheritAttrs: false })
 
 /**
  * Whose machine runs a thread, when it is not yours: that person's avatar, ringed by a turning
- * arc while it runs. The words are on hover only.
+ * arc while it runs. A machine gone quiet (05 §9.3) shows faded, with no arc. The words are on
+ * hover only.
  */
 const {
   user,
   running,
-  inverted = false
-} = defineProps<{ user: string; running: boolean; inverted?: boolean }>()
+  inverted = false,
+  quiet
+} = defineProps<{
+  user: string
+  running: boolean
+  inverted?: boolean
+  quiet?: 'unresponsive' | 'silent'
+}>()
+
+const label = computed(() => {
+  if (quiet) return `${user} のマシンが応答しません`
+  return running ? `${user} のマシンで実行中` : `${user} のマシンで待機中`
+})
 </script>
 
 <template>
-  <Tip :label="running ? `${user} のマシンで実行中` : `${user} のマシンで待機中`"
-    ><span v-bind="$attrs" class="relative inline-flex size-5 shrink-0 items-center justify-center">
+  <Tip :label="label"
+    ><span
+      v-bind="$attrs"
+      class="relative inline-flex size-5 shrink-0 items-center justify-center"
+      :class="quiet ? 'opacity-40 grayscale' : ''"
+      :data-quiet="quiet"
+    >
       <Avatar :name="user" size="sm" />
       <svg
-        v-if="running"
+        v-if="running && !quiet"
         viewBox="0 0 20 20"
         class="absolute inset-0 size-5 animate-spin"
         aria-hidden="true"

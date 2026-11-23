@@ -14,7 +14,9 @@ import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { threadsAllowedIn } from './access'
 import { getBlobBase64, putBlobBase64 } from './blobs'
 import { threadsDocumentId } from './identity'
+import { silentFor } from './liveness'
 import { openThreadsRoom } from './room'
+import { live } from './state'
 
 /** The longest edge of the anchor picture the first message carries (02 §2.11). */
 const SNAPSHOT_MAX_EDGE = 1536
@@ -47,6 +49,7 @@ function storeFor(documentId: string) {
   return threadsAllowedIn(store) && threadsDocumentId(store) === documentId ? store : null
 }
 const idSchema = v.object({ documentId: v.string(), id: v.string() })
+const peerSchema = v.object({ documentId: v.string(), peer: v.string() })
 const threadLinesSchema = v.object({ documentId: v.string(), threadId: v.string() })
 const putSchema = v.object({ documentId: v.string(), record: threadRecordSchema })
 const appendSchema = v.object({
@@ -86,6 +89,11 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
     for (const field of clear) Reflect.deleteProperty(next, field)
     opened.putThread(next)
     return { ok: true }
+  },
+  /** How long a page has been silent in the document's threads room (03 §2.7, takeover). */
+  async 'data.peer.silence'(params) {
+    const { documentId, peer } = v.parse(peerSchema, params)
+    return { silentMs: live.documentId === documentId ? silentFor(peer) : 0 }
   },
   async 'data.lines.load'(params) {
     const { threadId } = v.parse(threadLinesSchema, params)

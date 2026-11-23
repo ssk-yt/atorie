@@ -137,7 +137,11 @@ export interface MockThread {
   startedBy?: string
   hop: number
   summary?: string
-  runner?: { user: string; mine: boolean }
+  /**
+   * Whose machine holds the thread's lock; for another's, whether it went quiet (05 §9.3):
+   * `unresponsive` after a minute, `silent` once the thread may be taken over.
+   */
+  runner?: { user: string; mine: boolean; health?: 'unresponsive' | 'silent' }
   /** Waiting for its turn on this machine (02 §2.2): the queue, memory, or a usage limit. */
   waiting?: boolean
   /** A tool call waiting for the person; live ones carry their request and deadline (epoch ms). */

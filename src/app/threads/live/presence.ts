@@ -6,6 +6,7 @@ import { SECOND_MS } from '@open-pencil/std/timing'
 import { companionRuntime } from '@/app/threads/companion/runtime'
 
 import { runsHere } from './notifications'
+import { PEER_ID } from './peer'
 
 /** How often this machine says in a threads room that its Companion is alive (03 §4.2). */
 export const PRESENCE_BEAT_MS = 20 * SECOND_MS
@@ -35,11 +36,13 @@ function companionPresence(): CompanionPresence | undefined {
 }
 
 /**
- * Keeps this machine's presence in a threads room's `awareness` until the returned function
- * takes it out: the others tell from its beat whether a run's runner still answers (03 §2.7).
+ * Keeps this page's presence in a threads room's `awareness` until the returned function takes it
+ * out: its ID, which a run's lock names, and its Companion, from which the others tell whether a
+ * run's runner still answers (03 §2.7).
  */
 export function sharePresence(awareness: Awareness): () => void {
-  const beat = () => awareness.setLocalStateField('openfigma', { companion: companionPresence() })
+  const beat = () =>
+    awareness.setLocalStateField('openfigma', { peer: PEER_ID, companion: companionPresence() })
   beat()
   const { pause } = useIntervalFn(beat, PRESENCE_BEAT_MS)
   return () => {

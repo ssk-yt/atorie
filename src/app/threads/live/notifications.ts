@@ -3,6 +3,7 @@ import * as v from 'valibot'
 import { runTriggerSchema, threadIdSchema } from '@open-pencil/threads/protocol'
 
 import { useCollabIdentity } from '@/app/collab/identity'
+import { toast } from '@/app/shell/ui'
 import type { CompanionClient } from '@/app/threads/companion/client'
 
 import { toolDetail, toolName } from './display'
@@ -11,7 +12,11 @@ import type { ThreadsRoom } from './room'
 import { beginRun, endRun } from './runs'
 import { setRunning } from './scheduler'
 import { live, type LiveRun } from './state'
-import { publishThreadStream, type ThreadStreamEvent } from './stream'
+import {
+  publishThreadStream,
+  type OutgoingThreadStreamEvent,
+  type ThreadStreamEvent
+} from './stream'
 
 /*
  * What the Companion streams about runs on this machine (03 §2.6), kept in the live state for
@@ -48,7 +53,13 @@ function followCursors(client: CompanionClient) {
 
 const runStartedSchema = v.object({
   trigger: v.optional(runTriggerSchema, 'user'),
-  startedBy: v.optional(v.string(), '')
+  startedBy: v.optional(v.string(), ''),
+  peer: v.optional(v.string())
+})
+const lockLostSchema = v.object({
+  documentId: v.string(),
+  threadId: threadIdSchema,
+  by: v.nullable(v.object({ peer: v.string(), user: v.string() }))
 })
 const runEndedSchema = v.object({
   durationMs: v.number(),
@@ -58,14 +69,26 @@ const runEndedSchema = v.object({
 /** The threads whose runs go on this machine, which count against its parallel limit. */
 const localRuns = new Set<string>()
 
+/**
+ * The runs this page streams to the other machines: those it asked for, which the lock names it
+ * the runner of. Another tab of the same machine hears them too, and leaves them to this one.
+ */
+const streamedRuns = new Set<string>()
+
+function publish(event: OutgoingThreadStreamEvent) {
+  if (streamedRuns.has(event.runId)) publishThreadStream(event)
+}
+
 /** The threads running on this machine now, as its presence in a threads room says (03 §4.2). */
 export function runsHere(): string[] {
   return [...localRuns]
 }
 
-/** A run that started, here or on another machine, shown until its transcript lands. */
-function showRun(threadId: string, runId: string) {
-  live.runs.set(threadId, { runId, text: '', tools: [], startedAt: Date.now() })
+/** A run that started, here or on another machine (`peer`), shown until its transcript lands. */
+function showRun(threadId: string, runId: string, peer?: string) {
+  const run: LiveRun = { runId, text: '', tools: [], startedAt: Date.now() }
+  if (peer) run.peer = peer
+  live.runs.set(threadId, run)
   setRunning(localRuns.size)
 }
 
@@ -94,7 +117,7 @@ export function hearThreadStream(
   if (room()?.thread(event.threadId)?.runner?.peer !== event.peer) return
   // The start may arrive after its first words, or not at all for a room joined midway.
   if (event.type !== 'end' && live.runs.get(event.threadId)?.runId !== event.runId) {
-    showRun(event.threadId, event.runId)
+    showRun(event.threadId, event.runId, event.peer)
   }
   const run = live.runs.get(event.threadId)
   if (event.type === 'delta' && run) run.text += event.text
@@ -130,10 +153,15 @@ export function listen(
     const at = runOf(params)
     if (!at?.runId) return
     const started = v.parse(runStartedSchema, params)
-    beginRun(room(), at.threadId, { runId: at.runId, ...started })
+    beginRun(room(), at.threadId, {
+      runId: at.runId,
+      trigger: started.trigger,
+      startedBy: started.startedBy
+    })
+    if ((started.peer ?? PEER_ID) === PEER_ID) streamedRuns.add(at.runId)
     localRuns.add(at.threadId)
     showRun(at.threadId, at.runId)
-    publishThreadStream({ type: 'run', threadId: at.threadId, runId: at.runId })
+    publish({ type: 'run', threadId: at.threadId, runId: at.runId })
     refresh()
   })
   client.on('message.delta', (params) => {
@@ -141,7 +169,7 @@ export function listen(
     const delta = v.safeParse(v.object({ kind: v.string(), text: v.string() }), params)
     if (!at?.run || !delta.success || delta.output.kind !== 'text') return
     at.run.text += delta.output.text
-    publishThreadStream({
+    publish({
       type: 'delta',
       threadId: at.threadId,
       runId: at.run.runId,
@@ -162,7 +190,7 @@ export function listen(
       detail: toolDetail(call.output.input)
     }
     showToolCalled(at.run, { ...tool, input: JSON.stringify(call.output.input, null, 2) })
-    publishThreadStream({
+    publish({
       type: 'tool',
       threadId: at.threadId,
       runId: at.run.runId,
@@ -183,7 +211,7 @@ export function listen(
     if (!call || !result.success || !at?.run) return
     call.status = result.output.ok ? 'ok' : 'error'
     call.output = result.output.summary
-    publishThreadStream({
+    publish({
       type: 'tool',
       threadId: at.threadId,
       runId: at.run.runId,
@@ -208,17 +236,30 @@ export function listen(
           .then(refresh)
           .catch((error: unknown) => console.warn('[threads] run record', error))
       }
-      publishThreadStream({
+      publish({
         type: 'end',
         threadId: at.threadId,
         runId: at.runId,
         durationMs: ended.output.durationMs
       })
     }
+    streamedRuns.delete(at.runId)
     localRuns.delete(at.threadId)
     showRunEnded(at.threadId, at.runId, ended.success ? ended.output.durationMs : undefined)
     live.permissions.delete(at.threadId)
     refresh()
+  })
+  // This machine's run stopped (03 §2.7): someone took the thread over, or no tab was open.
+  client.on('thread.lockLost', (params) => {
+    const lost = v.safeParse(lockLostSchema, params)
+    if (!lost.success || lost.output.documentId !== live.documentId) return
+    const title = room()?.thread(lost.output.threadId)?.title ?? 'スレッド'
+    const by = lost.output.by
+    toast.info(
+      by
+        ? `「${title}」は ${by.user} のマシンが引き継いだので、このマシンでは止めました`
+        : `「${title}」は、開いている画面が無くなったので止めました`
+    )
   })
   client.on('permission.request', (params) => {
     const request = v.safeParse(permissionRequestSchema, params)

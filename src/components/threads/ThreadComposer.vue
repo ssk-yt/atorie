@@ -29,7 +29,7 @@ import {
   suggestMentions,
   type MentionTarget
 } from '@/app/threads/mock/mentions'
-import { send } from '@/app/threads/mock/rewind'
+import { refuseAsLocked, send } from '@/app/threads/mock/rewind'
 import {
   mockUI,
   type MockAttachment,
@@ -43,6 +43,7 @@ import Tip from '@/components/ui/overlay/Tip.vue'
 import Avatar from './Avatar.vue'
 import MessageContext from './MessageContext.vue'
 import RunnerMark from './RunnerMark.vue'
+import ThreadTakeover from './ThreadTakeover.vue'
 
 /**
  * The input row of a thread: text, attachments, and the session's model, effort and permission
@@ -190,8 +191,6 @@ function onDrop(event: DragEvent) {
   if (event.dataTransfer?.files.length) addFiles(event.dataTransfer.files)
 }
 
-/** How long the refusal stays when you send into a thread another machine is running. */
-const REFUSAL_MS = 3500
 const identity = useCollabIdentity()
 // Live, the people are you and whoever is in the document's room with you.
 const collab = useCollab()
@@ -243,8 +242,14 @@ function stop() {
   void interruptLive(thread)
 }
 
-/** Why this machine cannot send now: no Companion, another version, no Claude Code. */
-const blocked = computed(() => (threadsLive ? sendBlockedReason() : null))
+/** Why this machine cannot send now: no Companion, another version, no Claude Code, no editing. */
+const blocked = computed(() => (threadsLive ? sendBlockedReason(store) : null))
+/** The machine running it went silent long enough to go on here instead (05 §9.3). */
+const takeable = computed(() => threadsLive && locked && thread.runner?.health === 'silent')
+/** Taken over: what waits in the composer goes, once the window knows the lock is here. */
+function sendAfterTakeover() {
+  void nextTick(submit)
+}
 
 function submit() {
   if (!text.value.trim() && !draft.value.attachments.length) return
@@ -252,11 +257,7 @@ function submit() {
   if (blocked.value) return
   if (locked) {
     // Nothing is lost: the message stays in the composer, to send once the run ends.
-    const at = Date.now()
-    mockUI.lockRefused = { threadId: thread.id, at }
-    setTimeout(() => {
-      if (mockUI.lockRefused?.at === at) mockUI.lockRefused = null
-    }, REFUSAL_MS)
+    refuseAsLocked(thread.id)
     return
   }
   send(thread, threadsLive ? identity.name.value : 'sskyt', layers.value)
@@ -493,10 +494,17 @@ function shortCount(n: number) {
         role="status"
         class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-surface py-1 ps-1 pe-3 text-2xs font-medium whitespace-nowrap text-panel shadow-[0_6px_24px_rgb(0_0_0/0.5)]"
       >
-        <RunnerMark :user="thread.runner?.user ?? ''" running inverted />
+        <RunnerMark
+          :user="thread.runner?.user ?? ''"
+          :quiet="thread.runner?.health"
+          running
+          inverted
+        />
         別のマシンのエージェントが実行中
       </div>
     </Transition>
+
+    <ThreadTakeover v-if="takeable" :thread="thread" :taken="sendAfterTakeover" />
 
     <!-- Mentions are drawn behind the input, which shows only its caret over them -->
     <div class="relative rounded-lg bg-input">

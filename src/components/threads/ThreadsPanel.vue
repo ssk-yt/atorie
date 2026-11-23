@@ -370,6 +370,7 @@ function open(thread: MockThread) {
                 v-if="runsElsewhere(thread)"
                 :class="canArchive(thread) ? 'group-hover/row:hidden' : ''"
                 :user="thread.runner?.user ?? ''"
+                :quiet="thread.runner?.health"
                 running
               />
               <StateMark
@@ -428,7 +429,12 @@ function open(thread: MockThread) {
                   :author="hits(child)[0].author"
                 />
               </span>
-              <RunnerMark v-if="runsElsewhere(child)" :user="child.runner?.user ?? ''" running />
+              <RunnerMark
+                v-if="runsElsewhere(child)"
+                :user="child.runner?.user ?? ''"
+                :quiet="child.runner?.health"
+                running
+              />
               <StateMark v-else :state="child.state" />
             </li>
           </ul>

@@ -15,6 +15,7 @@ import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { forgetSending, sendLive } from '@/app/threads/live/session'
+import { refusedAsLocked } from '@/app/threads/live/takeover'
 import {
   liveConflicts,
   liveExchange,
@@ -147,6 +148,21 @@ export function undoTurn(thread: MockThread, which: 'all' | 'clean') {
   undoneOnce.add(thread.id)
 }
 
+/** How long the pill saying another machine runs the thread stays (05 §9.2). */
+const REFUSAL_MS = 3500
+
+/**
+ * Says over the conversation that another machine runs the thread, so the message waits in the
+ * composer (05 §9.2); pressing again shows it again.
+ */
+export function refuseAsLocked(threadId: string) {
+  const at = Date.now()
+  mockUI.lockRefused = { threadId, at }
+  setTimeout(() => {
+    if (mockUI.lockRefused?.at === at) mockUI.lockRefused = null
+  }, REFUSAL_MS)
+}
+
 /** Sending a message with what goes with it: it joins the conversation, and can be undone. */
 export function send(thread: MockThread, author: string, layers: MockLayerRef[]) {
   const draft = mockUI.drafts.get(thread.id)
@@ -159,10 +175,21 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
     mockUI.drafts.delete(thread.id)
     const attached = { attachments: draft.attachments, comments: draft.comments }
     // Shown at once, until the transcript has it (`sendLive`).
-    thread.lines.push({ role: 'user', author, text, layers, ...attached })
+    const shown: MockLine = { role: 'user', author, text, layers, ...attached }
+    const before = thread.state
+    thread.lines.push(shown)
     thread.state = 'active'
     sendLive(store, thread, author, text, layers, attached).catch((error: unknown) => {
       forgetSending(thread.id)
+      if (refusedAsLocked(error)) {
+        // Another machine took it first: the message goes back to the composer, unsent.
+        const at = thread.lines.indexOf(shown)
+        if (at !== -1) thread.lines.splice(at, 1)
+        thread.state = before
+        mockUI.drafts.set(thread.id, draft)
+        refuseAsLocked(thread.id)
+        return
+      }
       thread.state = 'error'
       thread.stateDetail = errorMessage(error)
     })
