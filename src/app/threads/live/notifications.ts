@@ -6,10 +6,12 @@ import { useCollabIdentity } from '@/app/collab/identity'
 import type { CompanionClient } from '@/app/threads/companion/client'
 
 import { toolDetail, toolName } from './display'
+import { PEER_ID } from './peer'
 import type { ThreadsRoom } from './room'
 import { beginRun, endRun } from './runs'
 import { setRunning } from './scheduler'
-import { live } from './state'
+import { live, type LiveRun } from './state'
+import { publishThreadStream, type ThreadStreamEvent } from './stream'
 
 /*
  * What the Companion streams about runs on this machine (03 §2.6), kept in the live state for
@@ -53,6 +55,63 @@ const runEndedSchema = v.object({
   result: v.picklist(['success', 'error', 'interrupted', 'maxTurns'])
 })
 
+/** The threads whose runs go on this machine, which count against its parallel limit. */
+const localRuns = new Set<string>()
+
+/** The threads running on this machine now, as its presence in a threads room says (03 §4.2). */
+export function runsHere(): string[] {
+  return [...localRuns]
+}
+
+/** A run that started, here or on another machine, shown until its transcript lands. */
+function showRun(threadId: string, runId: string) {
+  live.runs.set(threadId, { runId, text: '', tools: [], startedAt: Date.now() })
+  setRunning(localRuns.size)
+}
+
+function showToolCalled(run: LiveRun, tool: Omit<LiveRun['tools'][number], 'status'>) {
+  // A paragraph break between the text before a tool call and the text after it.
+  if (run.text && !run.text.endsWith('\n\n')) run.text += '\n\n'
+  run.tools.push({ ...tool, status: 'running' })
+}
+
+function showRunEnded(threadId: string, runId: string, durationMs: number | undefined) {
+  if (durationMs !== undefined) live.durations.set(runId, durationMs)
+  if (live.runs.get(threadId)?.runId === runId) live.runs.delete(threadId)
+  setRunning(localRuns.size)
+}
+
+/**
+ * Shows what another machine streams of its run (03 §4.3): only from the peer the thread's record
+ * names as its runner, and never this page's own, which its Companion already told it.
+ */
+export function hearThreadStream(
+  event: ThreadStreamEvent,
+  refresh: () => void,
+  room: () => ThreadsRoom | null
+): void {
+  if (event.peer === PEER_ID) return
+  if (room()?.thread(event.threadId)?.runner?.peer !== event.peer) return
+  // The start may arrive after its first words, or not at all for a room joined midway.
+  if (event.type !== 'end' && live.runs.get(event.threadId)?.runId !== event.runId) {
+    showRun(event.threadId, event.runId)
+  }
+  const run = live.runs.get(event.threadId)
+  if (event.type === 'delta' && run) run.text += event.text
+  if (event.type === 'tool' && run) {
+    const known = run.tools.find((tool) => tool.callId === event.callId)
+    if (!known)
+      showToolCalled(run, { callId: event.callId, name: event.name, detail: event.detail })
+    const call = known ?? run.tools.find((tool) => tool.callId === event.callId)
+    if (call && event.status !== 'running') {
+      call.status = event.status
+      call.output = event.summary
+    }
+  }
+  if (event.type === 'end') showRunEnded(event.threadId, event.runId, event.durationMs)
+  refresh()
+}
+
 /**
  * Listens to what the Companion streams; `room` is the open document's threads, where a run that
  * ended here leaves its record (04 §1.4).
@@ -72,8 +131,9 @@ export function listen(
     if (!at?.runId) return
     const started = v.parse(runStartedSchema, params)
     beginRun(room(), at.threadId, { runId: at.runId, ...started })
-    live.runs.set(at.threadId, { runId: at.runId, text: '', tools: [], startedAt: Date.now() })
-    setRunning(live.runs.size)
+    localRuns.add(at.threadId)
+    showRun(at.threadId, at.runId)
+    publishThreadStream({ type: 'run', threadId: at.threadId, runId: at.runId })
     refresh()
   })
   client.on('message.delta', (params) => {
@@ -81,6 +141,12 @@ export function listen(
     const delta = v.safeParse(v.object({ kind: v.string(), text: v.string() }), params)
     if (!at?.run || !delta.success || delta.output.kind !== 'text') return
     at.run.text += delta.output.text
+    publishThreadStream({
+      type: 'delta',
+      threadId: at.threadId,
+      runId: at.run.runId,
+      text: delta.output.text
+    })
     refresh()
   })
   client.on('tool.called', (params) => {
@@ -90,14 +156,18 @@ export function listen(
       params
     )
     if (!at?.run || !call.success) return
-    // A paragraph break between the text before a tool call and the text after it.
-    if (at.run.text && !at.run.text.endsWith('\n\n')) at.run.text += '\n\n'
-    at.run.tools.push({
+    const tool = {
       callId: call.output.callId,
       name: toolName(call.output.name),
-      detail: toolDetail(call.output.input),
-      status: 'running',
-      input: JSON.stringify(call.output.input, null, 2)
+      detail: toolDetail(call.output.input)
+    }
+    showToolCalled(at.run, { ...tool, input: JSON.stringify(call.output.input, null, 2) })
+    publishThreadStream({
+      type: 'tool',
+      threadId: at.threadId,
+      runId: at.run.runId,
+      ...tool,
+      status: 'running'
     })
     refresh()
   })
@@ -110,9 +180,19 @@ export function listen(
     const call = result.success
       ? at?.run?.tools.find((tool) => tool.callId === result.output.callId)
       : undefined
-    if (!call || !result.success) return
+    if (!call || !result.success || !at?.run) return
     call.status = result.output.ok ? 'ok' : 'error'
     call.output = result.output.summary
+    publishThreadStream({
+      type: 'tool',
+      threadId: at.threadId,
+      runId: at.run.runId,
+      callId: call.callId,
+      name: call.name,
+      detail: call.detail,
+      status: call.status,
+      summary: result.output.summary.slice(0, 2_000)
+    })
     refresh()
   })
   client.on('run.ended', (params) => {
@@ -121,7 +201,6 @@ export function listen(
     if (!at?.runId) return
     const threads = room()
     if (ended.success) {
-      live.durations.set(at.runId, ended.output.durationMs)
       if (threads) {
         const keptBy = useCollabIdentity().name.value
         const { runId, threadId } = at
@@ -129,10 +208,16 @@ export function listen(
           .then(refresh)
           .catch((error: unknown) => console.warn('[threads] run record', error))
       }
+      publishThreadStream({
+        type: 'end',
+        threadId: at.threadId,
+        runId: at.runId,
+        durationMs: ended.output.durationMs
+      })
     }
-    live.runs.delete(at.threadId)
+    localRuns.delete(at.threadId)
+    showRunEnded(at.threadId, at.runId, ended.success ? ended.output.durationMs : undefined)
     live.permissions.delete(at.threadId)
-    setRunning(live.runs.size)
     refresh()
   })
   client.on('permission.request', (params) => {

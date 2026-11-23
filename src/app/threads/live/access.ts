@@ -1,11 +1,15 @@
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 
+import type { CollabAction } from '@/app/collab/transport/types'
 import type { EditorStore } from '@/app/editor/active-store'
 import type { StorageDocumentBinding } from '@/app/integrations/storage/types'
 
 /** What threads read of a tab's document to tell where it is kept. */
 export type ThreadsDocumentStore = Pick<EditorStore, 'graph' | 'getStorageBinding'>
+
+/** A document's threads room this page is in: how to leave, and its stream of runs (03 §4.3). */
+export type ThreadsRoomLink = { leave: () => void; stream: CollabAction }
 
 /** What threads need to know of Cloud's documents. */
 export type ThreadsCloudChecks = {
@@ -13,14 +17,14 @@ export type ThreadsCloudChecks = {
   /** A Cloud document shown to view, or opened from someone's link. Reactive. */
   viewsCloudDocument(store: ThreadsDocumentStore): boolean
   /**
-   * Syncs a Cloud document's threads with its threads room (07 §10 7-7): how to leave, or null
-   * where there is no room for this person.
+   * Syncs a Cloud document's threads with its threads room (07 §10 7-7): the link, or null where
+   * there is no room for this person.
    */
   joinThreadsRoom(
     store: ThreadsDocumentStore,
     doc: Y.Doc,
     awareness: Awareness
-  ): Promise<(() => void) | null>
+  ): Promise<ThreadsRoomLink | null>
 }
 
 let cloud: ThreadsCloudChecks = {
@@ -34,7 +38,7 @@ export function joinThreadsRoom(
   store: ThreadsDocumentStore,
   doc: Y.Doc,
   awareness: Awareness
-): Promise<(() => void) | null> {
+): Promise<ThreadsRoomLink | null> {
   return cloud.joinThreadsRoom(store, doc, awareness)
 }
 

@@ -3,7 +3,6 @@ import { watch } from 'vue'
 
 import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
-import { randomHex } from '@open-pencil/std/random'
 import {
   permissionModeSchema,
   threadIdSchema,
@@ -37,15 +36,15 @@ import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
 import { keepLocally, keepPrefsLocally } from './local'
 import { liveModels, loadModels, loadSkills, modelLabel } from './models'
-import { listen } from './notifications'
+import { hearThreadStream, listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
+import { PEER_ID } from './peer'
+import { sharePresence } from './presence'
 import { openThreadsRoom, type ThreadsRoom } from './room'
 import { followScheduler, setRunning } from './scheduler'
 import { live } from './state'
+import { useThreadStream } from './stream'
 import { unsentThreads } from './unsent'
-
-/** This page's peer, as the lock and the Companion name it; new each time the app opens. */
-const PEER_ID = randomHex(8)
 
 let room: ThreadsRoom | null = null
 let stopObserving: (() => void) | null = null
@@ -258,14 +257,24 @@ function openRoom(documentId: string | null) {
     }
     // A Cloud document's threads sync with everyone who may read them (07 §10 7-7).
     if (store && live.documentId === documentId) {
-      const leave = await joinThreadsRoom(store, opened.doc, opened.awareness).catch(
+      const link = await joinThreadsRoom(store, opened.doc, opened.awareness).catch(
         (error: unknown) => {
           console.warn('[threads] could not join the threads room:', error)
           return null
         }
       )
-      if (leave && live.documentId !== documentId) leave()
-      else if (leave) stopSharing = leave
+      if (link && live.documentId !== documentId) link.leave()
+      else if (link) {
+        // Runs other machines write stream in here, as this machine's go out (03 §4.3).
+        useThreadStream(link.stream, (event) => hearThreadStream(event, refresh, () => room))
+        // The others tell from this machine's beat whether its runs still answer (03 §4.2).
+        const stopPresence = sharePresence(opened.awareness)
+        stopSharing = () => {
+          stopPresence()
+          useThreadStream(null, () => undefined)
+          link.leave()
+        }
+      }
     }
   })()
 }

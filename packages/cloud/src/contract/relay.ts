@@ -33,7 +33,12 @@ export const COLLAB_ACTIONS = {
   /** From the server only: the document's version history changed, so open lists load it again. */
   versions: 'versions',
   /** From the server only: a comment thread changed; the payload is its ID as UTF-8. */
-  comments: 'comments'
+  comments: 'comments',
+  /**
+   * In a threads room (fork, docs/03 §4.3): a run's reply as it is written, sent by the app of the
+   * machine running it; forwarded, never saved.
+   */
+  threadStream: 'thread-stream'
 } as const
 
 /**

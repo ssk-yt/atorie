@@ -16,8 +16,16 @@ describe('the bundled agents of a shared document (07 §10 7-7)', () => {
     const names = first.agents().map((agent) => agent.name)
     expect(names.length).toBeGreaterThan(0)
     expect(new Set(names).size).toBe(names.length)
-    expect(second.agents().map((agent) => agent.id).toSorted()).toEqual(
-      first.agents().map((agent) => agent.id).toSorted()
+    expect(
+      second
+        .agents()
+        .map((agent) => agent.id)
+        .toSorted()
+    ).toEqual(
+      first
+        .agents()
+        .map((agent) => agent.id)
+        .toSorted()
     )
   })
 })
