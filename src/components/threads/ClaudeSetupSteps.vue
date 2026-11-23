@@ -12,15 +12,16 @@ import AppCopyField from '@/components/ui/input/AppCopyField.vue'
  * What to do when the Companion finds Claude Code missing or logged out (01 FR-G02, G03): the
  * install command for the machine it runs on, the login step, and the API key instead.
  */
-const { claude, platform, machine, checking } = defineProps<{
+const { claude, platform, place, checking } = defineProps<{
   claude: CLIStatus
   platform?: string
-  machine?: string
+  /** Where the Companion runs, as the panel's 実行する場所 row says; that row names the machine. */
+  place: 'own' | 'server'
   checking: boolean
 }>()
 const emit = defineEmits<{ recheck: [] }>()
 
-const where = computed(() => (machine ? `${machine} の` : ''))
+const where = computed(() => (place === 'own' ? 'このパソコンの' : 'サーバーの'))
 const shell = computed(() => (platform === 'win32' ? 'PowerShell' : 'ターミナル'))
 </script>
 

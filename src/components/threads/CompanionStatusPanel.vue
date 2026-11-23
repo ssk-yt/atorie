@@ -82,7 +82,7 @@ async function recheck() {
         v-if="!claudeReady()"
         :claude="companionRuntime.hello.clis.claude"
         :platform="companionRuntime.hello.platform"
-        :machine="companionRuntime.hello.machine"
+        :place="companionRuntime.place ?? 'server'"
         :checking="checking"
         @recheck="recheck"
       />
