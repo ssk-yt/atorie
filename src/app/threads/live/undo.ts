@@ -11,7 +11,7 @@ import { getBlob } from './blobs'
 import { lastLayerChange } from './changed'
 import { ageLabel, fieldLabel, valueLabel } from './labels'
 import { commentRef } from './outgoing'
-import { lastExchange, previewExchange, revertExchange } from './revert'
+import { lastExchange, previewExchange, revertExchange, threadRunning } from './revert'
 import { companion, liveRoom } from './session'
 
 /* Taking a thread's last exchange back from its window (05 §6), with the live threads. */
@@ -29,6 +29,15 @@ export function liveExchange(thread: MockThread): { count: number; outbound: str
   const room = liveRoom()
   const exchange = room ? lastExchange(room, thread.id, liveMe()) : null
   return exchange && !exchange.blocked ? exchange : null
+}
+
+/**
+ * Whether the thread's last exchange has settled enough to take back: its runs ended and their
+ * records arrived, which happens a moment after its lines show.
+ */
+export function liveExchangeSettled(thread: MockThread): boolean {
+  const room = liveRoom()
+  return Boolean(room && liveExchange(thread) && !threadRunning(room, thread.id))
 }
 
 /** A place taking the exchange back would overwrite, as the confirmation lists it (05 §6.3). */

@@ -90,10 +90,17 @@ function refusal(room: ThreadsRoom, threadId: string, exchange: Exchange | null)
   if (!exchange) return '取り消せるのは、自分が送った最後のやり取りだけです'
   if (exchange.blocked) return exchange.blocked
   if (exchange.outbound.length > 0) return 'このやり取りは外へ送っているので取り消せません'
-  const state = room.thread(threadId)?.state
-  if (runningHere(threadId) || state === 'active' || state === 'pending')
-    return '実行中は取り消せません'
+  if (threadRunning(room, threadId)) return '実行中は取り消せません'
   return null
+}
+
+/**
+ * Whether the thread's run is still going: on this machine, or as its record says, which the
+ * Companion settles a moment after the run's own end.
+ */
+export function threadRunning(room: ThreadsRoom, threadId: string): boolean {
+  const state = room.thread(threadId)?.state
+  return runningHere(threadId) || state === 'active' || state === 'pending'
 }
 
 /**

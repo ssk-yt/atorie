@@ -13,7 +13,13 @@ import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { forgetSending, sendLive } from '@/app/threads/live/session'
-import { liveConflicts, liveExchange, liveMe, undoLive } from '@/app/threads/live/undo'
+import {
+  liveConflicts,
+  liveExchange,
+  liveExchangeSettled,
+  liveMe,
+  undoLive
+} from '@/app/threads/live/undo'
 
 import {
   AGENTS,
@@ -50,6 +56,8 @@ export function lastTurn(thread: MockThread): MockLine[] {
  */
 export function canUndoTurn(thread: MockThread, line: MockLine) {
   if (undoneOnce.has(thread.id)) return false
+  // A run's end and record land a moment after its lines: until then, nothing is taken back.
+  if (threadsLive && !liveExchangeSettled(thread)) return false
   const turn = lastTurn(thread)
   const lastReply = thread.lines.findLast((l) => l.role === 'assistant')
   return turn.length > 1 && turn[0].author === me() && lastReply === line
