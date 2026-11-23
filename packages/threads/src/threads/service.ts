@@ -1,9 +1,6 @@
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-
-import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { AppClosedError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { LOCK_SETTLE_MS, TAKEOVER_AFTER_MS } from '#threads/protocol/locks'
 import {
-  transcriptLineSchema,
   type AgentDef,
   type OutgoingMessage,
   type RunSettings,
@@ -12,49 +9,55 @@ import {
   type ThreadRecord,
   type ThreadsCreateParams,
   type ThreadsSendParams,
+  type ThreadsTakeoverParams,
+  type ThreadRunner,
   type Via
 } from '#threads/protocol/schema'
 import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
 import * as v from 'valibot'
 
 import { composeMessage } from './attachments'
-import { restoreEntry } from './blobs'
-import { anchorImages, documentIO, instructionsFor, mcpFor, settingsFor } from './context'
+import type { DocumentChannel } from './context'
 import { keep, rateLimitParams } from './events'
-import { claudeSessionId, newRunId } from './ids'
-import { chainTip, sessionEntries } from './lines'
+import { newRunId } from './ids'
+import { createLocks, type Peer } from './locks'
 import { createModelPicker } from './models'
-import {
-  ALWAYS_ASK,
-  OPENPENCIL_PREFIX,
-  permissionRequests,
-  rememberedTools,
-  type PermissionAnswer
-} from './permissions'
-import { createProcessIO, log, type Warm } from './process-io'
+import { permissionRequests, rememberedTools, type PermissionAnswer } from './permissions'
+import { createProcessIO, log, type Turn, type Warm } from './process-io'
 import { createRecords } from './records'
 import { createMessageQueue, createScheduler, waitReason } from './scheduler'
-import { bundledSkills, cliSkillNames, type SkillInfo } from './skills'
+import { bundledSkills, type SkillInfo } from './skills'
+import { createWarms } from './warms'
 
 export type { DocumentChannel } from './context'
 export { GRACE_MS, type ThreadServiceOptions } from './options'
-import { GRACE_MS, requireCLI, type ThreadServiceOptions } from './options'
+import { requireCLI, type ThreadServiceOptions } from './options'
 
 export { PERMISSION_REASON_PREFIX } from './process-io'
 
-/** What a run is for: what started it, a message's origin in another thread, and whether it waits. */
-type RunHow = { trigger: RunTrigger; via?: Via; mode?: 'steer' | 'queue' }
+/**
+ * What a run is for: what started it, a message's origin in another thread, whether it waits, and
+ * the page that asked, which the lock names as its runner.
+ */
+type RunHow = { trigger: RunTrigger; via?: Via; mode?: 'steer' | 'queue'; who: Peer }
 
 /** A run waiting for its turn to start, or running. */
 type ActiveRun = {
   runId: string
+  documentId: string
   handle?: RunHandle
   /** Stopped before its turn started: it never sends. */
   stopped: boolean
   cancel(): void
 }
 
-const linesSchema = v.object({ lines: v.array(transcriptLineSchema) })
+const lockedDataSchema = v.object({ runner: v.object({ peer: v.string(), user: v.string() }) })
+
+/** Refuses someone who may only view the document (03 §2.8). */
+function requireEditor(permission: 'view' | 'edit' | undefined) {
+  if (permission === 'view')
+    throw new RPCError(RPC_ERROR.noEditPermission, 'Only people who may edit the document can send')
+}
 
 /**
  * Threads on this machine (03 §2.4): starts a run for a message when the scheduler lets it,
@@ -72,9 +75,6 @@ export function createThreadService(options: ThreadServiceOptions) {
     options.broadcast(notification, store ? keep(store, notification) : undefined)
   }
   const runs = new Map<string, ActiveRun>()
-  const warms = new Map<string, Warm>()
-  const focus = new Map<string, { open: boolean; visible: boolean; focused: boolean }>()
-  const grace = { ...GRACE_MS, ...options.grace }
   const scheduler = options.scheduler ?? createScheduler({})
   // The ceiling the person set last time, kept by the store.
   const savedCeiling = store?.settings.get('maxParallel')
@@ -86,6 +86,73 @@ export function createThreadService(options: ThreadServiceOptions) {
   const { rememberedFor, remember } = rememberedTools(store)
   const records = createRecords({ channel: options.channel, broadcast })
   const { channelOf, readThread, readAgent, patch, setState } = records
+  const ownsPeer = options.ownsPeer ?? ((peer: string) => peer === options.peer.peer)
+  const locks = createLocks({
+    records,
+    ownsPeer,
+    takeoverAfterMs: options.takeoverAfterMs ?? TAKEOVER_AFTER_MS,
+    lockSettleMs: options.lockSettleMs ?? LOCK_SETTLE_MS
+  })
+
+  /**
+   * The document's data through whichever tab has it open when asked (03 §2.1): a run outlives
+   * the tab it started from, as when that tab reloads. A request that tab never answered goes once
+   * more to the next.
+   */
+  function followingChannel(documentId: string): DocumentChannel {
+    const current = async () => {
+      const channel = options.channel(documentId)
+      if (channel) return channel
+      if (!options.awaitChannel) return channelOf(documentId)
+      return options.awaitChannel(documentId)
+    }
+    return {
+      async request(method, params) {
+        try {
+          return await (await current()).request(method, params)
+        } catch (error) {
+          if (!(error instanceof AppClosedError)) throw error
+          return (await current()).request(method, params)
+        }
+      }
+    }
+  }
+
+  /**
+   * Gives up the turn's run (03 §2.7): someone else holds the lock now (`by`), or no tab could
+   * write for too long (null). It stops, and what it writes from here is dropped.
+   */
+  function loseLock(warm: Warm, turn: Turn, by: ThreadRunner | null) {
+    if (turn.lost) return
+    turn.lost = by ? 'taken' : 'appGone'
+    const { documentId, threadId } = warm
+    log(threadId, by ? `lock taken by ${by.user}: stopping` : 'no tab came back: stopping')
+    broadcast({
+      method: 'thread.lockLost',
+      params: {
+        documentId,
+        threadId,
+        runId: turn.runId,
+        by: by && { peer: by.peer, user: by.user }
+      }
+    })
+    requests.cancel(threadId)
+    void runs.get(threadId)?.handle?.interrupt()
+  }
+
+  /**
+   * Whether the turn still holds its thread's lock, read again before it writes or uses a tool
+   * (03 §2.7): it stops at once when another machine took the thread, or won it at the same time.
+   */
+  async function holdsLock(warm: Warm): Promise<boolean> {
+    const turn = warm.turn
+    if (!turn) return true
+    if (turn.lost) return false
+    const record = await readThread(warm.channel, warm.documentId, warm.threadId).catch(() => null)
+    if (!record || locks.mine(record.runner)) return true
+    if (record.runner) loseLock(warm, turn, record.runner)
+    return false
+  }
 
   /** A usage limit changed: the panel shows it, and a spent one holds new runs (02 §2.2). */
   function noteLimit(report: RateLimitReport) {
@@ -96,12 +163,13 @@ export function createThreadService(options: ThreadServiceOptions) {
   const io = createProcessIO({
     broadcast,
     records,
+    holdsLock: (warm) => holdsLock(warm),
     requests,
     rememberedIn: rememberedFor,
     remember,
     noteLimit
   })
-  const { noteFallback, permit, written, eventsFor } = io
+  const { noteFallback, written } = io
 
   let bundled: Promise<SkillInfo[]> | null = null
   /** The bundled skills, read once. */
@@ -109,152 +177,14 @@ export function createThreadService(options: ThreadServiceOptions) {
 
   const { list: listModels, pick: runModel } = createModelPicker(() => options.runner.models())
   const queued = createMessageQueue()
-
-  /** Starts a thread's CLI, resuming its session from the shared transcript. */
-  async function openWarm(
-    documentId: string,
-    record: ThreadRecord,
-    agent: AgentDef,
-    settings: RunSettings | undefined
-  ): Promise<Warm> {
-    const channel = channelOf(documentId)
-    const sessionId = record.sessions.claude?.id ?? (await claudeSessionId(record.id))
-    const cwd = join(options.workRoot, documentId.replaceAll(/[^\w-]/g, '_'), record.id)
-    await mkdir(cwd, { recursive: true })
-    const loaded = v.safeParse(
-      linesSchema,
-      await channel.request('data.lines.load', { documentId, threadId: record.id })
-    )
-    // What the CLI wrote before; the Companion's notices are not part of its session.
-    const history = (loaded.success ? loaded.output.lines : []).filter((line) => !line.notice)
-    const wanted = settingsFor(settings, record, agent)
-    const { model, effort } = await runModel(wanted.model, wanted.effort)
-    const readOnly = (await options.readOnlyTools?.()) ?? null
-    const io = documentIO(channel, documentId)
-    const warm: Warm = {
-      threadId: record.id,
-      documentId,
-      channel,
-      record,
-      model,
-      effort,
-      mode: wanted.mode,
-      sessionId,
-      cwd,
-      history,
-      turns: 0,
-      readOnly,
-      io,
-      tip: chainTip(history),
-      turn: null,
-      early: [],
-      grace: null,
-      closed: false,
-      session: options.runner.open({
-        sessionId,
-        resume: history.length > 0,
-        model,
-        effort,
-        mode: wanted.mode,
-        cwd,
-        instructions: instructionsFor(record, agent),
-        mcp: options.mcp ? mcpFor(options.mcp, record.id) : null,
-        allowedTools: [...(readOnly ?? [])]
-          .filter((tool) => !ALWAYS_ASK.has(tool))
-          .map((tool) => OPENPENCIL_PREFIX + tool),
-        canUseTool: (toolName, input, { signal }) => permit(warm, toolName, input, signal),
-        maxTurns: agent.maxTurns,
-        skills: cliSkillNames(agent.skills, await skills()),
-        transcript: {
-          load: async () =>
-            history.length > 0
-              ? Promise.all(sessionEntries(history).map((entry) => restoreEntry(entry, io.blobs)))
-              : null,
-          append: (entries) => written(warm, entries)
-        },
-        events: {
-          delta: (...args) => events.delta(...args),
-          toolCalled: (...args) => events.toolCalled(...args),
-          toolResult: (...args) => events.toolResult(...args),
-          usage: (report) => events.usage(report),
-          rateLimit: noteLimit
-        }
-      })
-    }
-    const events = eventsFor(warm)
-    warms.set(record.id, warm)
-    store?.sessions.opened({ threadId: record.id, documentId, sessionId, cwd })
-    log(
-      record.id,
-      `CLI started${history.length > 0 ? ', resuming' : ''} (${model}, ${effort ?? 'default'})`
-    )
-    // A process that ends on its own is started again for the next message.
-    void (async () => {
-      await warm.session.ended
-      if (warms.get(record.id) === warm) warms.delete(record.id)
-    })()
-    return warm
-  }
-
-  async function closeWarm(warm: Warm) {
-    if (warm.closed) return
-    warm.closed = true
-    log(warm.threadId, 'CLI ended')
-    store?.sessions.state(warm.threadId, 'none')
-    if (warm.grace) clearTimeout(warm.grace)
-    if (warms.get(warm.threadId) === warm) warms.delete(warm.threadId)
-    await warm.session.close().catch(() => undefined)
-  }
-
-  /** Keeps an idle CLI for as long as its window's place says (02 §2.2), then ends it. */
-  function scheduleGrace(warm: Warm) {
-    if (warm.grace) clearTimeout(warm.grace)
-    warm.grace = null
-    if (warm.turn || warm.closed) return
-    const seen = focus.get(warm.threadId)
-    if (seen?.focused) return
-    let ms = grace.closed
-    if (seen?.open) ms = seen.visible ? grace.visible : grace.hidden
-    if (ms <= 0) void closeWarm(warm)
-    else warm.grace = setTimeout(() => void closeWarm(warm), ms)
-  }
-
-  /**
-   * The thread's CLI for this message: the one already up, brought in line with the settings, or
-   * a new one. Effort is fixed when a process starts, so a new effort starts a new one.
-   */
-  async function warmFor(
-    documentId: string,
-    record: ThreadRecord,
-    agent: AgentDef,
-    settings: RunSettings | undefined
-  ): Promise<{ warm: Warm; fallbackFrom: string | null }> {
-    const wanted = settingsFor(settings, record, agent)
-    const { model, effort, fallbackFrom } = await runModel(wanted.model, wanted.effort)
-    let warm = warms.get(record.id)
-    if (warm && (warm.closed || warm.documentId !== documentId || warm.effort !== effort)) {
-      await closeWarm(warm)
-      warm = undefined
-    }
-    if (!warm) return { warm: await openWarm(documentId, record, agent, settings), fallbackFrom }
-    log(record.id, 'CLI already up')
-    warm.record = record
-    if (warm.model !== model) {
-      await warm.session.setModel(model)
-      warm.model = model
-    }
-    if (warm.mode !== wanted.mode) {
-      await warm.session.setMode(wanted.mode)
-      warm.mode = wanted.mode
-    }
-    return { warm, fallbackFrom }
-  }
-
-  /** The first message shows the agent its anchors (FR-B07); later ones have them in the session. */
-  async function anchorsFor(warm: Warm, record: ThreadRecord) {
-    if (warm.history.length > 0 || warm.turns > 0 || record.anchors.length === 0) return []
-    return anchorImages(warm.channel, warm.documentId, record.anchors)
-  }
+  const { warms, focus, openWarm, closeWarm, scheduleGrace, warmFor, anchorsFor } = createWarms({
+    options,
+    channel: followingChannel,
+    io,
+    runModel,
+    skills,
+    noteLimit
+  })
 
   /** The run's turn: the CLI takes the message, and the transcript gets what it writes. */
   async function begin(
@@ -270,11 +200,17 @@ export function createThreadService(options: ThreadServiceOptions) {
     if (warm.grace) clearTimeout(warm.grace)
     warm.grace = null
     const { channel } = warm
+    // The lock as it is now: another machine may have taken the thread while this run waited.
+    const current = await readThread(channel, documentId, record.id)
+    if (!locks.mine(current.runner))
+      throw new RPCError(RPC_ERROR.locked, 'Another machine is running this thread', {
+        runner: current.runner
+      })
     const anchors = await anchorsFor(warm, record)
     const from = how.via && { author, ...how.via }
     const composed = await composeMessage(message, { cwd: warm.cwd, ...warm.io, from })
     await patch(channel, documentId, record.id, {
-      runner: { ...options.peer, since: new Date().toISOString() },
+      runner: { peer: how.who.peer, user: how.who.user, since: new Date().toISOString() },
       sessions: { ...record.sessions, claude: { id: warm.sessionId } },
       settings: { ...record.settings, ...settings }
     })
@@ -289,11 +225,13 @@ export function createThreadService(options: ThreadServiceOptions) {
         cli: 'claude',
         model: warm.model,
         trigger: how.trigger,
-        startedBy: author
+        startedBy: author,
+        peer: how.who.peer
       }
     })
     warm.turn = {
       runId,
+      who: how.who,
       author,
       message,
       trigger: how.trigger,
@@ -321,6 +259,7 @@ export function createThreadService(options: ThreadServiceOptions) {
   async function finish(warm: Warm, runId: string, outcome: RunResult) {
     log(warm.threadId, `turn ${runId} ended: ${outcome.result}`)
     const started = warm.turn?.started ?? Date.now()
+    const lost = warm.turn?.lost
     warm.turn = null
     const { channel, documentId, threadId } = warm
     runs.delete(threadId)
@@ -329,7 +268,9 @@ export function createThreadService(options: ThreadServiceOptions) {
     const next = queued.next(threadId)
     // A process that failed is not kept; the next message starts a fresh one. Decided before the
     // tabs hear the run ended, so a message sent at once finds the process as it will be.
-    if (outcome.result === 'error') void closeWarm(warm)
+    // A run that lost its lock leaves a process whose session went further than the shared
+    // transcript: the next run starts from the transcript.
+    if (outcome.result === 'error' || lost) void closeWarm(warm)
     else {
       store?.sessions.state(threadId, 'warm')
       scheduleGrace(warm)
@@ -346,11 +287,14 @@ export function createThreadService(options: ThreadServiceOptions) {
       }
     })
     try {
-      // The agent may have said it waits on the person (`set_thread_summary`).
-      const said = (await readThread(channel, documentId, threadId).catch(() => null))?.endState
-      const state = outcome.result === 'error' ? 'error' : (said ?? 'complete')
-      await patch(channel, documentId, threadId, {}, ['runner', 'endState'])
-      await setState(channel, documentId, threadId, state, outcome.error)
+      // The lock is someone else's now, or no tab can write: the record is not this run's to end.
+      const record = lost ? null : await readThread(channel, documentId, threadId).catch(() => null)
+      if (!lost && locks.mine(record?.runner)) {
+        // The agent may have said it waits on the person (`set_thread_summary`).
+        const state = outcome.result === 'error' ? 'error' : (record?.endState ?? 'complete')
+        await patch(channel, documentId, threadId, {}, ['runner', 'endState'])
+        await setState(channel, documentId, threadId, state, outcome.error)
+      }
     } catch (error) {
       process.stderr.write(`[threads] could not record the end of ${threadId}: ${String(error)}\n`)
     }
@@ -359,6 +303,19 @@ export function createThreadService(options: ThreadServiceOptions) {
 
   /** A run that failed before its turn could start. */
   async function failBefore(documentId: string, threadId: string, runId: string, error: unknown) {
+    if (error instanceof RPCError && error.code === RPC_ERROR.locked) {
+      // Taken while it waited: nothing of the thread is this run's to write.
+      runs.delete(threadId)
+      scheduler.release(threadId)
+      const held = v.safeParse(lockedDataSchema, error.data)
+      broadcast({
+        method: 'thread.lockLost',
+        params: { documentId, threadId, runId, by: held.success ? held.output.runner : null }
+      })
+      const warm = warms.get(threadId)
+      if (warm) scheduleGrace(warm)
+      return
+    }
     const warm = warms.get(threadId)
     if (warm) {
       await finish(warm, runId, { result: 'error', error: String(error) })
@@ -380,8 +337,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     record: ThreadRecord,
     author: string,
     message: OutgoingMessage,
-    settings?: RunSettings,
-    how: RunHow = { trigger: 'user' }
+    settings: RunSettings | undefined,
+    how: RunHow
   ): Promise<{ runId?: string; queued?: true }> {
     if (runs.has(record.id) && how.mode === 'queue') {
       // Sent as the run ends, with the thread as it is then.
@@ -408,6 +365,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     let admitted = false
     const active: ActiveRun = {
       runId,
+      documentId,
       stopped: false,
       cancel: () => {
         active.stopped = true
@@ -437,7 +395,8 @@ export function createThreadService(options: ThreadServiceOptions) {
   }
 
   return {
-    async create(params: ThreadsCreateParams) {
+    async create(params: ThreadsCreateParams, who: Peer = options.peer) {
+      requireEditor(params.permission)
       await requireCLI(options.cliStatus)
       const channel = channelOf(params.documentId)
       const agent = await readAgent(channel, params.documentId, params.agent)
@@ -459,7 +418,7 @@ export function createThreadService(options: ThreadServiceOptions) {
       }
       await channel.request('data.thread.put', { documentId: params.documentId, record })
       const { firstMessage, settings } = params
-      const how = { trigger: params.trigger ?? 'user', via: params.via }
+      const how = { trigger: params.trigger ?? 'user', via: params.via, who }
       const { runId } = await run(
         params.documentId,
         record,
@@ -471,16 +430,17 @@ export function createThreadService(options: ThreadServiceOptions) {
       return { id: record.id, state: 'active' as const, runId }
     },
 
-    async send(params: ThreadsSendParams) {
+    async send(params: ThreadsSendParams, who: Peer = options.peer) {
+      requireEditor(params.permission)
       const channel = channelOf(params.documentId)
       const record = await readThread(channel, params.documentId, params.id)
-      const theirs = record.runner && record.runner.peer !== options.peer.peer
-      if (theirs && record.runner) {
+      // Another machine holds it, alive or silent: a silent one is taken over first (03 §2.7).
+      if (!locks.mine(record.runner)) {
         throw new RPCError(RPC_ERROR.locked, 'Another machine is running this thread', {
           runner: record.runner
         })
       }
-      const how = { trigger: params.trigger ?? 'user', via: params.via, mode: params.mode }
+      const how = { trigger: params.trigger ?? 'user', via: params.via, mode: params.mode, who }
       return run(params.documentId, record, params.author, params.message, params.settings, how)
     },
 
@@ -510,7 +470,7 @@ export function createThreadService(options: ThreadServiceOptions) {
       if (!params.typing || runs.has(params.id)) return { ok: true }
       const channel = channelOf(params.documentId)
       const record = await readThread(channel, params.documentId, params.id)
-      if (record.runner && record.runner.peer !== options.peer.peer) return { ok: true }
+      if (!locks.mine(record.runner)) return { ok: true }
       const agent = await readAgent(channel, params.documentId, record.agent)
       scheduleGrace(await openWarm(params.documentId, record, agent, undefined))
       return { ok: true }
@@ -539,6 +499,33 @@ export function createThreadService(options: ThreadServiceOptions) {
       if (!requests.respond(answer))
         throw new RPCError(RPC_ERROR.badState, 'The request was already answered or timed out')
       return { ok: true }
+    },
+
+    /** Takes a thread over from a runner gone silent (03 §2.7 `threads.takeover`). */
+    takeover(params: ThreadsTakeoverParams, who: Peer = options.peer) {
+      return locks.takeover(channelOf(params.documentId), params, who)
+    },
+
+    /**
+     * No tab has had the document open for a while (03 §2.1 `APP_GONE_MS`): its runs stop, what
+     * they had not written is dropped, and their locks go once a tab is back.
+     */
+    appGone(documentId: string) {
+      for (const warm of warms.values()) {
+        if (warm.documentId !== documentId) continue
+        if (warm.turn) {
+          locks.noteStale(documentId, warm.threadId)
+          loseLock(warm, warm.turn, null)
+        } else void closeWarm(warm)
+      }
+      for (const active of runs.values())
+        if (active.documentId === documentId && !active.handle) active.cancel()
+    },
+
+    /** A tab has the document open again: locks left from runs that stopped go. */
+    async tabReturned(documentId: string) {
+      const channel = options.channel(documentId)
+      if (channel) await locks.releaseStale(channel, documentId, (id) => runs.has(id))
     },
 
     /** The skills an agent can be given (03 §2.4 `skills.list`). */

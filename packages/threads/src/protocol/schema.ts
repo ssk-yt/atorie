@@ -78,6 +78,14 @@ const RUN_ID = /^r_[0-9a-f]{8}$/
 const AGENT_ID = /^a_[0-9a-f]{8}$/
 const shortText = (max: number) => v.pipe(v.string(), v.maxLength(max))
 
+/** A thread's lock as its record holds it (04 §1.2 `runner`). */
+export const runnerSchema = v.object({
+  peer: shortText(128),
+  user: shortText(128),
+  since: v.string()
+})
+export type ThreadRunner = v.InferOutput<typeof runnerSchema>
+
 export const threadIdSchema = v.pipe(v.string(), v.regex(THREAD_ID))
 export const runIdSchema = v.pipe(v.string(), v.regex(RUN_ID))
 export const agentIdSchema = v.pipe(v.string(), v.regex(AGENT_ID))
@@ -129,7 +137,7 @@ export const threadRecordSchema = v.object({
   state: threadStateSchema,
   stateReason: v.optional(shortText(200)),
   origin: threadOriginSchema,
-  runner: v.optional(v.object({ peer: shortText(128), user: shortText(128), since: v.string() })),
+  runner: v.optional(runnerSchema),
   cli: cliNameSchema,
   settings: runSettingsSchema,
   sessions: v.object({
@@ -299,6 +307,12 @@ export type ThreadConfig = v.InferOutput<typeof threadConfigSchema>
 
 // ── Methods the app calls (03 §2.4) ─────────────────────────────────────────────────────
 
+/**
+ * What the person may do with the document, as its Cloud room says (03 §2.8): only someone who
+ * may edit it sends to its threads. A document not in Cloud is always `edit`.
+ */
+export const documentPermissionSchema = v.picklist(['view', 'edit'])
+
 export const threadsCreateParamsSchema = v.object({
   documentId: shortText(128),
   id: threadIdSchema,
@@ -310,7 +324,8 @@ export const threadsCreateParamsSchema = v.object({
   firstMessage: outgoingMessageSchema,
   settings: v.optional(runSettingsSchema),
   trigger: v.optional(runTriggerSchema),
-  via: v.optional(viaSchema)
+  via: v.optional(viaSchema),
+  permission: v.optional(documentPermissionSchema)
 })
 export type ThreadsCreateParams = v.InferOutput<typeof threadsCreateParamsSchema>
 
@@ -323,9 +338,24 @@ export const threadsSendParamsSchema = v.object({
   /** `queue`: a thread running now takes the message once its run ends, rather than refusing. */
   mode: v.optional(v.picklist(['steer', 'queue'])),
   trigger: v.optional(runTriggerSchema),
-  via: v.optional(viaSchema)
+  via: v.optional(viaSchema),
+  permission: v.optional(documentPermissionSchema)
 })
 export type ThreadsSendParams = v.InferOutput<typeof threadsSendParamsSchema>
+
+/**
+ * Takes a thread over from a runner that went silent (03 §2.7 `threads.takeover`): `expected` is
+ * the lock as the person saw it, so a lock that changed since is not taken.
+ */
+export const threadsTakeoverParamsSchema = v.object({
+  documentId: shortText(128),
+  id: threadIdSchema,
+  expected: runnerSchema
+})
+export type ThreadsTakeoverParams = v.InferOutput<typeof threadsTakeoverParamsSchema>
+
+/** How long a peer has been silent in the document's threads room (`data.peer.silence`). */
+export const peerSilenceResultSchema = v.object({ silentMs: v.pipe(v.number(), v.minValue(0)) })
 
 export const threadsInterruptParamsSchema = v.object({
   documentId: shortText(128),
@@ -416,6 +446,18 @@ export type ThreadNotification =
         model: string
         trigger: RunTrigger
         startedBy: string
+        /** The page that asked for the run, which streams it to the other machines (03 §4.3). */
+        peer: string
+      }
+    }
+  | {
+      method: 'thread.lockLost'
+      params: {
+        documentId: string
+        threadId: string
+        runId?: string
+        /** Who holds the lock now, or null when this machine's app went away for too long. */
+        by: { peer: string; user: string } | null
       }
     }
   | {

@@ -30,3 +30,14 @@ export class RPCError extends Error {
     this.name = 'RPCError'
   }
 }
+
+/**
+ * A tab closed its connection before it answered a request: the request may not have been done,
+ * and may be asked again of another tab with the document open.
+ */
+export class AppClosedError extends Error {
+  constructor() {
+    super('The app closed the connection')
+    this.name = 'AppClosedError'
+  }
+}

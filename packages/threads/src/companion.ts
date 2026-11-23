@@ -2,6 +2,7 @@ import { hostname } from 'node:os'
 
 import { claudeStatus } from '#threads/clis/claude'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { APP_GONE_MS } from '#threads/protocol/locks'
 import {
   companionUseEditorParamsSchema,
   helloParamsSchema,
@@ -15,6 +16,7 @@ import {
   threadsInterruptParamsSchema,
   threadsRewindParamsSchema,
   threadsSendParamsSchema,
+  threadsTakeoverParamsSchema,
   type CLIStatus,
   type HelloResult,
   type ThreadNotification
@@ -22,6 +24,8 @@ import {
 import type { Runner } from '#threads/runners/types'
 import type { Connection, MethodHandler } from '#threads/server/socket'
 import type { ThreadsStore } from '#threads/store/db'
+import type { DocumentChannel } from '#threads/threads/context'
+import type { Peer } from '#threads/threads/locks'
 import { DEFAULT_MAX_PARALLEL } from '#threads/threads/scheduler'
 import { createThreadService, type ThreadServiceOptions } from '#threads/threads/service'
 import { cachedReadOnlyTools } from '#threads/threads/tool-effects'
@@ -48,6 +52,11 @@ export interface CompanionOptions {
   permissionTimeoutMs?: number
   /** This machine's own record (06 §3); without it nothing outlives the process. */
   store?: ThreadsStore
+  /** How long a run waits for a tab of its document to come back; tests shorten it. */
+  appGoneMs?: number
+  /** How long a runner must be silent before a takeover, and the takeover's wait; tests shorten them. */
+  takeoverAfterMs?: number
+  lockSettleMs?: number
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -81,7 +90,62 @@ export function createCompanion(options: CompanionOptions = {}) {
   const connections = new Set<Connection>()
   const writers = new Map<string, Connection>()
   const subscribers = new Map<string, Set<Connection>>()
-  let peer = { peer: 'unknown', user: 'unknown' }
+  // Who each tab is, as its hello said: a run's lock names the tab that asked for it (03 §2.7).
+  const peers = new Map<Connection, Peer>()
+  // Every page this process has run for, so a run is still known as this machine's after its
+  // page reloads or another of its tabs asks.
+  const ownPeers = new Set<string>()
+  let peer: Peer = { peer: 'unknown', user: 'unknown' }
+  const peerOf = (connection: Connection) => peers.get(connection) ?? peer
+
+  // Runs whose document has no tab open wait for one (03 §2.1), until `APP_GONE_MS` has passed.
+  const appGoneMs = options.appGoneMs ?? APP_GONE_MS
+  const tabWaiters = new Map<
+    string,
+    { resolve: (channel: DocumentChannel) => void; reject: (error: Error) => void }[]
+  >()
+  const goneTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const gone = new Set<string>()
+
+  function awaitChannel(documentId: string): Promise<DocumentChannel> {
+    if (gone.has(documentId))
+      return Promise.reject(new RPCError(RPC_ERROR.badState, 'No tab has this document open'))
+    return new Promise((resolve, reject) => {
+      tabWaiters.set(documentId, [...(tabWaiters.get(documentId) ?? []), { resolve, reject }])
+    })
+  }
+
+  /** A document's last tab left: its runs wait for another, for a while. */
+  function tabsLeft(documentId: string) {
+    clearTimeout(goneTimers.get(documentId))
+    goneTimers.set(
+      documentId,
+      setTimeout(() => {
+        goneTimers.delete(documentId)
+        gone.add(documentId)
+        const waiting = tabWaiters.get(documentId) ?? []
+        tabWaiters.delete(documentId)
+        for (const waiter of waiting)
+          waiter.reject(new RPCError(RPC_ERROR.badState, 'No tab came back to this document'))
+        service?.appGone(documentId)
+      }, appGoneMs)
+    )
+  }
+
+  /** A tab has the document again: what waited for one goes to it. */
+  function tabCame(documentId: string, connection: Connection) {
+    clearTimeout(goneTimers.get(documentId))
+    goneTimers.delete(documentId)
+    gone.delete(documentId)
+    const waiting = tabWaiters.get(documentId) ?? []
+    tabWaiters.delete(documentId)
+    for (const waiter of waiting) waiter.resolve(connection)
+    void service
+      ?.tabReturned(documentId)
+      .catch((error: unknown) =>
+        process.stderr.write(`[threads] could not release old locks: ${String(error)}\n`)
+      )
+  }
 
   const service = options.runner
     ? createThreadService({
@@ -102,7 +166,11 @@ export function createCompanion(options: CompanionOptions = {}) {
         permissionTimeoutMs: options.permissionTimeoutMs,
         get peer() {
           return peer
-        }
+        },
+        ownsPeer: (candidate) => ownPeers.has(candidate),
+        awaitChannel,
+        takeoverAfterMs: options.takeoverAfterMs,
+        lockSettleMs: options.lockSettleMs
       })
     : null
 
@@ -118,7 +186,7 @@ export function createCompanion(options: CompanionOptions = {}) {
   const methods = new Map<string, MethodHandler>([
     [
       'companion.hello',
-      async (params): Promise<HelloResult> => {
+      async (params, connection): Promise<HelloResult> => {
         const hello = parse(helloParamsSchema, params)
         if (hello.protocol !== PROTOCOL_VERSION) {
           throw new RPCError(
@@ -131,6 +199,8 @@ export function createCompanion(options: CompanionOptions = {}) {
           )
         }
         peer = { peer: hello.peerId, user: hello.userName }
+        peers.set(connection, peer)
+        ownPeers.add(hello.peerId)
         return {
           protocol: PROTOCOL_VERSION,
           companionVersion: COMPANION_VERSION,
@@ -157,7 +227,10 @@ export function createCompanion(options: CompanionOptions = {}) {
         const set = subscribers.get(documentId) ?? new Set()
         set.add(connection)
         subscribers.set(documentId, set)
-        if (!writers.has(documentId)) writers.set(documentId, connection)
+        if (!writers.has(documentId)) {
+          writers.set(documentId, connection)
+          tabCame(documentId, connection)
+        }
         // A tab opened (or reloaded) while a run waits on the person still shows the box, and
         // the usage limits as last reported.
         for (const request of service?.openRequests(documentId) ?? [])
@@ -172,8 +245,21 @@ export function createCompanion(options: CompanionOptions = {}) {
         }
       }
     ],
-    ['threads.create', (params) => threads().create(parse(threadsCreateParamsSchema, params))],
-    ['threads.send', (params) => threads().send(parse(threadsSendParamsSchema, params))],
+    [
+      'threads.create',
+      (params, connection) =>
+        threads().create(parse(threadsCreateParamsSchema, params), peerOf(connection))
+    ],
+    [
+      'threads.send',
+      (params, connection) =>
+        threads().send(parse(threadsSendParamsSchema, params), peerOf(connection))
+    ],
+    [
+      'threads.takeover',
+      (params, connection) =>
+        threads().takeover(parse(threadsTakeoverParamsSchema, params), peerOf(connection))
+    ],
     [
       'threads.interrupt',
       (params) => threads().interrupt(parse(threadsInterruptParamsSchema, params).id)
@@ -209,19 +295,26 @@ export function createCompanion(options: CompanionOptions = {}) {
   return {
     methods,
     /** Ends every thread's CLI, as the Companion stops. */
-    close: () => service?.closeAll() ?? Promise.resolve(),
+    close: () => {
+      for (const timer of goneTimers.values()) clearTimeout(timer)
+      goneTimers.clear()
+      return service?.closeAll() ?? Promise.resolve()
+    },
     onConnect(connection: Connection) {
       connections.add(connection)
     },
     onDisconnect(connection: Connection) {
       connections.delete(connection)
+      peers.delete(connection)
       for (const [documentId, set] of subscribers) {
         set.delete(connection)
         // The writer left: the oldest tab still showing the document takes over.
         if (writers.get(documentId) === connection) {
           const next = set.values().next()
-          if (next.done) writers.delete(documentId)
-          else writers.set(documentId, next.value)
+          if (next.done) {
+            writers.delete(documentId)
+            tabsLeft(documentId)
+          } else writers.set(documentId, next.value)
         }
       }
     }

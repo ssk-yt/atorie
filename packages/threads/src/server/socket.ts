@@ -1,4 +1,4 @@
-import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { AppClosedError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   registerFrameSchema,
   rpcRequestSchema,
@@ -135,7 +135,7 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
           if (pending.socketId !== socket.data.id) continue
           waiting.delete(id)
           clearTimeout(pending.timer)
-          pending.reject(new Error('The app closed the connection'))
+          pending.reject(new AppClosedError())
         }
         if (connection) options.onDisconnect?.(connection)
       },
@@ -155,6 +155,8 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
             id: socket.data.id,
             notify: (method, params) => send(socket, { jsonrpc: '2.0', method, params }),
             request: (method, params) => {
+              // Asked of a tab that left: no answer would come.
+              if (!connections.has(socket.data.id)) return Promise.reject(new AppClosedError())
               const id = `c${nextRequestId++}`
               return new Promise((resolve, reject) => {
                 const timer = setTimeout(() => {

@@ -95,6 +95,8 @@ export function fakeApp() {
   const threads = new Map<string, ThreadRecord>()
   const lines = new Map<string, TranscriptLine[]>()
   const blobs = new Map<string, { mediaType: string; data: string }>()
+  // How long each peer has been silent in the threads room, as `data.peer.silence` answers.
+  const silence = new Map<string, number>()
   const channel: DocumentChannel = {
     async request(method, params) {
       // Serialized and read back, as the socket does: structuredClone would keep `undefined`.
@@ -105,6 +107,10 @@ export function fakeApp() {
       switch (method) {
         case 'canvas.snapshot':
           return { images: [{ mediaType: 'image/webp', data: 'UklGRg==' }] }
+        case 'data.peer.silence': {
+          const { peer } = v.parse(v.object({ peer: v.string() }), sent)
+          return { silentMs: silence.get(peer) ?? 0 }
+        }
         case 'data.agent.get':
           return { agent: id === AGENT.id ? AGENT : null }
         case 'data.thread.put': {
@@ -137,7 +143,7 @@ export function fakeApp() {
       }
     }
   }
-  return { threads, lines, blobs, channel }
+  return { threads, lines, blobs, silence, channel }
 }
 
 export function setup(

@@ -27,6 +27,10 @@ export const PERMISSION_REASON_PREFIX = 'permission: '
 /** A turn in progress: who asked, what, and where its lines go. */
 export interface Turn {
   runId: string
+  /** The page that asked, which the lock names as the runner. */
+  who: { peer: string; user: string }
+  /** It stopped because another machine took the lock, or no tab came back (03 §2.7). */
+  lost?: 'taken' | 'appGone'
   author: string
   message: OutgoingMessage
   trigger: RunTrigger
@@ -72,6 +76,8 @@ export interface Warm {
 export function createProcessIO(options: {
   broadcast(notification: ThreadNotification): void
   records: Records
+  /** Whether the turn still holds its thread's lock; a turn that lost it stops (03 §2.7). */
+  holdsLock(warm: Warm): Promise<boolean>
   requests: PermissionRequests
   /** Tools allowed for the rest of a thread on this machine (03 §2.4 `remember: 'thread'`). */
   rememberedIn(threadId: string): ReadonlySet<string>
@@ -131,6 +137,8 @@ export function createProcessIO(options: {
   ): Promise<PermissionDecision> {
     const turn = warm.turn
     if (!turn) return { behavior: 'deny', message: 'No turn is running.' }
+    if (!(await options.holdsLock(warm)))
+      return { behavior: 'deny', message: 'Another machine took this thread over.' }
     const { channel, documentId, threadId } = warm
     const verdict = decide(toolName, input, {
       mode: turn.mode,
@@ -173,6 +181,8 @@ export function createProcessIO(options: {
     const lines = shared.lines
     if (lines.some((line) => line.author !== undefined)) turn.humanPending = false
     if (lines.length === 0) return
+    // Lines of a turn that lost its lock are not shared: the thread goes on elsewhere.
+    if (!(await options.holdsLock(warm))) return
     const { documentId, threadId } = warm
     await warm.channel.request('data.lines.append', { documentId, threadId, lines })
     for (const line of lines) {
@@ -224,3 +234,5 @@ export function createProcessIO(options: {
 export function log(threadId: string, text: string) {
   process.stderr.write(`[threads] ${new Date().toISOString().slice(11, 23)} ${threadId}: ${text}\n`)
 }
+
+export type ProcessIO = ReturnType<typeof createProcessIO>

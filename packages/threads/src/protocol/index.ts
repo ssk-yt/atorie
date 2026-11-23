@@ -1,9 +1,21 @@
-export { RPC_ERROR, RPCError } from './errors'
+export { AppClosedError, RPC_ERROR, RPCError } from './errors'
+export {
+  APP_GONE_MS,
+  LOCK_SETTLE_MS,
+  RUNNER_LOST,
+  TAKEOVER_AFTER_MS,
+  UNRESPONSIVE_AFTER_MS,
+  type TakeoverRefusal
+} from './locks'
 export {
   MAX_LINE_BYTES,
   PROTOCOL_VERSION,
   agentDefSchema,
   agentIdSchema,
+  documentPermissionSchema,
+  peerSilenceResultSchema,
+  runnerSchema,
+  threadsTakeoverParamsSchema,
   cliNameSchema,
   outgoingMessageSchema,
   commentQuoteSchema,
@@ -55,6 +67,8 @@ export {
   type ThreadState,
   type ThreadsCreateParams,
   type ThreadsSendParams,
+  type ThreadsTakeoverParams,
+  type ThreadRunner,
   type TranscriptLine,
   type Via,
   cliStatusSchema,

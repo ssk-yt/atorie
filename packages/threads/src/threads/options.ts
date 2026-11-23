@@ -22,8 +22,23 @@ export interface ThreadServiceOptions {
   workRoot: string
   /** The OpenPencil MCP server the agents edit through, or null when there is none. */
   mcp: { url: string; token: string | null } | null
-  /** Who this machine is, as the lock names it. */
+  /** Who asks, as the lock names a run's runner, when a call does not say (03 §2.7). */
   peer: { peer: string; user: string }
+  /**
+   * Whether a lock's peer is one of this machine's pages, now or earlier: its runs are this
+   * Companion's. Without it, only `peer` is.
+   */
+  ownsPeer?(peer: string): boolean
+  /**
+   * A tab with the document open, once one is: a run whose tab left waits here for another
+   * (03 §2.1). It rejects once the document's app has been gone too long. Without it, a run with
+   * no tab fails at once.
+   */
+  awaitChannel?(documentId: string): Promise<DocumentChannel>
+  /** How long a runner must be silent before its thread may be taken over; tests shorten it. */
+  takeoverAfterMs?: number
+  /** How long a takeover waits for the room to sync; tests shorten it. */
+  lockSettleMs?: number
   /** The OpenPencil tools that only read (the MCP server's `readOnlyHint`), or null if unknown. */
   readOnlyTools?: () => Promise<ReadonlySet<string> | null>
   /** How long a permission box waits; 60 seconds unless a test shortens it. */
