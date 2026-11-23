@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "openpencil-cloud",
+      "credentials": [{ "accessKey": "openpencil", "secretKey": "${S3_SECRET_ACCESS_KEY}" }],
+      "actions": ["Admin", "Read", "List", "Write"]
+    }
+  ]
+}

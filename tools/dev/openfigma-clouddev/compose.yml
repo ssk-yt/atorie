@@ -1,0 +1,66 @@
+# The services of the Cloud this fork develops against (docs/07 §10, 7-1): its database, object
+# store, and mail, apart from the Cloud the work is shared on (../openfigma-cloud), whose data
+# stays untouched. The server itself runs from this checkout's source (up.sh), so a change to
+# packages/cloud takes effect on its restart. Ports are `portfor openfigma-clouddev`'s block.
+name: openfigma-clouddev
+
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.41
+    command: [server, -dir=/data, -s3, -s3.port=8333, -s3.config=/etc/seaweedfs/s3.json]
+    ports:
+      - '127.0.0.1:21737:8333'
+    volumes:
+      - storage:/data
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '8333']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  bucket:
+    image: amazon/aws-cli:2.27.49
+    network_mode: host
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: openpencil
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - >-
+        aws --endpoint-url http://127.0.0.1:21737 s3api head-bucket --bucket openpencil
+        || aws --endpoint-url http://127.0.0.1:21737 s3api create-bucket --bucket openpencil
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: openpencil
+      POSTGRES_USER: openpencil
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    ports:
+      - '127.0.0.1:21739:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U openpencil -d openpencil']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - database:/var/lib/postgresql/data
+
+  # Sign-up mail (the verification links) lands here.
+  mailpit:
+    image: axllent/mailpit:v1.31.0
+    environment:
+      MP_DISABLE_VERSION_CHECK: 'true'
+      MP_SMTP_DISABLE_RDNS: 'true'
+    ports:
+      - '127.0.0.1:21738:8025'
+      - '127.0.0.1:21733:1025'
+
+volumes:
+  database:
+  storage:
