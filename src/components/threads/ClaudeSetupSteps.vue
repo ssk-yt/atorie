@@ -30,10 +30,14 @@ const shell = computed(() => (platform === 'win32' ? 'PowerShell' : 'ターミ�
       <p class="text-surface">
         {{ where }}{{ shell }}で次を実行して、Claude Code を入れてください。
       </p>
+      <!-- The panel is narrow: the command takes the whole width and wraps only at spaces, so it
+           is broken mid-word only where a word, such as the address, is wider than the panel;
+           its copy button goes below it. -->
       <AppCopyField
         :value="claudeInstallCommand(platform)"
         copy-label="コピー"
         copied-label="コピーしました"
+        :ui="{ root: 'flex-col items-start', value: 'max-w-full break-normal break-words' }"
       />
       <p class="text-muted">
         入れたら、同じ{{ shell }}で <code>claude</code> を起動してログインします。
