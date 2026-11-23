@@ -92,10 +92,13 @@ export {
 } from './billing'
 export * from './admin'
 export {
+  COLLABORATION_CHANNELS,
   cloudPresenceSchema,
   collaborationPrincipalSchema,
   collaborationTicketSchema,
+  threadsRoomId,
   type CloudPresence,
+  type CollaborationChannel,
   type CollaborationPrincipal,
   type CollaborationTicket
 } from './collaboration'

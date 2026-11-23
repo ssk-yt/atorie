@@ -3,6 +3,7 @@ import {
   MAX_COLLAB_MESSAGE_BYTES,
   RELAY_CLOSE,
   RELAY_SERVER_PEER,
+  type CollaborationChannel,
   type RelayServerFrame
 } from '#cloud/contract'
 import { logCloud, loggedError } from '#cloud/server/logging'
@@ -21,7 +22,7 @@ import {
   type RelaySocket
 } from './connection'
 import { openRoomLog } from './log'
-import type { CollaborationStateStore } from './persistence'
+import type { CollaborationRoomIdentity, CollaborationStateStore } from './persistence'
 import type { RelayPeerState } from './resume'
 import {
   answerAsServer,
@@ -51,6 +52,15 @@ export type { RelayConnection, RelaySocket } from './connection'
 export type RelayErrorIds = { documentId?: string; userId?: string }
 
 /** A verified ticket's document, and its person when they signed in rather than came as a guest. */
+/** The room a ticket opens, as the relay's store keeps it. */
+function roomIdentity(authorization: RelayAuthorization): CollaborationRoomIdentity {
+  return {
+    documentId: authorization.documentId,
+    roomEpoch: authorization.roomEpoch,
+    channel: authorization.channel
+  }
+}
+
 function ticketIds({ documentId, principal }: RelayAuthorization): RelayErrorIds {
   return principal.kind === 'user' ? { documentId, userId: principal.userId } : { documentId }
 }
@@ -80,7 +90,7 @@ export type CollaborationRelayOptions = {
    * The document's current collaboration epoch, which a restore advances; a ticket for an earlier
    * room is turned away so nobody rejoins the document as it was.
    */
-  currentRoomEpoch?: (documentId: string) => Promise<number | null>
+  currentRoomEpoch?: (documentId: string, channel?: CollaborationChannel) => Promise<number | null>
   /** How long after a change the room's document is saved. */
   persistDelayMs?: number
   /**
@@ -135,7 +145,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     if (existing) return existing
     const pending = opening.get(authorization.roomId)
     if (pending) return pending
-    const identity = { documentId: authorization.documentId, roomEpoch: authorization.roomEpoch }
+    const identity = roomIdentity(authorization)
     const created = (async () => {
       // A room reopened while its last save is in flight must load what that save writes, or,
       // when the save failed, take the room it kept.
@@ -274,13 +284,18 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     return [...peers].filter(current).map((peer) => peer.socket)
   }
 
-  /** Sends a server message to every peer in the document's rooms. */
+  /**
+   * Sends a server message to every peer in the document's design rooms; its threads room has
+   * nothing to do with the design's versions.
+   */
   function announce(documentId: string, namespace: string, payload: Uint8Array) {
     const frame: RelayServerFrame = { type: 'message', namespace, from: RELAY_SERVER_PEER, payload }
     sendAll(
       deliverable(
         [...rooms.values()]
-          .filter((room) => room.identity.documentId === documentId)
+          .filter(
+            (room) => room.identity.documentId === documentId && room.identity.channel !== 'threads'
+          )
           .flatMap((room) => [...room.peers.values()])
       ),
       frame
@@ -335,7 +350,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
     do {
       room = await openRoom(authorization)
       limit = await options.maximumParticipants?.(authorization.documentId)
-      epoch = await options.currentRoomEpoch?.(authorization.documentId)
+      epoch = await options.currentRoomEpoch?.(authorization.documentId, authorization.channel)
     } while (rooms.get(room.id) !== room)
     if (epoch != null && authorization.roomEpoch < epoch) {
       socket.close(RELAY_CLOSE.restored, 'The document was restored')
@@ -440,7 +455,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
      */
     resume(socket: RelaySocket, saved: RelayPeerState): RelayConnection {
       const { authorization } = saved
-      const identity = { documentId: authorization.documentId, roomEpoch: authorization.roomEpoch }
+      const identity = roomIdentity(authorization)
       let room = rooms.get(authorization.roomId)
       if (!room) {
         room = newRoom(authorization.roomId, identity)
@@ -467,6 +482,8 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
       // A map's iteration carries on past entries deleted during it.
       for (const room of rooms.values()) {
         if (room.identity.documentId !== documentId) continue
+        // The threads room stays as it is across a restore (fork, docs/06 §2.0).
+        if (room.identity.channel === 'threads') continue
         rooms.delete(room.id)
         if (room.persistTimer) clearTimeout(room.persistTimer)
         for (const peer of room.peers.values()) {

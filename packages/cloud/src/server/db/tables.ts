@@ -114,6 +114,10 @@ export interface DocumentTable {
   /** Set while a deployment administrator has taken the document down; see migration 032. */
   disabledAt: TimestampColumn | null
   disabledReason: Generated<string | null>
+  /** Who may read its threads (fork, migration 019_threads): people who may edit it, or viewers too. */
+  threadVisibility: Generated<'editors' | 'viewers'>
+  /** The epoch of its threads room, which a version restore leaves as it is. */
+  threadsEpoch: Generated<number>
 }
 
 /** A report someone filed about a document shared with them by link; see migration 032. */
@@ -550,6 +554,9 @@ export interface CloudDatabase {
   documentInvitation: DocumentInvitationTable
   documentRoomSnapshot: DocumentRoomSnapshotTable
   documentRoomUpdate: DocumentRoomUpdateTable
+  /** A document's threads room, kept as its design room is (fork, migration 019_threads). */
+  threadRoomSnapshot: DocumentRoomSnapshotTable
+  threadRoomUpdate: DocumentRoomUpdateTable
   invitationContinuation: InvitationContinuationTable
   accountEntitlement: AccountEntitlementTable
   termsAcceptance: TermsAcceptanceTable

@@ -66,6 +66,44 @@ describe('collaboration relay rooms', () => {
     expect(states.size).toBe(0)
   })
 
+  test('leaves a document’s threads room open and saving when its design is restored', async () => {
+    const { relay: hub } = startTestRelay()
+    const designer = await join(hub)
+    const writer = await join(hub, { channel: 'threads' })
+    writer.send({
+      type: 'message',
+      namespace: COLLAB_ACTIONS.yjsUpdate,
+      target: null,
+      payload: textUpdate('thread')
+    })
+
+    hub.startOver(documentId)
+    expect(designer.closed?.code).toBe(RELAY_CLOSE.restored)
+    expect(writer.closed).toBeNull()
+    // The threads room is its own: a viewer of it reads what was written there, not the design.
+    const reader = await join(hub, { channel: 'threads', permission: 'view' })
+    reader.send({
+      type: 'message',
+      namespace: COLLAB_ACTIONS.syncStep1,
+      target: RELAY_SERVER_PEER,
+      payload: Y.encodeStateVector(new Y.Doc())
+    })
+    await until(() => reader.messages(COLLAB_ACTIONS.syncReply).length > 0)
+    expect(
+      textOfSyncReply(reader.messages(COLLAB_ACTIONS.syncReply)[0]?.payload ?? new Uint8Array())
+    ).toBe('thread')
+    await hub.close()
+  })
+
+  test('turns away a threads ticket naming the design room, and the reverse', async () => {
+    const { relay: hub } = startTestRelay()
+    const wrongThreads = await join(hub, { channel: 'threads', roomId: `cloud:${documentId}:0` })
+    expect(wrongThreads.peerId()).toBeUndefined()
+    const wrongDesign = await join(hub, { roomId: `cloud:${documentId}:threads:0` })
+    expect(wrongDesign.peerId()).toBeUndefined()
+    await hub.close()
+  })
+
   test('turns away a ticket for a room the document has moved on from', async () => {
     const { relay: hub } = startTestRelay({ currentRoomEpoch: async () => 1 })
     const stale = await join(hub, { roomEpoch: 0 })

@@ -125,6 +125,57 @@ describe('collaboration relay with issued tickets', () => {
     }
   })
 
+  test('issues a threads room ticket to editors, and to viewers once threads are shown to them', async () => {
+    const context = await seed()
+    try {
+      const owner = { userId: 'owner', name: 'Owner', email: 'owner@example.com' }
+      const viewer = { userId: 'viewer', name: 'Viewer', email: 'viewer@example.com' }
+      const design = await context.tickets.issueUserTicket(owner, context.documentId)
+      const threads = await context.tickets.issueThreadsTicket(owner, context.documentId)
+      expect(threads).toMatchObject({
+        channel: 'threads',
+        roomId: `cloud:${context.documentId}:threads:0`,
+        permission: 'edit',
+        provider: 'relay'
+      })
+      // Its key is its own: the design room's, which every viewer holds, does not open it.
+      expect(threads.roomKey).not.toBe(design.roomKey)
+      expect(design.channel).toBeUndefined()
+
+      await expect(context.tickets.issueThreadsTicket(viewer, context.documentId)).rejects.toThrow()
+      await context.runtime.database
+        .updateTable('document')
+        .set({ threadVisibility: 'viewers' })
+        .where('id', '=', context.documentId)
+        .execute()
+      expect(await context.tickets.issueThreadsTicket(viewer, context.documentId)).toMatchObject({
+        channel: 'threads',
+        permission: 'view'
+      })
+
+      // The relay admits the ticket to the threads room, kept apart from the design room.
+      const relay = context.relay()
+      const writer = connectTestClient((socket) => relay.connect(socket))
+      writer.send({ type: 'auth', token: threads.token })
+      await until(() => writer.peerId() !== undefined)
+      const document = new Y.Doc()
+      document.getText('t').insert(0, 'thread')
+      writer.send({
+        type: 'message',
+        namespace: COLLAB_ACTIONS.yjsUpdate,
+        target: null,
+        payload: Y.encodeStateAsUpdateV2(document)
+      })
+      writer.connection.closed()
+      await relay.close()
+      const kept = { documentId: context.documentId, roomEpoch: 0 }
+      expect((await context.store.load({ ...kept, channel: 'threads' })).snapshot).not.toBeNull()
+      expect((await context.store.load(kept)).snapshot).toBeNull()
+    } finally {
+      await context.runtime.close()
+    }
+  })
+
   test('issues peer-to-peer tickets the relay refuses when no relay is configured', async () => {
     const context = await seed()
     try {

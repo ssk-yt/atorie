@@ -1,3 +1,4 @@
+import type { CollaborationChannel } from '#cloud/contract'
 import type { CloudDatabase } from '#cloud/server/db'
 import type { ObjectStore } from '#cloud/server/objects'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -7,6 +8,28 @@ import type { Kysely, Transaction } from 'kysely'
 export type CollaborationRoomIdentity = {
   documentId: string
   roomEpoch: number
+  /** The design room, or the threads room (fork, docs/06 §2.0); the design when unset. */
+  channel?: CollaborationChannel
+}
+
+/**
+ * Where a room's rows live: the design room's in upstream's tables, measured against the
+ * document's collaboration epoch; the threads room's in its own, against its threads epoch.
+ */
+function roomTables(room: CollaborationRoomIdentity) {
+  return room.channel === 'threads'
+    ? ({
+        snapshot: 'threadRoomSnapshot',
+        update: 'threadRoomUpdate',
+        epoch: 'threadsEpoch',
+        prefix: `collaboration/${room.documentId}/threads/${room.roomEpoch}`
+      } as const)
+    : ({
+        snapshot: 'documentRoomSnapshot',
+        update: 'documentRoomUpdate',
+        epoch: 'collaborationEpoch',
+        prefix: `collaboration/${room.documentId}/${room.roomEpoch}`
+      } as const)
 }
 
 /** A room as the store keeps it: its last snapshot and the updates logged after it. */
@@ -46,13 +69,14 @@ async function holdsEpoch(
   transaction: Transaction<CloudDatabase>,
   room: CollaborationRoomIdentity
 ): Promise<boolean> {
+  const { epoch } = roomTables(room)
   const document = await transaction
     .selectFrom('document')
-    .select('collaborationEpoch')
+    .select(epoch)
     .where('id', '=', room.documentId)
     .forShare()
     .executeTakeFirst()
-  return document?.collaborationEpoch === room.roomEpoch
+  return document?.[epoch] === room.roomEpoch
 }
 
 /** A snapshot is a Yjs update, as the store hands it back. */
@@ -64,7 +88,7 @@ const SNAPSHOT_CONTENT_TYPE = 'application/octet-stream'
  * revision's file.
  */
 function snapshotKey(room: CollaborationRoomIdentity): string {
-  return `collaboration/${room.documentId}/${room.roomEpoch}/${crypto.randomUUID()}.yjs`
+  return `${roomTables(room).prefix}/${crypto.randomUUID()}.yjs`
 }
 
 /**
@@ -77,12 +101,13 @@ export function createCollaborationStateStore(
 ): CollaborationStateStore {
   return {
     async load(room) {
+      const tables = roomTables(room)
       const snapshot = await database
-        .selectFrom('documentRoomSnapshot')
-        .innerJoin('storageObject', 'storageObject.id', 'documentRoomSnapshot.snapshotObjectId')
-        .select(['storageObject.objectKey', 'documentRoomSnapshot.throughSequence'])
-        .where('documentRoomSnapshot.documentId', '=', room.documentId)
-        .where('documentRoomSnapshot.roomEpoch', '=', room.roomEpoch)
+        .selectFrom(`${tables.snapshot} as snapshot`)
+        .innerJoin('storageObject', 'storageObject.id', 'snapshot.snapshotObjectId')
+        .select(['storageObject.objectKey', 'snapshot.throughSequence'])
+        .where('snapshot.documentId', '=', room.documentId)
+        .where('snapshot.roomEpoch', '=', room.roomEpoch)
         .executeTakeFirst()
       const state = snapshot ? await objects.read(snapshot.objectKey) : null
       if (snapshot && !state) {
@@ -90,7 +115,7 @@ export function createCollaborationStateStore(
       }
       const through = snapshot?.throughSequence ?? 0
       const updates = await database
-        .selectFrom('documentRoomUpdate')
+        .selectFrom(tables.update)
         .select(['sequence', 'data'])
         .where('documentId', '=', room.documentId)
         .where('roomEpoch', '=', room.roomEpoch)
@@ -108,7 +133,7 @@ export function createCollaborationStateStore(
       await database.transaction().execute(async (transaction) => {
         if (!(await holdsEpoch(transaction, room))) return
         await transaction
-          .insertInto('documentRoomUpdate')
+          .insertInto(roomTables(room).update)
           .values({
             documentId: room.documentId,
             roomEpoch: room.roomEpoch,
@@ -144,8 +169,9 @@ export function createCollaborationStateStore(
       })
       await database.transaction().execute(async (transaction) => {
         if (!(await holdsEpoch(transaction, room))) return
+        const tables = roomTables(room)
         await transaction
-          .insertInto('documentRoomSnapshot')
+          .insertInto(tables.snapshot)
           .values({
             documentId: room.documentId,
             roomEpoch: room.roomEpoch,
@@ -162,7 +188,7 @@ export function createCollaborationStateStore(
           )
           .execute()
         await transaction
-          .deleteFrom('documentRoomUpdate')
+          .deleteFrom(tables.update)
           .where('documentId', '=', room.documentId)
           .where('roomEpoch', '=', room.roomEpoch)
           .where('sequence', '<=', sequence)

@@ -95,6 +95,62 @@ describe('collaboration state store', () => {
     }
   })
 
+  test('keeps a threads room apart from the design room, through a restore (docs/06 §2.0)', async () => {
+    const { runtime, store, room } = await storedRoom()
+    const threads = { ...room, channel: 'threads' as const }
+    try {
+      await store.append(room, 1, bytes(1))
+      await store.append(threads, 1, bytes(2))
+      await store.compact(threads, 1, bytes(5))
+      expect(await store.load(room)).toEqual({ snapshot: null, updates: [bytes(1)], sequence: 1 })
+      expect(await store.load(threads)).toEqual({ snapshot: bytes(5), updates: [], sequence: 1 })
+
+      // A restore advances the design room's epoch only: the threads room keeps saving.
+      await runtime.database
+        .updateTable('document')
+        .set({ collaborationEpoch: 1 })
+        .where('id', '=', room.documentId)
+        .execute()
+      await store.append(room, 2, bytes(3))
+      await store.append(threads, 2, bytes(4))
+      expect((await store.load(room)).updates).toEqual([bytes(1)])
+      expect(await store.load(threads)).toEqual({
+        snapshot: bytes(5),
+        updates: [bytes(4)],
+        sequence: 2
+      })
+
+      // Its own epoch moving on retires it as a restore retires a design room.
+      await runtime.database
+        .updateTable('document')
+        .set({ threadsEpoch: 1 })
+        .where('id', '=', room.documentId)
+        .execute()
+      await store.append(threads, 3, bytes(6))
+      expect((await store.load(threads)).sequence).toBe(2)
+    } finally {
+      await runtime.close()
+    }
+  })
+
+  test('keeps a threads room snapshot from the sweep while the room names it', async () => {
+    const { runtime, store, room } = await storedRoom()
+    const threads = { ...room, channel: 'threads' as const }
+    try {
+      await store.compact(threads, 0, bytes(1, 1))
+      await store.compact(threads, 0, bytes(2, 2))
+      const files = runtime.database
+        .selectFrom('storageObject')
+        .select('objectKey')
+        .where('objectKey', 'like', `collaboration/${room.documentId}/threads/0/%`)
+      expect(await files.execute()).toHaveLength(2)
+      // Only the replaced one is free to go.
+      expect(await files.where(unreferencedObject).execute()).toHaveLength(1)
+    } finally {
+      await runtime.close()
+    }
+  })
+
   test('keeps snapshots as stored files the database only names, and frees the ones it replaced', async () => {
     const { runtime, store, room, objects } = await storedRoom()
     try {

@@ -11,6 +11,7 @@ import * as Y from 'yjs'
 
 import type { RelayPeer, RelaySocket } from './connection'
 import type { RoomLog } from './log'
+import type { CollaborationRoomIdentity } from './persistence'
 
 /**
  * A room's document and the log its saves go to, loaded when a message first needs them, with an
@@ -27,7 +28,7 @@ export type RoomContent = {
 
 export type Room = {
   id: string
-  identity: { documentId: string; roomEpoch: number }
+  identity: CollaborationRoomIdentity
   peers: Map<string, RelayPeer>
   persistTimer: ReturnType<typeof setTimeout> | null
   /**

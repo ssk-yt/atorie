@@ -1,4 +1,4 @@
-import { collaborationPrincipalSchema } from '#cloud/contract'
+import { COLLABORATION_CHANNELS, collaborationPrincipalSchema } from '#cloud/contract'
 import * as v from 'valibot'
 
 const peerStateSchema = v.object({
@@ -7,6 +7,8 @@ const peerStateSchema = v.object({
     roomId: v.string(),
     documentId: v.pipe(v.string(), v.uuid()),
     roomEpoch: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    // A peer kept before rooms had channels was in the design room.
+    channel: v.optional(v.picklist(COLLABORATION_CHANNELS), 'design'),
     permission: v.picklist(['view', 'edit']),
     principal: collaborationPrincipalSchema,
     expiresAt: v.number()

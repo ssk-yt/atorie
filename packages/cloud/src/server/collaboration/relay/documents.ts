@@ -30,13 +30,15 @@ export function relayDocumentLookups(
       const limit = await policy.number(CLOUD_FEATURE_KEYS.maximumParticipants, -1, context)
       return limit < 0 ? null : limit
     },
-    async currentRoomEpoch(documentId) {
+    async currentRoomEpoch(documentId, channel = 'design') {
+      // The threads room keeps an epoch of its own, which a restore leaves (docs/06 §2.0).
       const document = await database
         .selectFrom('document')
-        .select('collaborationEpoch')
+        .select(['collaborationEpoch', 'threadsEpoch'])
         .where('id', '=', documentId)
         .executeTakeFirst()
-      return document?.collaborationEpoch ?? null
+      if (!document) return null
+      return channel === 'threads' ? document.threadsEpoch : document.collaborationEpoch
     }
   }
 }

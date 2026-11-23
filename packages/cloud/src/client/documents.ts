@@ -135,6 +135,18 @@ export function createDocumentRequests(
       )
       return response.ticket
     },
+    /**
+     * A ticket for the document's threads room (fork, docs/06 §2.0), or a not-found error for
+     * someone who may not read its threads.
+     */
+    async getThreadsTicket(documentId: string): Promise<CollaborationTicket> {
+      const response = await parseResponse(
+        client.documents[':documentId']['threads-ticket'].$post({ param: { documentId } }),
+        collaborationTicketResponseSchema,
+        onDiagnostic
+      )
+      return response.ticket
+    },
     async createUpload(documentId: string, input: CreateUploadInput): Promise<CloudUpload> {
       return parseResponse(
         client.documents[':documentId'].uploads.$post({

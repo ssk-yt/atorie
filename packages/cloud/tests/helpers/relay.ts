@@ -5,6 +5,8 @@ import {
   encodeRelayClientFrame,
   MAX_COLLAB_MESSAGE_BYTES,
   relayClientMessages,
+  threadsRoomId,
+  type CollaborationChannel,
   type CollaborationPrincipal,
   type DocumentPermission,
   type RelayClientFrame,
@@ -30,19 +32,27 @@ export type RelayTicketOptions = {
   principal: CollaborationPrincipal
   roomEpoch?: number
   roomId?: string
+  /** The threads room (fork, docs/06 §2.0) rather than the design room. */
+  channel?: CollaborationChannel
   expiresInSeconds?: number
 }
 
 export async function relayTicket(options: RelayTicketOptions): Promise<string> {
   const roomEpoch = options.roomEpoch ?? 0
   const issuedAt = Math.floor(Date.now() / 1000)
+  const threads = options.channel === 'threads'
   return new SignJWT({
     documentId: options.documentId,
-    roomId: options.roomId ?? `cloud:${options.documentId}:${roomEpoch}`,
+    roomId:
+      options.roomId ??
+      (threads
+        ? threadsRoomId(options.documentId, roomEpoch)
+        : `cloud:${options.documentId}:${roomEpoch}`),
     principal: options.principal,
     permission: options.permission,
     roomEpoch,
-    serverEnforcedWrites: true
+    serverEnforcedWrites: true,
+    ...(threads && { channel: 'threads' })
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuedAt(issuedAt)
@@ -132,7 +142,8 @@ export function memoryStateStore() {
     string,
     { snapshot: Uint8Array | null; through: number; updates: Map<number, Uint8Array> }
   >()
-  const key = (room: CollaborationRoomIdentity) => `${room.documentId}:${room.roomEpoch}`
+  const key = (room: CollaborationRoomIdentity) =>
+    `${room.documentId}:${room.channel ?? 'design'}:${room.roomEpoch}`
   const saved = (room: CollaborationRoomIdentity) => {
     const entry = states.get(key(room)) ?? { snapshot: null, through: 0, updates: new Map() }
     states.set(key(room), entry)

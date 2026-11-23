@@ -31,20 +31,23 @@ export function createCollaborationRoutes(
 ) {
   const router = new Hono<CollaborationRouteEnvironment>()
   if (rateLimit) {
-    router.use(
+    for (const path of [
       '/documents/:documentId/collaboration-ticket',
-      createResourceRateLimiter(
-        rateLimit.database,
-        rateLimit.secret,
-        CLOUD_RATE_LIMITS.collaborationTicket,
-        routeParamResource('documentId')
+      '/documents/:documentId/threads-ticket'
+    ]) {
+      router.use(
+        path,
+        createResourceRateLimiter(
+          rateLimit.database,
+          rateLimit.secret,
+          CLOUD_RATE_LIMITS.collaborationTicket,
+          routeParamResource('documentId')
+        )
       )
-    )
+    }
   }
-  return router.post(
-    '/documents/:documentId/collaboration-ticket',
-    documentParams,
-    async (context) => {
+  return router
+    .post('/documents/:documentId/collaboration-ticket', documentParams, async (context) => {
       try {
         return context.json({
           ticket: await service.issueUserTicket(
@@ -57,8 +60,22 @@ export function createCollaborationRoutes(
         if (response) return response
         throw error
       }
-    }
-  )
+    })
+    .post('/documents/:documentId/threads-ticket', documentParams, async (context) => {
+      // The document's threads room (fork, docs/06 §2.0); a 404 for whoever may not read them.
+      try {
+        return context.json({
+          ticket: await service.issueThreadsTicket(
+            context.get('actor'),
+            context.req.valid('param').documentId
+          )
+        })
+      } catch (error) {
+        const response = notFound(context, error)
+        if (response) return response
+        throw error
+      }
+    })
 }
 
 export function createPublicCollaborationRoutes(

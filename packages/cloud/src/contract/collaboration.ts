@@ -29,8 +29,21 @@ export const cloudPresenceSchema = v.object({
 })
 export type CloudPresence = v.InferOutput<typeof cloudPresenceSchema>
 
+/**
+ * Which of a document's rooms a ticket opens: its design, or its threads (fork, docs/06 §2.0),
+ * whose room a version restore leaves as it is. A ticket without one opens the design.
+ */
+export const COLLABORATION_CHANNELS = ['design', 'threads'] as const
+export type CollaborationChannel = (typeof COLLABORATION_CHANNELS)[number]
+
+/** A threads room's ID: the design room's, `cloud:<document>:<epoch>`, with the channel in it. */
+export function threadsRoomId(documentId: string, roomEpoch: number): string {
+  return `cloud:${documentId}:threads:${roomEpoch}`
+}
+
 export const collaborationTicketSchema = v.object({
   token: v.string(),
+  channel: v.optional(v.picklist(COLLABORATION_CHANNELS)),
   provider: v.optional(v.picklist(['trystero', 'relay'])),
   serverURL: v.optional(v.pipe(v.string(), v.url())),
   documentId: v.pipe(v.string(), v.uuid()),

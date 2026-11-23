@@ -1,5 +1,8 @@
 import {
+  COLLABORATION_CHANNELS,
   collaborationPrincipalSchema,
+  threadsRoomId,
+  type CollaborationChannel,
   type CollaborationPrincipal,
   type DocumentPermission
 } from '#cloud/contract'
@@ -13,6 +16,7 @@ const relayClaimsSchema = v.object({
   permission: v.picklist(['view', 'edit']),
   roomEpoch: v.pipe(v.number(), v.integer(), v.minValue(0)),
   serverEnforcedWrites: v.literal(true),
+  channel: v.optional(v.picklist(COLLABORATION_CHANNELS), 'design'),
   exp: v.pipe(v.number(), v.integer())
 })
 
@@ -20,6 +24,8 @@ export type RelayAuthorization = {
   roomId: string
   documentId: string
   roomEpoch: number
+  /** The document's design room, or its threads room (fork, docs/06 §2.0). */
+  channel: CollaborationChannel
   permission: DocumentPermission
   principal: CollaborationPrincipal
   /** When the ticket stops being valid, in milliseconds since the epoch. */
@@ -35,13 +41,18 @@ export async function authorizeRelayTicket(
     algorithms: ['HS256']
   })
   const claims = v.parse(relayClaimsSchema, verified.payload)
-  if (claims.roomId !== `cloud:${claims.documentId}:${claims.roomEpoch}`) {
+  const expected =
+    claims.channel === 'design'
+      ? `cloud:${claims.documentId}:${claims.roomEpoch}`
+      : threadsRoomId(claims.documentId, claims.roomEpoch)
+  if (claims.roomId !== expected) {
     throw new Error('Collaboration ticket names a different room')
   }
   return {
     roomId: claims.roomId,
     documentId: claims.documentId,
     roomEpoch: claims.roomEpoch,
+    channel: claims.channel,
     permission: claims.permission,
     principal: claims.principal,
     expiresAt: claims.exp * 1000

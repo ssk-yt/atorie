@@ -19,6 +19,7 @@ import * as comments from './migrations/015_comments'
 import * as commentNotifications from './migrations/016_comment_notifications'
 import * as invitationEmails from './migrations/017_invitation_emails'
 import * as enrollmentSource from './migrations/018_enrollment_source'
+import * as threads from './migrations/019_threads'
 import type { CloudDatabase } from './tables'
 
 /**
@@ -47,7 +48,9 @@ const migrations: Record<string, CloudMigration> = {
   '015_comments': comments,
   '016_comment_notifications': commentNotifications,
   '017_invitation_emails': invitationEmails,
-  '018_enrollment_source': enrollmentSource
+  '018_enrollment_source': enrollmentSource,
+  // This fork's: upstream may add migrations that sort before it, which run in turn (see below).
+  '019_threads': threads
 }
 
 /** Cloud's migrations, in order. */
@@ -106,13 +109,25 @@ export async function migrateToLatest(migrator: Migrator, failure: string): Prom
 }
 
 /**
+ * Cloud's migrator. Migrations may run out of name order: this fork's sit among upstream's, and an
+ * upstream migration that a later merge brings in, sorting before a fork migration already run,
+ * still runs then (the fork's touch only tables of their own).
+ */
+function cloudMigrator(database: Kysely<CloudDatabase>): Migrator {
+  return new Migrator({
+    db: database,
+    provider: new CloudMigrationProvider(),
+    allowUnorderedMigrations: true
+  })
+}
+
+/**
  * Cloud's migrations this database has not run, in order: none once a deployment of this
  * version has started. A tool that only reads or writes rows checks this instead of migrating,
  * so running it never changes the schema under a server of another version.
  */
 export async function pendingCloudMigrations(database: Kysely<CloudDatabase>): Promise<string[]> {
-  const migrator = new Migrator({ db: database, provider: new CloudMigrationProvider() })
-  return (await migrator.getMigrations())
+  return (await cloudMigrator(database).getMigrations())
     .filter((migration) => migration.executedAt === undefined)
     .map((migration) => migration.name)
 }
@@ -121,9 +136,6 @@ export async function migrateCloudDatabase(
   database: Kysely<CloudDatabase>,
   authMigration?: CloudAuthMigration
 ): Promise<void> {
-  await migrateToLatest(
-    new Migrator({ db: database, provider: new CloudMigrationProvider() }),
-    'OpenPencil Cloud database migration failed'
-  )
+  await migrateToLatest(cloudMigrator(database), 'OpenPencil Cloud database migration failed')
   if (authMigration) await migrateAuthSchema(database, authMigration)
 }
