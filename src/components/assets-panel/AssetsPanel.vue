@@ -4,7 +4,6 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuPortal,
-  ContextMenuTrigger,
   DialogClose,
   DialogTitle
 } from 'reka-ui'
@@ -13,6 +12,7 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { cycleSafeParent } from '@open-pencil/scene-graph/instances'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
+import { focusStyles } from '@open-pencil/theme'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -28,13 +28,13 @@ import { AppDialogRoot, useDialogUI } from '@/components/ui/dialog'
 import AppPlaceholder from '@/components/ui/feedback/AppPlaceholder.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 import AppContextMenuRoot from '@/components/ui/menu/AppContextMenuRoot.vue'
+import AppContextMenuTrigger from '@/components/ui/menu/AppContextMenuTrigger.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
 import MenuScrollArea from '@/components/ui/menu/MenuScrollArea.vue'
 import { useHeldContent } from '@/components/ui/overlay/held'
 import Tip from '@/components/ui/overlay/Tip.vue'
 import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
 import { ASSET_GRID_THUMBNAIL_SIZE, ASSET_LIST_THUMBNAIL_SIZE } from '@/constants'
-import { focusStyles } from '@/theme/focus/styles'
 
 type AssetView = 'grid' | 'list'
 
@@ -393,7 +393,7 @@ async function insertSelectedAsset() {
         </h2>
         <div :class="assetView === 'grid' ? 'grid grid-cols-2 gap-2' : 'flex flex-col gap-0.5'">
           <AppContextMenuRoot v-for="asset in group.assets" :key="asset.id">
-            <ContextMenuTrigger as-child>
+            <AppContextMenuTrigger as-child>
               <div
                 role="button"
                 tabindex="0"
@@ -496,7 +496,7 @@ async function insertSelectedAsset() {
                   </Tip>
                 </div>
               </div>
-            </ContextMenuTrigger>
+            </AppContextMenuTrigger>
             <ContextMenuPortal>
               <ContextMenuContent :class="contextMenu.content">
                 <MenuScrollArea>

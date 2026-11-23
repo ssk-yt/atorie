@@ -9,7 +9,6 @@ import {
   cloudAdminUserDetailSchema,
   cloudAdminUsersResponseSchema,
   documentDownloadSchema,
-  enrollmentInviteResponseSchema,
   enrollmentReviewResponseSchema,
   enrollmentsResponseSchema,
   type CloudAdminAuditFilter,
@@ -77,14 +76,6 @@ export function createAdministrationAPI(call: CloudCall, { admin, api }: PortalR
         signal
       )
     },
-    /** Approves every waiting request and sends each the invitation letter (official only). */
-    inviteEnrollments(signal?: AbortSignal) {
-      return call(
-        (options) => admin.enrollments.invite.$post(undefined, options),
-        enrollmentInviteResponseSchema,
-        signal
-      )
-    },
     /** A page of people; `method` narrows any filter to those who sign in that way. */
     users(
       request: AdminListRequest<CloudAdminUserFilter> & { method?: CloudAdminUserMethod },
@@ -105,7 +96,7 @@ export function createAdministrationAPI(call: CloudCall, { admin, api }: PortalR
       )
     },
     userAction(
-      action: 'ban' | 'unban' | 'revoke-sessions' | 'reset-two-step' | 'remove-picture',
+      action: 'ban' | 'unban' | 'revoke-sessions' | 'reset-two-step' | 'remove-picture' | 'delete',
       userId: string,
       reason?: string,
       signal?: AbortSignal

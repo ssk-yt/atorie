@@ -12,6 +12,8 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import * as v from 'valibot'
 
+import { errorMessage } from '@open-pencil/std/errors'
+
 import { createInbox } from './inbox'
 import type {
   RateLimitReport,
@@ -322,8 +324,7 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
         if (result) finish(result)
       }
     } catch (error) {
-      if (!abort.signal.aborted)
-        finish({ result: 'error', error: error instanceof Error ? error.message : String(error) })
+      if (!abort.signal.aborted) finish({ result: 'error', error: errorMessage(error) })
     } finally {
       finish(
         turn?.interrupted || abort.signal.aborted

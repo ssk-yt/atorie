@@ -2,9 +2,9 @@ import * as v from 'valibot'
 
 import type { CodeLayer, ParamValue } from '@open-pencil/scene-graph/code-layers'
 import { parseDataURL } from '@open-pencil/scene-graph/images'
+import { createDeferred } from '@open-pencil/std/async'
+import { errorMessage } from '@open-pencil/std/errors'
 import { SECOND_MS, withDeadline } from '@open-pencil/std/timing'
-
-import { createDeferred } from '@/app/runtime/deferred'
 
 import { codeLayerDocument } from './document'
 import {
@@ -141,7 +141,7 @@ export function mountCodeLayerFrame(
       if (url?.mimeType !== 'image/png') return { ok: false, error: 'The still was not a PNG' }
       return { ok: true, bytes: url.bytes, method: message.method ?? 'iframe-svg' }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      return { ok: false, error: errorMessage(error) }
     } finally {
       captured = null
     }

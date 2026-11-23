@@ -1,5 +1,6 @@
 import type { CodeLayer } from '@open-pencil/scene-graph/code-layers'
 import { shaderFramePixels } from '@open-pencil/scene-graph/shaders'
+import { errorMessage } from '@open-pencil/std/errors'
 
 import type { CodeLayerLog, CodeLayerStill } from './runtime/frame'
 import { loadCodeLayerFrames } from './runtime/load'
@@ -38,7 +39,7 @@ export async function checkCodeLayer(
   try {
     await frame.ready
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = errorMessage(error)
     frame.dispose()
     container.remove()
     return { ok: false, detail, logs: [...frame.logs] }

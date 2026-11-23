@@ -2,6 +2,7 @@ import { uniq } from 'es-toolkit'
 
 import type { CommentThread } from '@open-pencil/scene-graph'
 import { readComments } from '@open-pencil/scene-graph/comments'
+import { errorMessage } from '@open-pencil/std/errors'
 import { randomHex } from '@open-pencil/std/random'
 import type { AgentDef } from '@open-pencil/threads/protocol'
 
@@ -119,7 +120,7 @@ async function startCommentThread(
     })
     return true
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
+    const reason = errorMessage(error)
     toast.error(`${agent.name} のスレッドを始められません: ${reason}`)
     return false
   } finally {

@@ -39,11 +39,12 @@ export async function claudeStatus(executable = 'claude'): Promise<CLIStatus> {
       ? null
       : v.safeParse(v.pipe(v.string(), v.parseJson(), authStatusSchema), status)
   const auth = parsed?.success ? parsed.output : null
-  return {
+  const found: CLIStatus = {
     found: true,
     version: VERSION_PATTERN.exec(version.trim())?.[1],
-    loggedIn: auth?.loggedIn ?? false,
-    ...(auth?.subscriptionType ? { plan: auth.subscriptionType } : {}),
-    ...(auth?.authMethod === 'api_key' ? { apiKey: true } : {})
+    loggedIn: auth?.loggedIn ?? false
   }
+  if (auth?.subscriptionType) found.plan = auth.subscriptionType
+  if (auth?.authMethod === 'api_key') found.apiKey = true
+  return found
 }

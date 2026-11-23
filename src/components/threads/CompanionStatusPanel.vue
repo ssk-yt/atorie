@@ -31,8 +31,9 @@ async function recheck() {
   checking.value = true
   try {
     await recheckCompanion()
-  } catch {
+  } catch (error) {
     // The connection dropped; reconnecting says hello again.
+    console.warn('[threads] could not ask the Companion again:', error)
   } finally {
     checking.value = false
   }

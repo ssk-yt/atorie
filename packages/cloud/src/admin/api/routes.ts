@@ -146,9 +146,6 @@ export function createCloudAdminRoutes(
       .get('/enrollments', validatedQuery(enrollmentQuerySchema), async (context) =>
         context.json(await services.enrollment.list(context.req.valid('query')))
       )
-      .post('/enrollments/invite', async (context) =>
-        context.json(await services.enrollment.invitePending(context.get('actor').userId))
-      )
       .post(
         '/enrollments/:id/approve',
         idParams,
@@ -217,6 +214,11 @@ export function createCloudAdminRoutes(
       .post('/users/remove-picture', validatedJSON(userMutationSchema), (context) =>
         accountMutation(context, context.req.valid('json').userId, (actorId, userId) =>
           services.users.removePicture(actorId, userId)
+        )
+      )
+      .post('/users/delete', validatedJSON(userMutationSchema), (context) =>
+        accountMutation(context, context.req.valid('json').userId, (actorId, userId) =>
+          services.users.deleteUnapproved(actorId, userId)
         )
       )
       .post('/users/ban', validatedJSON(userMutationSchema), async (context) => {

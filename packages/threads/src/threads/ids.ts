@@ -1,3 +1,5 @@
+import { bytesToHex } from '@noble/hashes/utils.js'
+
 import { randomHex } from '@open-pencil/std/random'
 
 /** The fixed namespace thread session IDs are made in, so every machine derives the same one. */
@@ -11,7 +13,7 @@ function bytesOf(uuid: string): Uint8Array {
 }
 
 function uuidOf(bytes: Uint8Array): string {
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  const hex = bytesToHex(bytes)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
 }
 

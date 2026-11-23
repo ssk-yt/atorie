@@ -2,6 +2,7 @@ import { useEventListener } from '@vueuse/core'
 import * as v from 'valibot'
 import { reactive } from 'vue'
 
+import { errorMessage } from '@open-pencil/std/errors'
 import { BACKOFF, backoffDelay } from '@open-pencil/std/timing'
 import {
   helloResultSchema,
@@ -143,7 +144,7 @@ export async function startCompanion(identity: {
   } catch (error) {
     const mismatch = error instanceof RPCError && error.code === RPC_ERROR.protocolMismatch
     companionRuntime.status = mismatch ? 'mismatch' : 'unavailable'
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = errorMessage(error)
     companionRuntime.reason = failureReason(mismatch, endpoint.own, detail)
     reconnectLater(identity)
     return null
@@ -174,14 +175,14 @@ export function recheckCompanion(): Promise<void> {
   const connected = client
   const identity = helloIdentity
   if (!connected || !identity) return Promise.resolve()
-  rechecking ??= connected
-    .request('companion.hello', helloParams(identity))
-    .then((answer) => {
+  rechecking ??= (async () => {
+    try {
+      const answer = await connected.request('companion.hello', helloParams(identity))
       if (client === connected) companionRuntime.hello = v.parse(helloResultSchema, answer)
-    })
-    .finally(() => {
+    } finally {
       rechecking = null
-    })
+    }
+  })()
   return rechecking
 }
 

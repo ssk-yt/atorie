@@ -31,6 +31,7 @@ import { tellThreadsAboutCloud } from '@/app/threads/live/access'
 import { keepThreadsOffCloud } from '@/app/threads/live/file'
 import CampaignPromptHost from '@/components/campaigns/CampaignPromptHost.vue'
 import { CloudHosts } from '@/components/cloud/integration'
+import OpenURLDialog from '@/components/document/open-url/OpenURLDialog.vue'
 import UnsavedChangesDialog from '@/components/document/UnsavedChangesDialog.vue'
 import PublishLibraryDialog from '@/components/libraries/PublishLibraryDialog.vue'
 import LibraryUpdateReviewDialog from '@/components/libraries/review/LibraryUpdateReviewDialog.vue'
@@ -104,6 +105,7 @@ onMounted(() => {
         <SaveToHost />
         <CloudHosts />
         <UnsavedChangesDialog />
+        <OpenURLDialog />
         <PublishLibraryDialog />
         <LibraryUpdateReviewDialog />
         <UsageStatsPrompt />

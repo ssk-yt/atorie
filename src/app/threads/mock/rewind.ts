@@ -9,6 +9,8 @@
 import { compact } from 'es-toolkit'
 import { reactive } from 'vue'
 
+import { errorMessage } from '@open-pencil/std/errors'
+
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
@@ -111,7 +113,7 @@ async function undoLiveTurn(thread: MockThread, which: 'all' | 'clean') {
     if (store && ids.length) store.select(ids)
     undoneOnce.add(thread.id)
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : String(error))
+    toast.error(errorMessage(error))
   }
 }
 
@@ -162,7 +164,7 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
     sendLive(store, thread, author, text, layers, attached).catch((error: unknown) => {
       forgetSending(thread.id)
       thread.state = 'error'
-      thread.stateDetail = error instanceof Error ? error.message : String(error)
+      thread.stateDetail = errorMessage(error)
     })
     return
   }

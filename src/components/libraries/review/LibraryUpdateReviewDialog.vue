@@ -3,6 +3,8 @@ import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { createLibraryUpdatePreview, type LibraryUpdatePreview } from '@open-pencil/core/library'
+import { errorMessage } from '@open-pencil/std/errors'
+import { focusStyles } from '@open-pencil/theme'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -20,7 +22,6 @@ import {
 } from '@/components/ui/dialog'
 import { useHeldContent } from '@/components/ui/overlay/held'
 import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
-import { focusStyles } from '@/theme/focus/styles'
 
 const editor = useEditorStore()
 const dialog = useDialogUI()
@@ -46,7 +47,7 @@ let requestId = 0
 let focusing: Promise<void> | null = null
 const operationFailed = (cause: unknown) =>
   notificationMessages.get().operationFailed({
-    error: cause instanceof Error ? cause.message : String(cause)
+    error: errorMessage(cause)
   })
 const open = computed({
   get: () => libraryReviewRequest.value !== null,

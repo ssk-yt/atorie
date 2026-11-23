@@ -11,6 +11,7 @@ import { startCompanionServer } from '#threads/server/socket'
 import { openStore } from '#threads/store/db'
 import { preparePlugin } from '#threads/threads/skills'
 
+import { errorMessage } from '@open-pencil/std/errors'
 import { randomHex } from '@open-pencil/std/random'
 import { DAY_MS } from '@open-pencil/std/timing'
 
@@ -112,8 +113,9 @@ function openEditor(url: string) {
   )
   try {
     Bun.spawn(command, { stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' })
-  } catch {
+  } catch (error) {
     // No browser to open: the address above is enough.
+    process.stderr.write(`[threads] could not open a browser: ${errorMessage(error)}\n`)
   }
 }
 if (editorURL) openEditor(editorURL)

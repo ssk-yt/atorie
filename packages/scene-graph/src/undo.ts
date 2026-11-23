@@ -150,8 +150,7 @@ export class UndoManager {
     const passOver = this.passOver
     if (exact || !passOver) return stack.pop()
     for (let index = stack.length - 1; index >= 0; index--) {
-      const entry = stack[index]
-      if (entry && !passOver(entry)) return stack.splice(index, 1)[0]
+      if (!passOver(stack[index])) return stack.splice(index, 1)[0]
     }
     return undefined
   }

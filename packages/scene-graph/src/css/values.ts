@@ -1,4 +1,5 @@
-import valueParser from 'postcss-value-parser'
+import { compact } from 'es-toolkit'
+import valueParser, { type Node } from 'postcss-value-parser'
 import { decode, parsePath } from 'ufo'
 
 import { tryParseColor } from '../color'
@@ -43,6 +44,32 @@ export function parseCSSColor(value: string | undefined): Color | null {
   return color && color.a > 0 ? color : null
 }
 
+/**
+ * The layers of a comma-separated CSS list, such as `box-shadow` or `background-image`, split at
+ * its top-level commas, each without its spaces and comments.
+ */
+export function cssLayerNodes(nodes: readonly Node[]): Node[][] {
+  const layers: Node[][] = []
+  let current: Node[] = []
+  for (const node of nodes) {
+    if (node.type === 'div' && node.value === ',') {
+      layers.push(current)
+      current = []
+    } else if (node.type !== 'space' && node.type !== 'comment') {
+      current.push(node)
+    }
+  }
+  layers.push(current)
+  return layers
+}
+
+/** The layers of a comma-separated CSS list as text, each its parts joined by single spaces. */
+export function splitCSSLayers(value: string): string[] {
+  return cssLayerNodes(valueParser(value).nodes).map((layer) =>
+    layer.map((node) => valueParser.stringify(node)).join(' ')
+  )
+}
+
 /** The space-separated parts of a CSS value, keeping functions such as `rgb(0, 0, 0)` whole. */
 export function splitCSSValue(value: string): string[] {
   return valueParser(value)
@@ -61,19 +88,38 @@ export function parseFragmentReference(reference: string | null | undefined): st
   return decode(hash.slice(1))
 }
 
+/** What each `url()` in a CSS value points at, quoted or not, such as an image's data URL. */
+export function parseCSSURLs(value: string | undefined): string[] {
+  const urls: string[] = []
+  if (!value) return urls
+  valueParser(value).walk((node) => {
+    if (node.type !== 'function' || node.value.toLowerCase() !== 'url') return true
+    const target = node.nodes.at(0)?.value
+    if (target) urls.push(target)
+    return false
+  })
+  return urls
+}
+
+/**
+ * What a paint written as `url(#id) fallback` falls back to when its reference cannot be used:
+ * the value without its `url()`, or undefined when nothing follows it, which paints nothing.
+ */
+export function parsePaintFallback(value: string): string | undefined {
+  const rest = valueParser
+    .stringify(
+      valueParser(value).nodes.filter(
+        (node) => node.type !== 'function' || node.value.toLowerCase() !== 'url'
+      )
+    )
+    .trim()
+  return rest || undefined
+}
+
 /**
  * The ids a CSS value points at with local `url(#id)` references, as `clip-path`, `mask`,
  * `filter`, and SVG paints do, quoted or not.
  */
 export function parseCSSURLReferences(value: string | undefined): string[] {
-  const ids: string[] = []
-  if (!value) return ids
-  valueParser(value).walk((node) => {
-    if (node.type !== 'function' || node.value.toLowerCase() !== 'url') return true
-    const id = parseFragmentReference(node.nodes.at(0)?.value)
-    if (id) ids.push(id)
-    // A url() holds no further references.
-    return false
-  })
-  return ids
+  return compact(parseCSSURLs(value).map(parseFragmentReference))
 }

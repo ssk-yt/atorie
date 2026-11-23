@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 
+import { errorMessage } from '@open-pencil/std/errors'
 import { DEADLINE_MS } from '@open-pencil/std/timing'
 import {
   RPC_ERROR,
@@ -89,7 +90,7 @@ export function connectCompanion(
       try {
         socket.send(JSON.stringify({ jsonrpc: '2.0', id, result: (await handler(params)) ?? null }))
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        const message = errorMessage(error)
         socket.send(
           JSON.stringify({ jsonrpc: '2.0', id, error: { code: RPC_ERROR.invalidInput, message } })
         )
