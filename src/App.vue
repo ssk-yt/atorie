@@ -10,7 +10,12 @@ import { provideEditor } from '@open-pencil/vue'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { watchCloudAISetup } from '@/app/ai/providers/openpencil/setup'
-import { isCloudBinding, startCloud, viewsCloudDocument } from '@/app/cloud/integration'
+import {
+  isCloudBinding,
+  joinCloudThreadsRoom,
+  startCloud,
+  viewsCloudDocument
+} from '@/app/cloud/integration'
 import { useAutosaveFeedback } from '@/app/document/autosave/feedback'
 import { useDocumentCloseProtection } from '@/app/document/close/use'
 import { endRecoverySession, startRecoverySession } from '@/app/document/recovery/session'
@@ -60,7 +65,7 @@ useHead({
 
 provideEditor(useFollowingEditorStore())
 useAppTheme()
-tellThreadsAboutCloud({ isCloudBinding, viewsCloudDocument })
+tellThreadsAboutCloud({ isCloudBinding, viewsCloudDocument, joinThreadsRoom: joinCloudThreadsRoom })
 useDocumentCloseProtection()
 useAutosaveFeedback()
 useRestartApprovals()

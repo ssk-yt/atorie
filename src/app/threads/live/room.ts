@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { IndexeddbPersistence } from 'y-indexeddb'
+import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
 import {
@@ -25,6 +26,11 @@ import { AGENT_TEMPLATES_VERSION, templateAgents } from './templates'
 export interface ThreadsRoom {
   readonly documentId: string
   readonly doc: Y.Doc
+  /**
+   * Presence among the machines in the document's threads room (03 §4.2), which carries this
+   * machine's runs while it is in one (07 §10 7-8).
+   */
+  readonly awareness: Awareness
   readonly ready: Promise<void>
   threads(): ThreadRecord[]
   thread(id: string): ThreadRecord | null
@@ -100,6 +106,7 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
   const room: ThreadsRoom = {
     documentId,
     doc,
+    awareness: new Awareness(doc),
     ready,
     threads: () => [...threads.values()].flatMap((value) => valid(threadRecordSchema, value) ?? []),
     thread: (id) => valid(threadRecordSchema, threads.get(id)),

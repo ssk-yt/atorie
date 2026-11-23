@@ -1,4 +1,6 @@
-import { randomHex } from '@open-pencil/std/random'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
+
 import type { AgentDef } from '@open-pencil/threads/protocol'
 
 /*
@@ -122,10 +124,18 @@ const TEMPLATES: Template[] = [
 ]
 
 /** The template agents, as new definitions with IDs of their own. */
+/**
+ * A bundled agent's ID, from its name: every machine that adds the bundled agents to a document
+ * gives each the same ID, so copies a shared document's threads room brings together are one.
+ */
+function templateAgentId(name: string): string {
+  return `a_${bytesToHex(sha256(new TextEncoder().encode(name))).slice(0, 8)}`
+}
+
 export function templateAgents(): AgentDef[] {
   const now = new Date().toISOString()
   return TEMPLATES.map((template) => ({
-    id: `a_${randomHex(4)}`,
+    id: templateAgentId(template.name),
     runtime: 'claude',
     mode: 'auto',
     orchestrates: false,

@@ -28,7 +28,7 @@ import {
   type MockThread
 } from '@/app/threads/mock/store'
 
-import { threadsAllowedIn } from './access'
+import { joinThreadsRoom, threadsAllowedIn } from './access'
 import { keepConfig, showAgents } from './agents'
 import { blobURL } from './blobs'
 import { displayLines, toolName } from './display'
@@ -234,11 +234,13 @@ function openRoom(documentId: string | null) {
   let stopMirroring: (() => void) | null = null
   let stopKeeping: (() => void) | null = null
   let stopConfig: (() => void) | null = null
+  let stopSharing: (() => void) | null = null
   stopObserving = () => {
     stopRefreshing()
     stopMirroring?.()
     stopKeeping?.()
     stopConfig?.()
+    stopSharing?.()
   }
   void (async () => {
     await opened.ready
@@ -253,6 +255,17 @@ function openRoom(documentId: string | null) {
     if (live.documentId === documentId) {
       stopKeeping = keepLocally(documentId)
       stopConfig = keepConfig(opened)
+    }
+    // A Cloud document's threads sync with everyone who may read them (07 §10 7-7).
+    if (store && live.documentId === documentId) {
+      const leave = await joinThreadsRoom(store, opened.doc, opened.awareness).catch(
+        (error: unknown) => {
+          console.warn('[threads] could not join the threads room:', error)
+          return null
+        }
+      )
+      if (leave && live.documentId !== documentId) leave()
+      else if (leave) stopSharing = leave
     }
   })()
 }

@@ -72,6 +72,11 @@ export function viewsCloudDocument(): boolean {
   return false
 }
 
+/** Without Cloud no document has a threads room; its threads stay on this machine. */
+export async function joinCloudThreadsRoom(): Promise<null> {
+  return null
+}
+
 /** Save, as it is without Cloud. */
 export function saveDocument(store: EditorStore): Promise<unknown> {
   return store.saveFigFile()

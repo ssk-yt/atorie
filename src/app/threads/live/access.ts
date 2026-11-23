@@ -1,3 +1,6 @@
+import type { Awareness } from 'y-protocols/awareness'
+import type * as Y from 'yjs'
+
 import type { EditorStore } from '@/app/editor/active-store'
 import type { StorageDocumentBinding } from '@/app/integrations/storage/types'
 
@@ -9,11 +12,30 @@ export type ThreadsCloudChecks = {
   isCloudBinding(binding: StorageDocumentBinding | null): boolean
   /** A Cloud document shown to view, or opened from someone's link. Reactive. */
   viewsCloudDocument(store: ThreadsDocumentStore): boolean
+  /**
+   * Syncs a Cloud document's threads with its threads room (07 §10 7-7): how to leave, or null
+   * where there is no room for this person.
+   */
+  joinThreadsRoom(
+    store: ThreadsDocumentStore,
+    doc: Y.Doc,
+    awareness: Awareness
+  ): Promise<(() => void) | null>
 }
 
 let cloud: ThreadsCloudChecks = {
   isCloudBinding: () => false,
-  viewsCloudDocument: () => false
+  viewsCloudDocument: () => false,
+  joinThreadsRoom: async () => null
+}
+
+/** Joins the document's threads room in Cloud, where it has one; see `ThreadsCloudChecks`. */
+export function joinThreadsRoom(
+  store: ThreadsDocumentStore,
+  doc: Y.Doc,
+  awareness: Awareness
+): Promise<(() => void) | null> {
+  return cloud.joinThreadsRoom(store, doc, awareness)
 }
 
 /**
