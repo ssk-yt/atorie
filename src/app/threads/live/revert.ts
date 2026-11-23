@@ -19,6 +19,11 @@ import { keptRunChanges, runningHere } from './runs'
 /** The last exchange of a thread (04 §4.4): a person's message and every line and run after it. */
 export interface Exchange {
   message: TranscriptLine
+  /**
+   * Its first line in the transcript: the message, or a notice the Companion wrote for one of its
+   * runs just before it, such as the model it fell back to, which leaves with it.
+   */
+  from: string
   runs: RunRecord[]
   /** The layers and variables its runs changed. */
   count: number
@@ -33,6 +38,11 @@ function isPersonMessage(line: TranscriptLine): boolean {
   return line.type === 'user' && line.author !== undefined && !line.via
 }
 
+/** A line the Companion wrote about one of `runIds`, such as the model a run fell back to. */
+function isNoticeOf(line: TranscriptLine | undefined, runIds: string[]): boolean {
+  return Boolean(line?.notice && line.runId && runIds.includes(line.runId))
+}
+
 /** The thread's last exchange, when `me` started it; someone else's exchange is theirs to undo. */
 export function lastExchange(room: ThreadsRoom, threadId: string, me: string): Exchange | null {
   const lines = room.lines(threadId)
@@ -41,8 +51,11 @@ export function lastExchange(room: ThreadsRoom, threadId: string, me: string): E
   if (start === -1 || !message || message.author !== me) return null
   const runIds = uniq(compact(lines.slice(start).map((line) => line.runId)))
   const runs = compact(runIds.map((id) => room.run(id)))
+  let first = start
+  while (first > 0 && isNoticeOf(lines[first - 1], runIds)) first--
   const exchange: Exchange = {
     message,
+    from: lines[first]?.uuid ?? message.uuid,
     runs,
     count: runs.reduce((sum, run) => sum + run.changes.count, 0),
     outbound: uniq(runs.flatMap((run) => run.outbound))
@@ -134,7 +147,7 @@ export async function revertExchange(
   const at = new Date().toISOString()
   room.doc.transact(() => {
     restoreSummary(room, threadId, exchange.runs[0]?.threadBefore)
-    room.truncateLines(threadId, exchange.message.uuid)
+    room.truncateLines(threadId, exchange.from)
     for (const run of exchange.runs)
       room.putRun({ ...run, reverted: { at, by: me, conflicts: result.conflicts.length } })
   })
