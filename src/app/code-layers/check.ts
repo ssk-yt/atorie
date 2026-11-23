@@ -1,7 +1,8 @@
 import type { CodeLayer } from '@open-pencil/scene-graph/code-layers'
 import { shaderFramePixels } from '@open-pencil/scene-graph/shaders'
 
-import { mountCodeLayerFrame, type CodeLayerLog, type CodeLayerStill } from './runtime/frame'
+import type { CodeLayerLog, CodeLayerStill } from './runtime/frame'
+import { loadCodeLayerFrames } from './runtime/load'
 
 /** What running a layer's code before it is kept found. */
 export type CodeLayerCheck =
@@ -31,6 +32,7 @@ export async function checkCodeLayer(
   size: { width: number; height: number },
   atMs = 0
 ): Promise<CodeLayerCheck> {
+  const { mountCodeLayerFrame } = await loadCodeLayerFrames()
   const container = stage()
   const frame = mountCodeLayerFrame(container, layer, size)
   try {

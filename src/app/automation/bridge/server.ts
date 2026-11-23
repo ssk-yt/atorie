@@ -4,7 +4,7 @@
  * Connects to the bridge via WebSocket, receives RPC requests,
  * executes them against the live EditorStore, and sends results back.
  */
-import { useEventListener } from '@vueuse/core'
+import { defaultDocument, defaultWindow, useEventListener } from '@vueuse/core'
 import * as v from 'valibot'
 
 import { randomHex } from '@open-pencil/std/random'
@@ -54,7 +54,7 @@ const RECONNECT_DELAY_MS = 2 * SECOND_MS
 const FRONT_MESSAGE = JSON.stringify({ type: 'front' })
 
 function inFront(): boolean {
-  return document.visibilityState === 'visible' && document.hasFocus()
+  return defaultDocument?.visibilityState === 'visible' && defaultDocument.hasFocus()
 }
 
 export function automationFiles(automationURL: string, token: string): AutomationFiles {
@@ -185,8 +185,9 @@ export function connectAutomation(
   }
 
   // Every open editor shares the MCP server; new agent sessions go to the one in front.
-  const stopFocus = useEventListener(window, 'focus', sayFront)
-  const stopVisible = useEventListener(document, 'visibilitychange', sayFront)
+  // Outside a page, as in unit tests, there is no window and nothing to listen to.
+  const stopFocus = useEventListener(defaultWindow, 'focus', sayFront)
+  const stopVisible = useEventListener(defaultDocument, 'visibilitychange', sayFront)
 
   function sayFront() {
     if (inFront() && ws?.readyState === WebSocket.OPEN) ws.send(FRONT_MESSAGE)
