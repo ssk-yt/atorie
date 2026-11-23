@@ -95,7 +95,8 @@ describe('Companion socket', () => {
           codex: NO_CLI
         },
         limits: { maxParallel: 3 },
-        machine: hostname()
+        machine: hostname(),
+        platform: process.platform
       }
     })
   })

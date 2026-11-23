@@ -136,7 +136,8 @@ export function createCompanion(options: CompanionOptions = {}) {
           companionVersion: COMPANION_VERSION,
           clis: await currentCLIs(),
           limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL },
-          machine: hostname()
+          machine: hostname(),
+          platform: process.platform
         }
       }
     ],

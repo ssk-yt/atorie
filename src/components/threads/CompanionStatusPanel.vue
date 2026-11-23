@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { companionRuntime } from '@/app/threads/companion/runtime'
+import { ref } from 'vue'
+
+import { claudeReady, companionRuntime, recheckCompanion } from '@/app/threads/companion/runtime'
 import { companionHint } from '@/app/threads/live/availability'
+import ClaudeSetupSteps from '@/components/threads/ClaudeSetupSteps.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 /**
@@ -21,6 +24,19 @@ const PLACE_LABEL = {
   own: 'このパソコン',
   server: 'サーバー'
 } as const
+
+const checking = ref(false)
+
+async function recheck() {
+  checking.value = true
+  try {
+    await recheckCompanion()
+  } catch {
+    // The connection dropped; reconnecting says hello again.
+  } finally {
+    checking.value = false
+  }
+}
 </script>
 
 <template>
@@ -50,7 +66,11 @@ const PLACE_LABEL = {
           >
           <template v-else
             >{{ companionRuntime.hello.clis.claude.version }} ·
-            {{ companionRuntime.hello.clis.claude.plan }}</template
+            {{
+              companionRuntime.hello.clis.claude.apiKey
+                ? 'API キー'
+                : companionRuntime.hello.clis.claude.plan
+            }}</template
           >
         </span>
       </div>
@@ -60,6 +80,14 @@ const PLACE_LABEL = {
           companionRuntime.hello.limits.maxParallel
         }}</span>
       </div>
+      <ClaudeSetupSteps
+        v-if="!claudeReady()"
+        :claude="companionRuntime.hello.clis.claude"
+        :platform="companionRuntime.hello.platform"
+        :machine="companionRuntime.hello.machine"
+        :checking="checking"
+        @recheck="recheck"
+      />
     </template>
     <!-- What to do when this machine cannot run threads now -->
     <p v-if="companionHint()" class="text-2xs text-warning" data-test-id="companion-hint">

@@ -1,3 +1,4 @@
+import { useEventListener } from '@vueuse/core'
 import * as v from 'valibot'
 import { reactive } from 'vue'
 
@@ -44,6 +45,11 @@ export const companionRuntime = reactive<CompanionRuntime>({
 })
 
 let client: CompanionClient | null = null
+/** Who this page said it was in its hello, to say it again when asking what changed. */
+let helloIdentity: { peerId: string; userName: string } | null = null
+/** A hello asked again and not answered yet; see `recheckCompanion`. */
+let rechecking: Promise<void> | null = null
+let watchingFocus = false
 /** Failed tries since the last connection, for how long the next waits. */
 let attempts = 0
 let retry: ReturnType<typeof setTimeout> | null = null
@@ -120,14 +126,9 @@ export async function startCompanion(identity: {
       },
       DATA_HANDLERS
     )
-    const answer = await connected.request('companion.hello', {
-      protocol: PROTOCOL_VERSION,
-      appVersion: __OPENPENCIL_APP_VERSION__,
-      peerId: identity.peerId,
-      userName: identity.userName,
-      documentIds: []
-    })
+    const answer = await connected.request('companion.hello', helloParams(identity))
     companionRuntime.hello = v.parse(helloResultSchema, answer)
+    helloIdentity = identity
     // A Companion on this machine edits through the editor's own MCP server, wherever it is.
     const mcp = endpoint.own ? editorMCP() : null
     if (mcp) await connected.request('companion.useEditor', mcp)
@@ -137,6 +138,7 @@ export async function startCompanion(identity: {
     client = connected
     attempts = 0
     companionRuntime.connections += 1
+    watchFocus()
     return connected
   } catch (error) {
     const mismatch = error instanceof RPCError && error.code === RPC_ERROR.protocolMismatch
@@ -146,6 +148,50 @@ export async function startCompanion(identity: {
     reconnectLater(identity)
     return null
   }
+}
+
+function helloParams(identity: { peerId: string; userName: string }) {
+  return {
+    protocol: PROTOCOL_VERSION,
+    appVersion: __OPENPENCIL_APP_VERSION__,
+    peerId: identity.peerId,
+    userName: identity.userName,
+    documentIds: []
+  }
+}
+
+/** Whether the Companion found Claude Code installed and logged in when last asked. */
+export function claudeReady(): boolean {
+  const claude = companionRuntime.hello?.clis.claude
+  return Boolean(claude?.found && claude.loggedIn)
+}
+
+/**
+ * Asks the Companion again what it finds of Claude Code, as after the person installs it or logs
+ * in from a terminal: the Companion looks again at a CLI it last found missing or logged out.
+ */
+export function recheckCompanion(): Promise<void> {
+  const connected = client
+  const identity = helloIdentity
+  if (!connected || !identity) return Promise.resolve()
+  rechecking ??= connected
+    .request('companion.hello', helloParams(identity))
+    .then((answer) => {
+      if (client === connected) companionRuntime.hello = v.parse(helloResultSchema, answer)
+    })
+    .finally(() => {
+      rechecking = null
+    })
+  return rechecking
+}
+
+/** Coming back to the window, as from the terminal Claude Code was set up in, asks again. */
+function watchFocus() {
+  if (watchingFocus) return
+  watchingFocus = true
+  useEventListener(window, 'focus', () => {
+    if (!claudeReady()) void recheckCompanion().catch(() => undefined)
+  })
 }
 
 /** Why connecting failed, as the status's hover text says it. */

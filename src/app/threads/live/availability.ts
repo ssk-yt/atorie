@@ -12,19 +12,28 @@ export function sendBlockedReason(): string | null {
   if (status === 'connecting' || status === 'idle') return 'Companion に接続しています'
   if (status !== 'connected' || !hello) return 'Companion に接続できません。再接続を待っています'
   const claude = hello.clis.claude
-  if (!claude.found) return 'Claude Code が見つかりません。入れてから使えます'
+  if (!claude.found)
+    return 'Claude Code が見つかりません。入れ方はスレッドタブの Companion の欄にあります'
   if (!claude.loggedIn)
-    return 'Claude Code にログインしていません。ターミナルで claude を起動してログインしてください'
+    return 'Claude Code にログインしていません。ターミナルで claude を起動し、/login でログインしてください'
   return null
+}
+
+/** Claude Code's own setup guide, for what the install command does not cover. */
+export const CLAUDE_SETUP_URL = 'https://code.claude.com/docs/en/setup'
+
+/** The command that installs Claude Code on the Companion's operating system (`process.platform`). */
+export function claudeInstallCommand(platform: string | undefined): string {
+  return platform === 'win32'
+    ? 'irm https://claude.ai/install.ps1 | iex'
+    : 'curl -fsSL https://claude.ai/install.sh | bash'
 }
 
 /** What to do about it, for the panel's status lines: one short line, or null. */
 export function companionHint(): string | null {
-  const { status, hello } = companionRuntime
+  const { status } = companionRuntime
   if (status === 'mismatch') return 'アプリを更新すると直ります'
   if (status === 'unavailable') return '自動でつなぎ直します'
-  if (!hello) return null
-  if (!hello.clis.claude.found) return 'Claude Code を入れてください(https://claude.com/code)'
-  if (!hello.clis.claude.loggedIn) return 'ターミナルで claude を起動してログインしてください'
+  // A missing or logged-out Claude Code gets its own steps in the panel (`ClaudeSetupSteps`).
   return null
 }

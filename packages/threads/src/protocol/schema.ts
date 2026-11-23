@@ -52,7 +52,9 @@ export const cliStatusSchema = v.object({
   version: v.optional(v.string()),
   loggedIn: v.boolean(),
   /** The plan's name only (`max`, `pro`); never an e-mail address or account ID (01 FR-H05). */
-  plan: v.optional(v.string())
+  plan: v.optional(v.string()),
+  /** Whether it signs in with an API key (`ANTHROPIC_API_KEY`) rather than a plan (01 FR-G03). */
+  apiKey: v.optional(v.boolean())
 })
 export type CLIStatus = v.InferOutput<typeof cliStatusSchema>
 
@@ -62,7 +64,9 @@ export const helloResultSchema = v.object({
   clis: v.object({ claude: cliStatusSchema, codex: cliStatusSchema }),
   limits: v.object({ maxParallel: v.number() }),
   /** The name of the computer the Companion runs on; Companions built before it leave it out. */
-  machine: v.optional(v.string())
+  machine: v.optional(v.string()),
+  /** Its operating system as Node names it (`win32`, `darwin`, `linux`), for install steps. */
+  platform: v.optional(v.string())
 })
 export type HelloResult = v.InferOutput<typeof helloResultSchema>
 
