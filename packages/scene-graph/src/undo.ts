@@ -36,6 +36,15 @@ interface UndoBatch {
   coalesceKey?: string
 }
 
+/** How `undo` and `redo` choose their step. */
+export interface UndoReplayOptions {
+  /**
+   * The newest step, whoever made it, rather than the newest one `setPassOver` leaves: for a
+   * caller that checked the step on top is the one it means, such as an agent undoing its own.
+   */
+  exact?: boolean
+}
+
 /** How many edits undo keeps by default. */
 export const DEFAULT_HISTORY_LIMIT = 200
 
@@ -50,6 +59,7 @@ export class UndoManager {
   private readonly onChange: ((change: HistoryChange, step?: UndoEntry) => void) | undefined
   private readonly onDiscard: (() => void) | undefined
   private readonly runReplay: (replay: () => void) => void
+  private passOver: ((entry: UndoEntry) => boolean) | null = null
 
   constructor(options: UndoManagerOptions = {}) {
     this.limit = options.limit ?? DEFAULT_HISTORY_LIMIT
@@ -103,9 +113,18 @@ export class UndoManager {
     for (const settle of this.settlers) settle()
   }
 
-  undo(): string | null {
+  /**
+   * Sets which steps `undo` and `redo` pass over unless asked for the newest `exact`ly: someone
+   * else's, such as an agent's, which they take back themselves, so a person's undo takes back
+   * only that person's own steps. Null passes over none.
+   */
+  setPassOver(passOver: ((entry: UndoEntry) => boolean) | null): void {
+    this.passOver = passOver
+  }
+
+  undo(options: UndoReplayOptions = {}): string | null {
     this.settle()
-    const entry = this.undoStack.pop()
+    const entry = this.takeStep(this.undoStack, options)
     if (!entry) return null
     this.replay(() => entry.inverse())
     this.redoStack.push(entry)
@@ -113,14 +132,28 @@ export class UndoManager {
     return entry.label
   }
 
-  redo(): string | null {
+  redo(options: UndoReplayOptions = {}): string | null {
     this.settle()
-    const entry = this.redoStack.pop()
+    const entry = this.takeStep(this.redoStack, options)
     if (!entry) return null
     this.replay(() => entry.forward())
     this.undoStack.push(entry)
     this.onChange?.('redo')
     return entry.label
+  }
+
+  /** Removes and returns the step `undo` or `redo` replays from `stack`: see `setPassOver`. */
+  private takeStep(
+    stack: UndoEntry[],
+    { exact = false }: UndoReplayOptions
+  ): UndoEntry | undefined {
+    const passOver = this.passOver
+    if (exact || !passOver) return stack.pop()
+    for (let index = stack.length - 1; index >= 0; index--) {
+      const entry = stack[index]
+      if (entry && !passOver(entry)) return stack.splice(index, 1)[0]
+    }
+    return undefined
   }
 
   beginBatch(label: string, coalesceKey?: string): void {

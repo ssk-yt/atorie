@@ -1,3 +1,5 @@
+import type { UndoReplayOptions } from '@open-pencil/scene-graph/undo'
+
 import type { createSelectionActions } from '#core/editor/selection'
 import type { createUndoActions } from '#core/editor/undo'
 
@@ -21,13 +23,13 @@ export function createUndoBridge(
     commitGroupResize: undoActions.commitGroupResize,
     commitRotation: undoActions.commitRotation,
     commitNodeUpdate: undoActions.commitNodeUpdate,
-    undoAction: () => {
+    undoAction: (options?: UndoReplayOptions) => {
       flushPending()
-      undoActions.undoAction(selection.validateEnteredContainer)
+      undoActions.undoAction(selection.validateEnteredContainer, options)
     },
-    redoAction: () => {
+    redoAction: (options?: UndoReplayOptions) => {
       flushPending()
-      undoActions.redoAction(selection.validateEnteredContainer)
+      undoActions.redoAction(selection.validateEnteredContainer, options)
     },
     snapshotPage: undoActions.snapshotPage,
     restorePageFromSnapshot: undoActions.restorePageFromSnapshot,

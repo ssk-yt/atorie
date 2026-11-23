@@ -76,6 +76,20 @@ describe('undo and redo of one agent among several (03 §1.4)', () => {
     expect(store.graph.getNode(node)?.opacity).toBe(1)
   })
 
+  test('a person’s undo passes over an agent’s steps, which the agent takes back itself (02 §2.8)', async () => {
+    const { store, target, node } = document()
+    store.updateNodeWithUndo(node, { name: 'Mine' }, 'Rename')
+    await setOpacity(target, node, 0.5, THREAD)
+
+    store.undoAction()
+    expect(store.graph.getNode(node)).toMatchObject({ name: 'Rectangle 1', opacity: 0.5 })
+    await handleTargetCommand(target, 'undo', { agent: THREAD })
+    expect(store.graph.getNode(node)).toMatchObject({ name: 'Rectangle 1', opacity: 1 })
+    // Redo, too, is the person's own: the agent's undone step stays undone.
+    store.redoAction()
+    expect(store.graph.getNode(node)).toMatchObject({ name: 'Mine', opacity: 1 })
+  })
+
   test('a person’s change is not an agent’s to undo', async () => {
     const { store, target, node } = document()
     await setOpacity(target, node, 0.5, ALICE)

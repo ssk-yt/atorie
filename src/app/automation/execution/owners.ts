@@ -27,6 +27,14 @@ export function stepOwner(entry: UndoEntry | undefined): string | undefined {
   return entry ? owners.get(entry) : undefined
 }
 
+/**
+ * Whether an agent made the step, so a person's undo and redo pass over it (02 §2.8): the agent
+ * takes it back itself, with its `undo` or its thread's undo of the turn.
+ */
+export function isAgentStep(entry: UndoEntry): boolean {
+  return owners.has(entry)
+}
+
 type OwnedStepListener = (store: EditorStore, owner: string, change: DocumentChange) => void
 const stepListeners = new Set<OwnedStepListener>()
 

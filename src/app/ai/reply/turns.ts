@@ -150,7 +150,7 @@ export function revertTurn(messageId: string): boolean {
   const turn = turns.get(messageId)
   if (!turn || !turnEdits(messageId)?.revertable) return false
   // Each step undoes one of the turn's entries, newest first; the history change marks them.
-  for (const _call of split(turn).applied) turn.store.undoAction()
+  for (const _call of split(turn).applied) turn.store.undoAction({ exact: true })
   return true
 }
 
@@ -159,7 +159,7 @@ export function restoreTurn(messageId: string): boolean {
   const turn = turns.get(messageId)
   if (!turn || !turnEdits(messageId)?.restorable) return false
   // Each step redoes one of the turn's entries, oldest first.
-  for (const _call of split(turn).undone) turn.store.redoAction()
+  for (const _call of split(turn).undone) turn.store.redoAction({ exact: true })
   return true
 }
 

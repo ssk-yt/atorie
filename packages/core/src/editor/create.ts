@@ -1,5 +1,5 @@
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
-import { UndoManager } from '@open-pencil/scene-graph/undo'
+import { UndoManager, type UndoReplayOptions } from '@open-pencil/scene-graph/undo'
 
 import { prefetchFigmaSchema } from '#core/clipboard'
 import { IS_BROWSER } from '#core/constants'
@@ -479,8 +479,10 @@ export function createEditor(options?: EditorOptions) {
         (target, next) => nodes.updateNodeWithUndo(target, next, label)
       ),
     // While text is edited, what was typed undoes first and the editor keeps the result.
-    undoAction: () => text.runTextEditStep(undoBridge.undoAction),
-    redoAction: () => text.runTextEditStep(undoBridge.redoAction),
+    undoAction: (options?: UndoReplayOptions) =>
+      text.runTextEditStep(() => undoBridge.undoAction(options)),
+    redoAction: (options?: UndoReplayOptions) =>
+      text.runTextEditStep(() => undoBridge.redoAction(options)),
 
     setDocumentColorSpace: colorSpace.setDocumentColorSpace,
     updateEnabledLibraries: documentSettings.updateEnabledLibraries,

@@ -47,8 +47,9 @@ function stepHistory(target: AutomationTarget, direction: HistoryDirection, owne
       `The ${change}${label ? ` ("${label}")` : ''} was made by another agent; only its own changes can be ${direction === 'undo' ? 'undone' : 'redone'} here`
     )
   }
-  if (direction === 'undo') store.undoAction()
-  else store.redoAction()
+  // The step on top is this agent's, checked above: take it, not a person's below it.
+  if (direction === 'undo') store.undoAction({ exact: true })
+  else store.redoAction({ exact: true })
   return { applied: true, label }
 }
 

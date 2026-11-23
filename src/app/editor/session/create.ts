@@ -5,6 +5,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { createShaderRasterizer } from '@open-pencil/vue/canvas/surface'
 
+import { isAgentStep } from '@/app/automation/execution/owners'
 import { useCollabIdentity } from '@/app/collab/identity'
 import { recordPreparationOutcome } from '@/app/diagnostics'
 import {
@@ -59,6 +60,8 @@ function buildEditorStore(initialGraph?: SceneGraph) {
     skipInitialGraphSetup: !!initialGraph,
     getUserName: () => useCollabIdentity().name.value
   })
+  // A person's undo takes back only their own steps, never an agent's (02 §2.8).
+  editor.undo.setPassOver(isAgentStep)
   const canvasReadiness = createDeferred<undefined>()
   const io = new IORegistry(BUILTIN_IO_FORMATS)
   bindClipboardNotifications(editor)

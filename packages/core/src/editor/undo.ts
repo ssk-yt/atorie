@@ -4,7 +4,7 @@ import { pick } from 'es-toolkit/object'
 import type { SceneNode } from '@open-pencil/scene-graph'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 import { createResizeSnapshot, type ResizeSnapshot } from '@open-pencil/scene-graph/resize'
-import type { UndoEntry } from '@open-pencil/scene-graph/undo'
+import type { UndoEntry, UndoReplayOptions } from '@open-pencil/scene-graph/undo'
 
 import { textAutoResizeChanges } from '#core/layout/text-auto-resize'
 
@@ -237,14 +237,14 @@ export function createUndoActions(ctx: EditorContext) {
     })
   }
 
-  function undoAction(validateEnteredContainer: () => void) {
-    ctx.undo.undo()
+  function undoAction(validateEnteredContainer: () => void, options?: UndoReplayOptions) {
+    ctx.undo.undo(options)
     validateEnteredContainer()
     ctx.requestRender()
   }
 
-  function redoAction(validateEnteredContainer: () => void) {
-    ctx.undo.redo()
+  function redoAction(validateEnteredContainer: () => void, options?: UndoReplayOptions) {
+    ctx.undo.redo(options)
     validateEnteredContainer()
     ctx.requestRender()
   }
