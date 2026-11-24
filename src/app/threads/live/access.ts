@@ -77,6 +77,8 @@ export type ThreadsCloudChecks = {
   isCloudBinding(binding: StorageDocumentBinding | null): boolean
   /** A Cloud document shown to view, or opened from someone's link. Reactive. */
   viewsCloudDocument(store: ThreadsDocumentStore): boolean
+  /** Of those, one whose threads are shown to this person (06 §2.0). Reactive. */
+  viewerReadsThreads(store: ThreadsDocumentStore): boolean
   /**
    * Syncs a Cloud document's threads with its threads room (07 §10 7-7): the link, or null where
    * there is no room for this person.
@@ -93,6 +95,7 @@ export type ThreadsCloudChecks = {
 let cloud: ThreadsCloudChecks = {
   isCloudBinding: () => false,
   viewsCloudDocument: () => false,
+  viewerReadsThreads: () => false,
   joinThreadsRoom: async () => null,
   inbox: () => null
 }
@@ -120,11 +123,19 @@ export function tellThreadsAboutCloud(checks: ThreadsCloudChecks): void {
 }
 
 /**
- * Whether threads work on the tab's document: not on a Cloud document shown to view, or opened
- * from someone's link. There no thread shows, the Companion is not asked about it, and its
- * questions about it go unanswered (07 §6 3-4). Reactive.
+ * Whether the tab's document shows its threads: everywhere but a Cloud document shown to view,
+ * or opened from someone's link, whose threads are kept to its editors (06 §2.0). Reactive.
  */
 export function threadsAllowedIn(store: EditorStore | null | undefined): store is EditorStore {
+  return !!store && (!cloud.viewsCloudDocument(store) || cloud.viewerReadsThreads(store))
+}
+
+/**
+ * Whether this person directs the tab's document's agents: not on a Cloud document shown to view,
+ * or opened from someone's link, whose threads they may only read. There the Companion is not
+ * asked about it, and its questions about it go unanswered (07 §6 3-4). Reactive.
+ */
+export function threadsRunIn(store: EditorStore | null | undefined): store is EditorStore {
   return !!store && !cloud.viewsCloudDocument(store)
 }
 

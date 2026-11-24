@@ -234,6 +234,8 @@ function submitInvite() {
           />
         </div>
       </section>
+      <!-- Fork: who reads the document's threads (05 §9.4) -->
+      <slot name="threads" />
     </AppDialogBody>
 
     <AppDialogFooter>

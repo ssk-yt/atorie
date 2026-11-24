@@ -5,6 +5,7 @@ import { computed, nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
+import { threadsRunIn } from '@/app/threads/live/access'
 import { placeWindow } from '@/app/threads/live/hints'
 import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
@@ -66,6 +67,8 @@ function toggleCollapsed() {
   else mockUI.collapsed.add(thread.id)
 }
 const store = useEditorStore()
+/** Someone who only views the document reads its threads; its editors direct them (06 §2.0). */
+const readsOnly = computed(() => threadsLive && !threadsRunIn(store))
 const anchorLabel = computed(() => {
   if (thread.anchorNodeId) return store.graph.getNode(thread.anchorNodeId)?.name ?? '文書全体'
   return thread.anchor?.subject ?? '文書全体'
@@ -180,7 +183,9 @@ function undockAndOpen() {
           <icon-lucide-chevron-up v-if="collapsed" class="size-3.5" aria-hidden="true" />
           <icon-lucide-chevron-down v-else class="size-3.5" aria-hidden="true" /></button
       ></Tip>
-      <Tip :label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
+      <Tip
+        v-if="!readsOnly"
+        :label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
         ><button
           :aria-label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
           type="button"
@@ -253,7 +258,9 @@ function undockAndOpen() {
           :quiet="thread.runner.health"
           :running="thread.state === 'active'"
         />
-        <Tip :label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
+        <Tip
+          v-if="!readsOnly"
+          :label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
           ><button
             :aria-label="canArchive(thread) ? 'アーカイブ' : '実行中はアーカイブできません'"
             type="button"
@@ -425,7 +432,15 @@ function undockAndOpen() {
         </div>
       </div>
 
-      <ThreadComposer :thread="thread" :locked="!!locked" :compact="docked" />
+      <ThreadComposer v-if="!readsOnly" :thread="thread" :locked="!!locked" :compact="docked" />
+      <p
+        v-else
+        data-test-id="thread-reads-only"
+        class="flex items-center gap-1.5 border-t border-border px-3 py-2 text-2xs text-muted"
+      >
+        <icon-lucide-eye class="size-3.5 shrink-0" aria-hidden="true" />
+        閲覧のみ。指示できるのは、この文書を編集できる人です
+      </p>
     </template>
   </section>
 </template>

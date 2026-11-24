@@ -12,7 +12,7 @@ import type { CompanionClient } from '@/app/threads/companion/client'
 import { threadsLive } from '@/app/threads/enabled'
 import { openThread } from '@/app/threads/mock/store'
 
-import { threadsAllowedIn } from './access'
+import { threadsRunIn } from './access'
 import type { ThreadsRoom } from './room'
 import { companionFor, ensureLiveRoom } from './session'
 
@@ -43,7 +43,7 @@ export function mentionedNames(text: string): string[] {
  * `@name`, which starts the agent's thread once the comment is sent, never as an account link.
  */
 export async function mentionableAgents(store: EditorStore | null | undefined) {
-  if (!threadsLive || !threadsAllowedIn(store)) return []
+  if (!threadsLive || !threadsRunIn(store)) return []
   const room = await ensureLiveRoom()
   return (room?.agents() ?? []).map((agent) => ({
     id: `agent-${agent.name}`,
@@ -67,7 +67,7 @@ interface StartAt {
 
 /** The document's threads and the Companion, ready to start threads in, or null. */
 async function threadsFor(store: EditorStore): Promise<StartAt | null> {
-  if (!threadsLive || !threadsAllowedIn(store)) return null
+  if (!threadsLive || !threadsRunIn(store)) return null
   const room = await ensureLiveRoom()
   if (!room) return null
   const client = await companionFor(room.documentId)

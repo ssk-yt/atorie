@@ -4,6 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import { useEditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
+import { threadsRunIn } from '@/app/threads/live/access'
 import { startThreadsForOpenComments } from '@/app/threads/live/mentions'
 import { useLiveThreads } from '@/app/threads/live/session'
 import { liveMe } from '@/app/threads/live/undo'
@@ -39,6 +40,8 @@ import SearchSnippet from './SearchSnippet.vue'
 import StateMark from './StateMark.vue'
 
 const store = useEditorStore()
+/** Someone who only views the document reads its threads; its editors direct them (06 §2.0). */
+const readsOnly = computed(() => threadsLive && !threadsRunIn(store))
 // Outside the mock, the list follows the open document's threads and the Companion.
 if (threadsLive) useLiveThreads()
 
@@ -202,9 +205,20 @@ function open(thread: MockThread) {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col text-xs">
-    <CompanionStatusPanel v-if="threadsLive" class="border-b border-border" />
+    <CompanionStatusPanel v-if="threadsLive && !readsOnly" class="border-b border-border" />
+    <p
+      v-if="readsOnly"
+      data-test-id="threads-reads-only"
+      class="flex items-center gap-1.5 border-b border-border px-3 py-2 text-2xs text-muted"
+    >
+      <icon-lucide-eye class="size-3.5 shrink-0" aria-hidden="true" />
+      閲覧のみ。指示できるのは、この文書を編集できる人です
+    </p>
     <!-- Runs, then each installed agent's usage limits as bars: grey, warning only near the limit -->
-    <div class="flex flex-col gap-2 border-b border-border px-3 py-2 text-2xs text-muted">
+    <div
+      v-if="!readsOnly"
+      class="flex flex-col gap-2 border-b border-border px-3 py-2 text-2xs text-muted"
+    >
       <Tip label="同時に動いているスレッドと上限"
         ><div class="flex justify-between">
           <span>実行中</span>
@@ -273,7 +287,7 @@ function open(thread: MockThread) {
         >
           <icon-lucide-archive class="size-3.5" aria-hidden="true" /></button
       ></Tip>
-      <Tip label="未解決コメントを全部スレッド化"
+      <Tip v-if="!readsOnly" label="未解決コメントを全部スレッド化"
         ><button
           aria-label="未解決コメントを全部スレッド化"
           type="button"
@@ -284,7 +298,9 @@ function open(thread: MockThread) {
         >
           <icon-lucide-play class="size-3.5" aria-hidden="true" /></button
       ></Tip>
-      <Tip label="新しいスレッド(選択中のレイヤーの横に開く。選択がなければ画面の中央に)"
+      <Tip
+        v-if="!readsOnly"
+        label="新しいスレッド(選択中のレイヤーの横に開く。選択がなければ画面の中央に)"
         ><button
           aria-label="新しいスレッド(選択中のレイヤーの横に開く。選択がなければ画面の中央に)"
           type="button"
@@ -346,7 +362,8 @@ function open(thread: MockThread) {
               ></span
             >
             <!-- Put away, or bring back in the archive view; shown on hover -->
-            <Tip v-if="showArchived" label="元に戻す"
+            <template v-if="readsOnly" />
+            <Tip v-else-if="showArchived" label="元に戻す"
               ><button
                 aria-label="元に戻す"
                 type="button"
@@ -449,7 +466,7 @@ function open(thread: MockThread) {
           aria-label="Agents"
           type="button"
           class="shrink-0 rounded p-0.5 hover:bg-hover hover:text-surface"
-          @click="editAgent(agentDefs[0]?.name ?? null)"
+          @click="readsOnly || editAgent(agentDefs[0]?.name ?? null)"
         >
           <icon-lucide-users class="size-3.5" aria-hidden="true" /></button
       ></Tip>
@@ -462,12 +479,12 @@ function open(thread: MockThread) {
           class="rounded p-0.5 hover:bg-hover"
           @pointerenter="hoverAgent(def.name, $event)"
           @pointerleave="leaveAgent"
-          @click="editAgent(def.name)"
+          @click="readsOnly || editAgent(def.name)"
         >
           <Avatar :name="def.name" :color="def.color" ai />
         </button>
       </div>
-      <Tip label="エージェントを追加"
+      <Tip v-if="!readsOnly" label="エージェントを追加"
         ><button
           aria-label="エージェントを追加"
           type="button"

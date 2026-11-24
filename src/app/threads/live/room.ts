@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { IndexeddbPersistence } from 'y-indexeddb'
+import { clearDocument, IndexeddbPersistence } from 'y-indexeddb'
 import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
@@ -81,6 +81,16 @@ export function openThreadsRoom(documentId: string): ThreadsRoom {
   const room = threadsRoom(documentId, doc, persistence.whenSynced)
   rooms.set(documentId, room)
   return room
+}
+
+/**
+ * Drops a document's threads from this device, as a reader leaves them (06 §2.0): what they read
+ * stays with the people who may read it, and comes again from the room next time.
+ */
+export async function forgetThreadsRoom(documentId: string): Promise<void> {
+  rooms.get(documentId)?.doc.destroy()
+  rooms.delete(documentId)
+  await clearDocument(`openfigma-threads:${documentId}`)
 }
 
 /** The threads in `doc`, once `loaded` has brought in what was kept of them. */

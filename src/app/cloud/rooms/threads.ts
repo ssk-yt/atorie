@@ -2,7 +2,11 @@ import type { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
 import { CloudAPIError } from '@open-pencil/cloud/client'
-import { COLLAB_ACTIONS, RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
+import {
+  COLLAB_ACTIONS,
+  RELAY_SERVER_PEER,
+  type CollaborationTicket
+} from '@open-pencil/cloud/contract'
 
 import { connectCollabRoom } from '@/app/collab/room/connection'
 import type { EditorStore } from '@/app/editor/session'
@@ -14,10 +18,67 @@ import type {
 
 import { openCloudDocumentLink } from '../documents/link'
 import { isCloudBinding } from '../documents/status'
+import { cloudShareLinkTabs } from '../reports/tabs'
 import { cloudShareTarget } from '../sharing/document'
-import { cloudThreadBlobs } from './images'
+import { shareLinkClient, type CloudShareLink } from '../sharing/link'
+import { shareLinkInput, viewerLostThreads } from '../sharing/threads'
+import { cloudThreadBlobs, sharedCloudThreadBlobs } from './images'
 import { cloudRelayTransport } from './live'
 import { onceOnServer } from './upload'
+
+/**
+ * How a tab reaches its document's threads room: as someone the document is shared with, through
+ * their account, or as whoever followed its link.
+ */
+type Entry = Pick<ThreadsRoomLink, 'account' | 'name' | 'notify' | 'people'> & {
+  first: () => Promise<CollaborationTicket>
+  next: () => Promise<CollaborationTicket>
+  blobs: (canStore: boolean) => ThreadBlobStore
+}
+
+function accountEntry(store: Pick<EditorStore, 'getStorageBinding'>): Entry | null {
+  const binding = store.getStorageBinding()
+  if (!binding || !isCloudBinding(binding)) return null
+  const target = cloudShareTarget(binding)
+  if (!target?.discovery.capabilities.collaboration) return null
+  const { client } = target
+  const { documentId } = binding
+  const next = () => client.getThreadsTicket(documentId)
+  return {
+    // A new document's threads room opens once its first upload has created it on the server.
+    first: () => onceOnServer(documentId, next),
+    next,
+    blobs: (canStore) => cloudThreadBlobs(client, documentId, canStore),
+    account: target.accountId,
+    name: target.accountName,
+    async notify(notices) {
+      // Past the day's budget, or for a document that went, the rest are given up quietly.
+      await client.postThreadNotices(documentId, notices).catch((error: unknown) => {
+        if (!(error instanceof CloudAPIError))
+          console.warn('[threads] could not leave notices:', error)
+      })
+    },
+    people: async () =>
+      (await client.commentPeople(documentId)).map(({ id, name }) => ({ id, name }))
+  }
+}
+
+/** A guest on a link reads the threads as the link shows them, and leaves no notices. */
+async function linkEntry(link: CloudShareLink): Promise<Entry | null> {
+  const { client, discovery } = await shareLinkClient(link)
+  if (!discovery.capabilities.collaboration) return null
+  const input = shareLinkInput(link)
+  const next = () => client.getSharedThreadsTicket(link.shareId, input)
+  return {
+    first: next,
+    next,
+    blobs: () => sharedCloudThreadBlobs(client, link.shareId, input),
+    account: null,
+    name: null,
+    notify: async () => undefined,
+    people: async () => []
+  }
+}
 
 /**
  * Joins the threads of the Cloud document `store` shows to the document's threads room (fork,
@@ -25,22 +86,20 @@ import { onceOnServer } from './upload'
  * document shows its threads to, and `awareness` carries this machine's presence among them.
  * Resolves to how to leave and the room's stream of runs as they are written (03 §4.3), or to
  * null when the document is not in Cloud, its server has no relay, or this person may not read
- * its threads.
+ * its threads. A viewer the room turns away later, as when the threads go to editors only, stops
+ * seeing them.
  */
 export async function joinCloudThreadsRoom(
-  store: Pick<EditorStore, 'getStorageBinding'>,
+  store: EditorStore,
   doc: Y.Doc,
   awareness: Awareness
 ): Promise<ThreadsRoomLink | null> {
-  const binding = store.getStorageBinding()
-  if (!binding || !isCloudBinding(binding)) return null
-  const target = cloudShareTarget(binding)
-  if (!target?.discovery.capabilities.collaboration) return null
-  const next = () => target.client.getThreadsTicket(binding.documentId)
+  const link = cloudShareLinkTabs.value.get(store)
+  const entry = link ? await linkEntry(link) : accountEntry(store)
+  if (!entry) return null
   let first
   try {
-    // A new document's threads room opens once its first upload has created it on the server.
-    first = await onceOnServer(binding.documentId, next)
+    first = await entry.first()
   } catch (error) {
     // Not found: this person may not read the document's threads, which then stay hidden.
     if (error instanceof CloudAPIError && error.status === 404) return null
@@ -52,7 +111,9 @@ export async function joinCloudThreadsRoom(
     ydoc: doc,
     awareness,
     updatePeersList: () => undefined,
-    joinRoom: cloudRelayTransport(first.serverURL, first, next)
+    joinRoom: cloudRelayTransport(first.serverURL, first, entry.next, {
+      onRefused: () => viewerLostThreads(store)
+    })
   })
   // In step once the room's server has answered this page's state, until the page loses it.
   const listeners = new Set<(inStep: boolean) => void>()
@@ -68,25 +129,13 @@ export async function joinCloudThreadsRoom(
   connection.onPeerLeave((peerId) => {
     if (peerId === RELAY_SERVER_PEER) step(false)
   })
-  const blobs: ThreadBlobStore = cloudThreadBlobs(
-    target.client,
-    binding.documentId,
-    first.permission === 'edit'
-  )
-  const { client } = target
+  const { account, name, notify, people } = entry
   return {
-    blobs,
-    account: target.accountId,
-    name: target.accountName,
-    async notify(notices) {
-      // Past the day's budget, or for a document that went, the rest are given up quietly.
-      await client.postThreadNotices(binding.documentId, notices).catch((error: unknown) => {
-        if (!(error instanceof CloudAPIError))
-          console.warn('[threads] could not leave notices:', error)
-      })
-    },
-    people: async () =>
-      (await client.commentPeople(binding.documentId)).map(({ id, name }) => ({ id, name })),
+    blobs: entry.blobs(first.permission === 'edit'),
+    account,
+    name,
+    notify,
+    people,
     leave: () => void connection.room.leave(),
     stream: connection.room.makeAction(COLLAB_ACTIONS.threadStream),
     onStep(listener) {

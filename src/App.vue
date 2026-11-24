@@ -15,6 +15,7 @@ import {
   cloudThreadsInbox,
   joinCloudThreadsRoom,
   startCloud,
+  viewerReadsThreads,
   viewsCloudDocument
 } from '@/app/cloud/integration'
 import { useAutosaveFeedback } from '@/app/document/autosave/feedback'
@@ -69,6 +70,7 @@ useAppTheme()
 tellThreadsAboutCloud({
   isCloudBinding,
   viewsCloudDocument,
+  viewerReadsThreads,
   joinThreadsRoom: joinCloudThreadsRoom,
   inbox: cloudThreadsInbox
 })

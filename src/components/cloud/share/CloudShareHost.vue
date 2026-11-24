@@ -7,11 +7,14 @@ import { useCloudMessages } from '@open-pencil/vue/i18n'
 import { cloudConnection } from '@/app/cloud/sessions/connection'
 import { cloudShareOpen } from '@/app/cloud/sharing/dialog'
 import { cloudShareTarget, type CloudShareLink } from '@/app/cloud/sharing/document'
+import { useCloudThreadAccess } from '@/app/cloud/sharing/threads'
 import { useCloudSharing } from '@/app/cloud/sharing/use'
 import { useActiveEditorStoreRef } from '@/app/editor/active-store'
 import { useDateFormat } from '@/app/i18n/date'
 import { useSendLink } from '@/app/shell/share/link'
 import { toast } from '@/app/shell/ui'
+import { threadsLive } from '@/app/threads/enabled'
+import ShareThreadsAccess from '@/components/threads/ShareThreadsAccess.vue'
 import { useHeldContent } from '@/components/ui/overlay/held'
 
 import CloudShareDialog from './CloudShareDialog.vue'
@@ -29,6 +32,8 @@ const target = computed(() => {
 })
 const cloudSharing = useCloudSharing(target)
 const { sharing, linkURL, inviting } = cloudSharing
+// Fork: who reads the document's threads, asked each time the dialog opens.
+const threadAccess = useCloudThreadAccess(target)
 
 /**
  * The dialog appears once the document's sharing has loaded, so it never opens on a restricted
@@ -96,7 +101,10 @@ watch(
     // Nothing to share, such as after signing out, closes the dialog rather than leave it to pop
     // up later on its own.
     if (!current) cloudShareOpen.value = false
-    else if (open) void refresh()
+    else if (open) {
+      void refresh()
+      if (threadsLive) void threadAccess.refresh()
+    }
   }
 )
 </script>
@@ -119,5 +127,12 @@ watch(
     @change-link="changeLink"
     @copy-link="sendLink"
     @reset-link="resetLink"
-  />
+  >
+    <template v-if="threadsLive" #threads>
+      <ShareThreadsAccess
+        :access="threadAccess.access.value"
+        @change="changed(threadAccess.change($event))"
+      />
+    </template>
+  </CloudShareDialog>
 </template>

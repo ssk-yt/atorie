@@ -144,3 +144,19 @@ export function cloudThreadBlobs(
     }
   }
 }
+
+/** A shared document's threads' images and files, as a guest on its link loads them; it adds none. */
+export function sharedCloudThreadBlobs(
+  client: Pick<CloudAPIClient, 'getSharedImageLinks'>,
+  shareId: string,
+  share: ResolveDocumentShareInput
+): ThreadBlobStore {
+  return {
+    canStore: false,
+    store: async () => undefined,
+    async load(hashes) {
+      const refs = hashes.map((hex) => ({ name: hex, ref: cloudChecksumOfHex(hex) }))
+      return loadLinked(refs, (checksums) => client.getSharedImageLinks(shareId, share, checksums))
+    }
+  }
+}

@@ -72,6 +72,10 @@ export function viewsCloudDocument(): boolean {
   return false
 }
 
+export function viewerReadsThreads(): boolean {
+  return false
+}
+
 /** Without Cloud no document has a threads room; its threads stay on this machine. */
 /** Without Cloud, no inbox but this machine's. */
 export function cloudThreadsInbox(): null {

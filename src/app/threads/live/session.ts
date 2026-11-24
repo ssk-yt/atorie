@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { watch } from 'vue'
+import { effectScope, watch } from 'vue'
 
 import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
@@ -27,7 +27,7 @@ import {
   type MockThread
 } from '@/app/threads/mock/store'
 
-import { isCloudDocument, threadsAllowedIn } from './access'
+import { isCloudDocument, threadsAllowedIn, threadsRunIn } from './access'
 import { keepConfig, showAgents } from './agents'
 import { blobURL, whenBlobsChange } from './blobs'
 import { displayLines, toolName } from './display'
@@ -41,7 +41,7 @@ import { noticeAccount, noticeSent } from './notices'
 import { listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
 import { PEER_ID } from './peer'
-import { openThreadsRoom, type ThreadsRoom } from './room'
+import { forgetThreadsRoom, openThreadsRoom, type ThreadsRoom } from './room'
 import { followScheduler, setRunning } from './scheduler'
 import { shareThreads } from './sharing'
 import { live } from './state'
@@ -233,10 +233,16 @@ function refresh() {
   replaceItems(MOCK_THREADS, [unsent, next].flat())
 }
 
+/** The open room, when this person only reads it: this device keeps none of it once left. */
+let readOnlyRoom: string | null = null
+
 function openRoom(documentId: string | null) {
   stopObserving?.()
   stopObserving = null
   room = null
+  if (readOnlyRoom && readOnlyRoom !== documentId) void forgetThreadsRoom(readOnlyRoom)
+  const showing = useActiveEditorStoreRef().value
+  readOnlyRoom = documentId && !threadsRunIn(showing) ? documentId : null
   live.documentId = documentId
   if (!documentId) {
     replaceItems(
@@ -248,7 +254,6 @@ function openRoom(documentId: string | null) {
   const opened = openThreadsRoom(documentId)
   room = opened
   // A Cloud document's copy is not in step with its room until the room joins (`shareThreads`).
-  const showing = useActiveEditorStoreRef().value
   if (showing && isCloudDocument(showing)) awaitStep(documentId)
   const stopRefreshing = opened.observe(refresh)
   const stopBlobs = whenBlobsChange(refresh)
@@ -330,11 +335,18 @@ function wire(client: CompanionClient) {
 
 const subscribedSchema = v.object({ cursor: v.optional(v.number()) })
 
+/** Whether the open document is `documentId` and this person directs its agents, not only reads. */
+function directs(documentId: string): boolean {
+  const store = useActiveEditorStoreRef().value
+  return threadsRunIn(store) && threadsDocumentId(store) === documentId
+}
+
 /**
  * Asks the Companion for a document's notifications (03 §2.4 `threads.subscribe`), from the last
  * event this tab saw if it saw any, and notes where it starts otherwise.
  */
 async function subscribe(client: CompanionClient, documentId: string) {
+  if (!directs(documentId)) return
   const since = live.cursors.get(documentId)
   try {
     const answer = v.safeParse(
@@ -351,19 +363,20 @@ async function subscribe(client: CompanionClient, documentId: string) {
   }
 }
 
+let following = false
 /**
  * Keeps the thread list on screen in step with the open document's threads (07 §4, phase 1).
- * Safe to call from every component that shows threads: only the first call starts it.
+ * Safe to call from every component that shows threads: the first call starts it for good.
  */
 export function useLiveThreads() {
-  const storeRef = useActiveEditorStoreRef()
   keepPrefsLocally()
-  if (live.documentId === null && !stopObserving) {
+  if (following) return
+  following = true
+  effectScope(true).run(() => {
+    const storeRef = useActiveEditorStoreRef()
     watch(
       () => (threadsAllowedIn(storeRef.value) ? threadsDocumentId(storeRef.value) : null),
-      (documentId) => {
-        if (documentId !== live.documentId) openRoom(documentId)
-      },
+      (documentId) => documentId !== live.documentId && openRoom(documentId),
       { immediate: true }
     )
     void (async () => {
@@ -378,7 +391,7 @@ export function useLiveThreads() {
         if (client) wire(client)
       }
     )
-  }
+  })
 }
 
 /**
@@ -389,7 +402,7 @@ export async function companionFor(documentId: string): Promise<CompanionClient 
   const client = await companion()
   if (!client) return null
   if (!live.cursors.has(documentId)) await subscribe(client, documentId)
-  else await client.request('threads.subscribe', { documentId })
+  else if (directs(documentId)) await client.request('threads.subscribe', { documentId })
   return client
 }
 
@@ -408,7 +421,7 @@ export async function sendLive(
     comments: []
   }
 ) {
-  if (!threadsAllowedIn(store)) throw new Error('この文書ではスレッドを動かせません')
+  if (!threadsRunIn(store)) throw new Error('この文書ではスレッドを動かせません')
   live.sending.set(thread.id, { role: 'user', author, text, layers, ...attached })
   const documentId = ensureThreadsDocumentId(store)
   if (live.documentId !== documentId) openRoom(documentId)
@@ -561,7 +574,7 @@ export function liveRoom(): ThreadsRoom | null {
  */
 export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
   const store = useActiveEditorStoreRef().value
-  if (!threadsAllowedIn(store)) return null
+  if (!threadsRunIn(store)) return null
   const documentId = ensureThreadsDocumentId(store)
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
@@ -576,7 +589,7 @@ export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
 export function threadChatStore(chat: string | undefined): EditorStore | undefined {
   if (!chat || !room?.thread(`t_${chat}`)) return undefined
   const store = useActiveEditorStoreRef().value
-  return threadsAllowedIn(store) && threadsDocumentId(store) === room.documentId ? store : undefined
+  return threadsRunIn(store) && threadsDocumentId(store) === room.documentId ? store : undefined
 }
 
 /** The document whose threads are open, if any. */
