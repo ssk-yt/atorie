@@ -1,12 +1,13 @@
 import type { EditorStore } from '@/app/editor/active-store'
 
-import { isCloudDocument, joinThreadsRoom } from './access'
+import { isCloudDocument, joinThreadsRoom, threadsRunIn } from './access'
 import { blobsNamed, shareKeptBlobs, useThreadBlobStore } from './blobs'
 import { watchPeers } from './liveness'
 import { useNoticeLink } from './notices'
 import { hearThreadStream } from './notifications'
 import { sharePresence } from './presence'
 import type { ThreadsRoom } from './room'
+import { settleAgents } from './roster'
 import { awaitStep, followStep, forgetStep } from './step'
 import { useThreadStream } from './stream'
 
@@ -49,6 +50,13 @@ export async function shareThreads(
   const stopPresence = sharePresence(opened.awareness)
   const stopWatching = watchPeers(opened.awareness, hooks.lookAgain)
   const stopStepping = followStep(documentId, link, hooks.backInStep)
+  // Its agents settle once, when this page first has the room's: never over what others did.
+  let settled = !threadsRunIn(store)
+  const stopSettling = link.onStep((inStep) => {
+    if (!inStep || settled) return
+    settled = true
+    settleAgents(opened)
+  })
   // Its images and files go to the workspace with it, and come back from there (docs/06 §1.3).
   useThreadBlobStore(link.blobs)
   // Its inbox notices go through the room's Cloud (03 §5.3).
@@ -63,6 +71,7 @@ export async function shareThreads(
     stopPresence()
     stopWatching()
     stopStepping()
+    stopSettling()
     useThreadStream(null, () => undefined)
     link.leave()
   }

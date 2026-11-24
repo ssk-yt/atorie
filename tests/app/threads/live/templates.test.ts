@@ -2,30 +2,121 @@ import { describe, expect, test } from 'bun:test'
 
 import * as Y from 'yjs'
 
-import { threadsRoom } from '@/app/threads/live/room'
+import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
-describe('the bundled agents of a shared document (07 §10 7-7)', () => {
-  test('two machines that each add them before syncing end up with one of each', async () => {
-    const first = threadsRoom('doc', new Y.Doc(), Promise.resolve())
-    const second = threadsRoom('doc', new Y.Doc(), Promise.resolve())
-    await Promise.all([first.ready, second.ready])
+import { importThreadsSnapshot, snapshotOf } from '@/app/threads/live/file'
+import { threadsRoom, type ThreadsRoom } from '@/app/threads/live/room'
+import { settleAgents } from '@/app/threads/live/roster'
+import { templateAgents } from '@/app/threads/live/templates'
 
-    Y.applyUpdate(first.doc, Y.encodeStateAsUpdate(second.doc))
-    Y.applyUpdate(second.doc, Y.encodeStateAsUpdate(first.doc))
+const sync = (from: ThreadsRoom, to: ThreadsRoom) =>
+  Y.applyUpdate(to.doc, Y.encodeStateAsUpdate(from.doc))
 
-    const names = first.agents().map((agent) => agent.name)
-    expect(names.length).toBeGreaterThan(0)
-    expect(new Set(names).size).toBe(names.length)
-    expect(
-      second
-        .agents()
-        .map((agent) => agent.id)
-        .toSorted()
-    ).toEqual(
-      first
-        .agents()
-        .map((agent) => agent.id)
-        .toSorted()
-    )
+async function room(id = 'd_00000000000000c8') {
+  const opened = threadsRoom(id, new Y.Doc(), Promise.resolve())
+  await opened.ready
+  return opened
+}
+
+const names = (of: ThreadsRoom) =>
+  of
+    .agents()
+    .map((agent) => agent.name)
+    .toSorted()
+
+describe('the bundled agents of a shared document (07 §10 7-7, C-8)', () => {
+  test('nothing is given before the document’s own threads are in', async () => {
+    expect((await room()).agents()).toEqual([])
+  })
+
+  test('two machines that each settle a new document end up with one of each', async () => {
+    const [first, second] = [await room(), await room()]
+    settleAgents(first)
+    settleAgents(second)
+    sync(first, second)
+    sync(second, first)
+    const all = names(first)
+    expect(all).toHaveLength(9)
+    expect(new Set(all).size).toBe(all.length)
+    expect(names(second)).toEqual(all)
+  })
+
+  test('one removed stays removed, and one changed stays changed, as another machine joins', async () => {
+    const first = await room()
+    settleAgents(first)
+    const critic = first.agents().find((agent) => agent.name === 'critic')
+    const designer = first.agents().find((agent) => agent.name === 'designer')
+    if (!critic || !designer) throw new Error('no roster')
+    first.removeAgent(critic.id)
+    first.putAgent({ ...designer, instructions: 'changed' })
+
+    // A machine that never opened it: it gets the room's agents first, then settles.
+    const second = await room()
+    sync(first, second)
+    settleAgents(second)
+    sync(second, first)
+    for (const each of [first, second]) {
+      expect(names(each)).not.toContain('critic')
+      expect(each.agent(designer.id)?.instructions).toBe('changed')
+    }
+  })
+
+  test('a file’s copy says which bundled agents it was given', async () => {
+    const first = await room()
+    settleAgents(first)
+    const critic = first.agents().find((agent) => agent.name === 'critic')
+    if (critic) first.removeAgent(critic.id)
+    const elsewhere = await room()
+    importThreadsSnapshot(elsewhere, snapshotOf(first))
+    settleAgents(elsewhere)
+    expect(names(elsewhere)).toEqual(names(first))
+    expect(names(elsewhere)).not.toContain('critic')
+  })
+})
+
+describe('agents that share a name (C-8)', () => {
+  const designer = templateAgents().find((agent) => agent.name === 'designer')
+  if (!designer) throw new Error('no designer')
+  const twin = (id: string, updatedAt = designer.updatedAt) => ({ ...designer, id, updatedAt })
+  const thread = (id: string, agent: string): ThreadRecord => ({
+    id,
+    agent,
+    agentName: 'designer',
+    anchors: [],
+    title: id,
+    state: 'complete',
+    origin: { kind: 'user', by: 'me' },
+    cli: 'claude',
+    settings: {},
+    sessions: {},
+    createdBy: 'me',
+    createdAt: designer.updatedAt,
+    updatedAt: designer.updatedAt
+  })
+  const designers = (of: ThreadsRoom) =>
+    of
+      .agents()
+      .filter((agent) => agent.name === 'designer')
+      .map((agent) => agent.id)
+
+  test('become one: the one a thread uses stays, and the other threads follow it', async () => {
+    const opened = await room()
+    for (const agent of [twin('a_000000aa'), twin('a_000000bb', 'z'), designer, twin('a_000000cc')])
+      opened.putAgent(agent)
+    opened.putThread(thread('t_0000000000000001', 'a_000000aa'))
+    opened.putThread(thread('t_0000000000000002', 'a_000000bb'))
+    opened.putConfig({ ...opened.config(), defaultAgent: 'a_000000cc' })
+    settleAgents(opened)
+
+    expect(designers(opened)).toEqual(['a_000000bb'])
+    expect(opened.threads().map((record) => record.agent)).toEqual(['a_000000bb', 'a_000000bb'])
+    expect(opened.config().defaultAgent).toBe('a_000000bb')
+  })
+
+  test('with no thread using any, the bundled one stays', async () => {
+    const opened = await room()
+    for (const agent of [twin('a_000000aa'), designer, twin('a_000000cc')]) opened.putAgent(agent)
+    settleAgents(opened)
+    expect(designers(opened)).toEqual([designer.id])
   })
 })

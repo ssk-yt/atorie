@@ -42,6 +42,7 @@ import { listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
 import { PEER_ID } from './peer'
 import { forgetThreadsRoom, openThreadsRoom, type ThreadsRoom } from './room'
+import { agentsSettled, settleAgents } from './roster'
 import { followScheduler, setRunning } from './scheduler'
 import { shareThreads } from './sharing'
 import { shownLines } from './shown'
@@ -244,6 +245,8 @@ function openRoom(documentId: string | null) {
       // Threads another document owns: this one takes a copy under a new ID, which opens instead.
       if (await claimThreads(store, opened)) return
       importThreadsFromDocument(store.graph, opened)
+      // A Cloud document's agents settle once its room is in step (`shareThreads`).
+      if (threadsRunIn(store) && !isCloudDocument(store)) settleAgents(opened)
       stopMirroring = mirrorThreadsIntoDocument(store, opened)
     }
     refresh()
@@ -404,6 +407,7 @@ export async function sendLive(
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
   await opened.ready
+  await agentsSettled(opened)
   const client = await companionFor(documentId)
   if (!client) throw new Error('Companion に接続できません')
   const message: OutgoingMessage = {
@@ -557,6 +561,7 @@ export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
   await opened.ready
+  await agentsSettled(opened)
   return opened
 }
 

@@ -4,11 +4,13 @@ import * as Y from 'yjs'
 
 import { deleteAgentLive, keepConfig, saveAgentLive, showAgents } from '@/app/threads/live/agents'
 import { threadsRoom } from '@/app/threads/live/room'
+import { settleAgents } from '@/app/threads/live/roster'
 import { agentDefs, threadConfig } from '@/app/threads/mock/agents'
 
 async function freshRoom() {
   const room = threadsRoom('d_00000000000000aa', new Y.Doc(), Promise.resolve())
   await room.ready
+  settleAgents(room)
   return room
 }
 
@@ -90,6 +92,7 @@ describe('the agents a document starts with', () => {
     const doc = new Y.Doc()
     const first = threadsRoom('d_00000000000000ab', doc, Promise.resolve())
     await first.ready
+    settleAgents(first)
     const designer = first.agents().find((agent) => agent.name === 'designer')
     if (!designer) throw new Error('no designer')
     // As a document from before the roster: designer only, never given the templates.
@@ -97,6 +100,7 @@ describe('the agents a document starts with', () => {
     older.getMap('agents').set(designer.id, designer)
     const upgraded = threadsRoom('d_00000000000000ac', older, Promise.resolve())
     await upgraded.ready
+    settleAgents(upgraded)
     expect(names(upgraded)).toEqual(ROSTER)
     expect(upgraded.agents().filter((agent) => agent.name === 'designer')).toHaveLength(1)
 
@@ -104,6 +108,7 @@ describe('the agents a document starts with', () => {
     if (critic) upgraded.removeAgent(critic.id)
     const reopened = threadsRoom('d_00000000000000ad', older, Promise.resolve())
     await reopened.ready
+    settleAgents(reopened)
     expect(names(reopened)).not.toContain('critic')
   })
 })

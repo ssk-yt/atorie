@@ -18,8 +18,6 @@ import {
   type TranscriptLine
 } from '@open-pencil/threads/protocol'
 
-import { AGENT_TEMPLATES_VERSION, templateAgents } from './templates'
-
 /**
  * A document's threads as the threads sync room holds them (06 §2.1): the ledger, each thread's
  * transcript, and the agents. Until the document is shared it lives on this machine only, kept
@@ -60,6 +58,9 @@ export interface ThreadsRoom {
   /** The document's thread rules (04 §1.1), with the defaults for any not set yet. */
   config(): ThreadConfig
   putConfig(config: ThreadConfig): void
+  /** The version of the bundled agents the document was given (`templates.ts`), 0 for none. */
+  templatesGiven(): number
+  markTemplatesGiven(version: number): void
   /** The document the threads belong to (`cloud:<id>`, or `local`), once a tab named it. */
   home(): string | null
   setHome(home: string): void
@@ -113,22 +114,8 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
   const restores = doc.getArray<unknown>('docRestores')
   const lineArray = (threadId: string) => doc.getArray<unknown>(`threadLines:${threadId}`)
 
-  const ready = (async () => {
-    await loaded
-    // Once per template version: the agents a document lacks by name join it, so documents made
-    // before them get them too, and one removed afterwards stays removed.
-    const seeded = config.get(TEMPLATES_KEY)
-    if (typeof seeded === 'number' && seeded >= AGENT_TEMPLATES_VERSION) return
-    const names = new Set(
-      [...agents.values()].flatMap((value) => valid(agentDefSchema, value)?.name ?? [])
-    )
-    doc.transact(() => {
-      for (const agent of templateAgents()) {
-        if (!names.has(agent.name)) agents.set(agent.id, agent)
-      }
-      config.set(TEMPLATES_KEY, AGENT_TEMPLATES_VERSION)
-    })
-  })()
+  // The bundled agents wait for the document's own threads to come in (`roster.ts`).
+  const ready = loaded.then(() => undefined)
 
   const room: ThreadsRoom = {
     documentId,
@@ -213,6 +200,13 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
         for (const [key, value] of Object.entries(next))
           if (config.get(key) !== value) config.set(key, value)
       })
+    },
+    templatesGiven() {
+      const given = config.get(TEMPLATES_KEY)
+      return typeof given === 'number' ? given : 0
+    },
+    markTemplatesGiven(version) {
+      if (version > room.templatesGiven()) config.set(TEMPLATES_KEY, version)
     },
     home() {
       const home = config.get(HOME_KEY)

@@ -19,6 +19,7 @@ import { getTabsSnapshot } from '@/app/tabs'
 
 import { keepsThreadsCopy, ownsCloudDocument, type ThreadsDocumentStore } from './access'
 import type { ThreadsRoom } from './room'
+import { AGENT_TEMPLATES_VERSION } from './templates'
 
 /** How the threads travel inside the file (06 §2.3): one JSON value on the DOCUMENT node. */
 const threadsSnapshotSchema = v.object({
@@ -28,7 +29,9 @@ const threadsSnapshotSchema = v.object({
   agents: v.array(agentDefSchema),
   runs: v.optional(v.array(runRecordSchema)),
   /** Lines taken back, so a machine that still has them drops them too. */
-  removed: v.optional(v.array(v.string()))
+  removed: v.optional(v.array(v.string())),
+  /** The version of the bundled agents the document was given, so a removed one stays removed. */
+  templates: v.optional(v.number())
 })
 export type ThreadsSnapshot = v.InferOutput<typeof threadsSnapshotSchema>
 
@@ -55,7 +58,8 @@ export function snapshotOf(room: ThreadsRoom): ThreadsSnapshot {
     lines: Object.fromEntries(threads.map((thread) => [thread.id, room.lines(thread.id)])),
     agents: room.agents(),
     runs: threads.flatMap((thread) => room.runs(thread.id)),
-    removed: room.removedLines()
+    removed: room.removedLines(),
+    templates: room.templatesGiven()
   }
 }
 
@@ -77,6 +81,8 @@ export function threadsSnapshotIn(graph: SceneGraph): ThreadsSnapshot | null {
 /** Brings a snapshot of threads into `room`, as a file's copy comes in. */
 export function importThreadsSnapshot(room: ThreadsRoom, snapshot: ThreadsSnapshot) {
   room.doc.transact(() => {
+    // A copy from before it said so was given them all: its agents are the document's.
+    room.markTemplatesGiven(snapshot.templates ?? AGENT_TEMPLATES_VERSION)
     const used = new Set([...room.threads(), ...snapshot.threads].map((thread) => thread.agent))
     for (const agent of snapshot.agents) {
       if (room.agent(agent.id)) continue

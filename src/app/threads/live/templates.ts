@@ -128,7 +128,7 @@ const TEMPLATES: Template[] = [
  * A bundled agent's ID, from its name: every machine that adds the bundled agents to a document
  * gives each the same ID, so copies a shared document's threads room brings together are one.
  */
-function templateAgentId(name: string): string {
+export function templateAgentId(name: string): string {
   return `a_${bytesToHex(sha256(new TextEncoder().encode(name))).slice(0, 8)}`
 }
 

@@ -54,7 +54,8 @@ export function copiedSnapshot(
   snapshot: ThreadsSnapshot,
   withThreads: boolean
 ): ThreadsSnapshot | null {
-  if (!withThreads) return { v: 1, threads: [], lines: {}, agents: snapshot.agents }
+  if (!withThreads)
+    return { v: 1, threads: [], lines: {}, agents: snapshot.agents, templates: snapshot.templates }
   const next = renamed(snapshot)
   if (!next) return null
   const at = new Date().toISOString()
