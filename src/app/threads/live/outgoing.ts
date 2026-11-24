@@ -23,7 +23,7 @@ export async function storeAttachments(
     if (!file) continue
     if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`${file.name} は大きすぎます(20 MB まで)`)
     const mediaType = file.type || 'application/octet-stream'
-    const sha256 = await putBlob(new Uint8Array(await file.arrayBuffer()), mediaType)
+    const sha256 = await putBlob(new Uint8Array(await file.arrayBuffer()), mediaType, file.name)
     if (IMAGE_INPUT_TYPES.has(mediaType)) images.push({ sha256, mediaType })
     else files.push({ name: attachment.name, sha256, mediaType, bytes: file.size })
   }

@@ -18,6 +18,36 @@ export type ThreadsRoomLink = {
   stream: CollabAction
   onStep: (listener: (inStep: boolean) => void) => () => void
   resync: () => void
+  /** Where the threads' images and files are kept in Cloud (docs/06 §1.3). */
+  blobs: ThreadBlobStore
+}
+
+/** One image or file the threads hold, by its SHA-256 in hex, as this device keeps it. */
+export type ThreadBlob = {
+  sha256: string
+  mediaType: string
+  bytes: Uint8Array
+  name?: string
+  kind: 'image' | 'file' | 'tool-result' | 'run-changes'
+}
+
+/** The workspace's storage is full: the threads' images and files stay on this device. */
+export class ThreadStorageFullError extends Error {
+  constructor() {
+    super('The workspace has no storage left for the threads’ images')
+    this.name = 'ThreadStorageFullError'
+  }
+}
+
+/**
+ * A Cloud document's store for its threads' images and files: an editor keeps what the threads
+ * add, and anyone in the room loads what they name. `store` rejects with `ThreadStorageFullError`
+ * once the workspace's storage is full.
+ */
+export type ThreadBlobStore = {
+  canStore: boolean
+  store(blobs: readonly ThreadBlob[]): Promise<void>
+  load(sha256: readonly string[]): Promise<ReadonlyMap<string, Uint8Array>>
 }
 
 /** What threads need to know of Cloud's documents. */

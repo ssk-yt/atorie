@@ -1,6 +1,8 @@
 import { groupBy, limitAsync } from 'es-toolkit'
+import { fromUint8Array } from 'js-base64'
 
 import {
+  CloudAPIError,
   cloudChecksum,
   uploadCloudImages,
   type CloudAPIClient,
@@ -14,6 +16,7 @@ import {
 
 import type { RoomImageStore } from '@/app/collab/images'
 import { storageFetch } from '@/app/integrations/storage/s3/fetch'
+import { ThreadStorageFullError, type ThreadBlobStore } from '@/app/threads/live/access'
 
 const IMAGE_LOAD_CONCURRENCY = 6
 
@@ -84,5 +87,60 @@ export function sharedCloudRoomImages(
     store: async () => new Map(),
     load: (refs) =>
       loadLinked(refs, (checksums) => client.getSharedImageLinks(shareId, share, checksums))
+  }
+}
+
+/** A SHA-256 in hex, as threads name their blobs, in base64, as Cloud names stored objects. */
+function cloudChecksumOfHex(hex: string): string {
+  const bytes = new Uint8Array(hex.length / 2)
+  for (let index = 0; index < bytes.length; index++)
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16)
+  return fromUint8Array(bytes)
+}
+
+/**
+ * A Cloud document's threads' images and files (fork, docs/06 §1.3): kept in its workspace beside
+ * the design's images, through the same uploads, and recorded as the threads', so the cleanup of
+ * images no revision uses leaves them; read back by checksum.
+ */
+export function cloudThreadBlobs(
+  client: Pick<
+    CloudAPIClient,
+    'requestImageUploads' | 'commitImageUploads' | 'getImageLinks' | 'keepThreadAttachments'
+  >,
+  documentId: string,
+  canStore: boolean
+): ThreadBlobStore {
+  return {
+    canStore,
+    async store(blobs) {
+      if (!canStore || blobs.length === 0) return
+      const named = blobs.map((blob) => ({ ...blob, checksum: cloudChecksumOfHex(blob.sha256) }))
+      try {
+        await uploadCloudImages({
+          cloud: client,
+          documentId,
+          images: named,
+          objectFetch: storageFetch
+        })
+      } catch (error) {
+        if (error instanceof CloudAPIError && error.code === 'storage_quota_exceeded')
+          throw new ThreadStorageFullError()
+        throw error
+      }
+      await client.keepThreadAttachments(
+        documentId,
+        named.map((blob) => ({
+          checksum: blob.checksum,
+          kind: blob.kind,
+          mediaType: blob.mediaType,
+          ...(blob.name ? { name: blob.name } : {})
+        }))
+      )
+    },
+    async load(hashes) {
+      const refs = hashes.map((hex) => ({ name: hex, ref: cloudChecksumOfHex(hex) }))
+      return loadLinked(refs, (checksums) => client.getImageLinks(documentId, checksums))
+    }
   }
 }

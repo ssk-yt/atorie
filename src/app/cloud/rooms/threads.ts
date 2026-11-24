@@ -6,10 +6,11 @@ import { COLLAB_ACTIONS, RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
 
 import { connectCollabRoom } from '@/app/collab/room/connection'
 import type { EditorStore } from '@/app/editor/session'
-import type { ThreadsRoomLink } from '@/app/threads/live/access'
+import type { ThreadBlobStore, ThreadsRoomLink } from '@/app/threads/live/access'
 
 import { isCloudBinding } from '../documents/status'
 import { cloudShareTarget } from '../sharing/document'
+import { cloudThreadBlobs } from './images'
 import { cloudRelayTransport } from './live'
 import { onceOnServer } from './upload'
 
@@ -62,7 +63,13 @@ export async function joinCloudThreadsRoom(
   connection.onPeerLeave((peerId) => {
     if (peerId === RELAY_SERVER_PEER) step(false)
   })
+  const blobs: ThreadBlobStore = cloudThreadBlobs(
+    target.client,
+    binding.documentId,
+    first.permission === 'edit'
+  )
   return {
+    blobs,
     leave: () => void connection.room.leave(),
     stream: connection.room.makeAction(COLLAB_ACTIONS.threadStream),
     onStep(listener) {

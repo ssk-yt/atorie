@@ -29,7 +29,7 @@ import {
 
 import { isCloudDocument, threadsAllowedIn } from './access'
 import { keepConfig, showAgents } from './agents'
-import { blobURL } from './blobs'
+import { blobURL, whenBlobsChange } from './blobs'
 import { displayLines, toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
@@ -266,6 +266,7 @@ function openRoom(documentId: string | null) {
   const showing = useActiveEditorStoreRef().value
   if (showing && isCloudDocument(showing)) awaitStep(documentId)
   const stopRefreshing = opened.observe(refresh)
+  const stopBlobs = whenBlobsChange(refresh)
   let stopMirroring: (() => void) | null = null
   let stopKeeping: (() => void) | null = null
   let stopConfig: (() => void) | null = null
@@ -273,6 +274,7 @@ function openRoom(documentId: string | null) {
   stopObserving = () => {
     forgetStep(documentId)
     stopRefreshing()
+    stopBlobs()
     stopMirroring?.()
     stopKeeping?.()
     stopConfig?.()
