@@ -48,9 +48,29 @@ export function createWarms(deps: {
   const warms = new Map<string, Warm>()
   const focus = new Map<string, { open: boolean; visible: boolean; focused: boolean }>()
   const grace = { ...GRACE_MS, ...options.grace }
+  /** CLIs starting now, so typing and sending at once start one, not two that both stay up. */
+  const opening = new Map<string, Promise<Warm>>()
+
+  /** Starts a thread's CLI, or joins the start already under way for it. */
+  async function openWarm(
+    documentId: string,
+    record: ThreadRecord,
+    agent: AgentDef,
+    settings: RunSettings | undefined
+  ): Promise<Warm> {
+    const pending = opening.get(record.id)
+    if (pending) return pending
+    const started = startWarm(documentId, record, agent, settings)
+    opening.set(record.id, started)
+    try {
+      return await started
+    } finally {
+      opening.delete(record.id)
+    }
+  }
 
   /** Starts a thread's CLI, resuming its session from the shared transcript. */
-  async function openWarm(
+  async function startWarm(
     documentId: string,
     record: ThreadRecord,
     agent: AgentDef,
@@ -170,7 +190,8 @@ export function createWarms(deps: {
   ): Promise<{ warm: Warm; fallbackFrom: string | null }> {
     const wanted = settingsFor(settings, record, agent)
     const { model, effort, fallbackFrom } = await deps.runModel(wanted.model, wanted.effort)
-    let warm = warms.get(record.id)
+    // One starting as someone typed is the one to use, once it is up.
+    let warm = warms.get(record.id) ?? (await opening.get(record.id)?.catch(() => undefined))
     if (warm && (warm.closed || warm.documentId !== documentId || warm.effort !== effort)) {
       await closeWarm(warm)
       warm = undefined

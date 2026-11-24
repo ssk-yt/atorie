@@ -1,4 +1,4 @@
-import { AppClosedError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import { LOCK_SETTLE_MS, TAKEOVER_AFTER_MS } from '#threads/protocol/locks'
 import {
   type AgentDef,
@@ -10,14 +10,12 @@ import {
   type ThreadsCreateParams,
   type ThreadsSendParams,
   type ThreadsTakeoverParams,
-  type ThreadRunner,
   type Via
 } from '#threads/protocol/schema'
 import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
 import * as v from 'valibot'
 
 import { composeMessage } from './attachments'
-import type { DocumentChannel } from './context'
 import { keep, rateLimitParams } from './events'
 import { newRunId } from './ids'
 import { createLocks, type Peer } from './locks'
@@ -84,75 +82,24 @@ export function createThreadService(options: ThreadServiceOptions) {
     timeoutMs: options.permissionTimeoutMs
   })
   const { rememberedFor, remember } = rememberedTools(store)
-  const records = createRecords({ channel: options.channel, broadcast })
-  const { channelOf, readThread, readAgent, patch, setState } = records
-  const ownsPeer = options.ownsPeer ?? ((peer: string) => peer === options.peer.peer)
+  const records = createRecords({
+    channel: options.channel,
+    broadcast,
+    awaitChannel: options.awaitChannel,
+    outOfStep: options.outOfStep
+  })
+  const { channelOf, followingChannel, readThread, readAgent, patch, setState } = records
   const locks = createLocks({
     records,
-    ownsPeer,
+    broadcast,
+    ownsPeer: options.ownsPeer ?? ((peer: string) => peer === options.peer.peer),
+    stopRun(threadId) {
+      requests.cancel(threadId)
+      void runs.get(threadId)?.handle?.interrupt()
+    },
     takeoverAfterMs: options.takeoverAfterMs ?? TAKEOVER_AFTER_MS,
     lockSettleMs: options.lockSettleMs ?? LOCK_SETTLE_MS
   })
-
-  /**
-   * The document's data through whichever tab has it open when asked (03 §2.1): a run outlives
-   * the tab it started from, as when that tab reloads. A request that tab never answered goes once
-   * more to the next.
-   */
-  function followingChannel(documentId: string): DocumentChannel {
-    const current = async () => {
-      const channel = options.channel(documentId)
-      if (channel) return channel
-      if (!options.awaitChannel) return channelOf(documentId)
-      return options.awaitChannel(documentId)
-    }
-    return {
-      async request(method, params) {
-        try {
-          return await (await current()).request(method, params)
-        } catch (error) {
-          if (!(error instanceof AppClosedError)) throw error
-          return (await current()).request(method, params)
-        }
-      }
-    }
-  }
-
-  /**
-   * Gives up the turn's run (03 §2.7): someone else holds the lock now (`by`), or no tab could
-   * write for too long (null). It stops, and what it writes from here is dropped.
-   */
-  function loseLock(warm: Warm, turn: Turn, by: ThreadRunner | null) {
-    if (turn.lost) return
-    turn.lost = by ? 'taken' : 'appGone'
-    const { documentId, threadId } = warm
-    log(threadId, by ? `lock taken by ${by.user}: stopping` : 'no tab came back: stopping')
-    broadcast({
-      method: 'thread.lockLost',
-      params: {
-        documentId,
-        threadId,
-        runId: turn.runId,
-        by: by && { peer: by.peer, user: by.user }
-      }
-    })
-    requests.cancel(threadId)
-    void runs.get(threadId)?.handle?.interrupt()
-  }
-
-  /**
-   * Whether the turn still holds its thread's lock, read again before it writes or uses a tool
-   * (03 §2.7): it stops at once when another machine took the thread, or won it at the same time.
-   */
-  async function holdsLock(warm: Warm): Promise<boolean> {
-    const turn = warm.turn
-    if (!turn) return true
-    if (turn.lost) return false
-    const record = await readThread(warm.channel, warm.documentId, warm.threadId).catch(() => null)
-    if (!record || locks.mine(record.runner)) return true
-    if (record.runner) loseLock(warm, turn, record.runner)
-    return false
-  }
 
   /** A usage limit changed: the panel shows it, and a spent one holds new runs (02 §2.2). */
   function noteLimit(report: RateLimitReport) {
@@ -163,7 +110,10 @@ export function createThreadService(options: ThreadServiceOptions) {
   const io = createProcessIO({
     broadcast,
     records,
-    holdsLock: (warm) => holdsLock(warm),
+    holdsLock: (warm) => locks.holdsLock(warm),
+    lockLost(warm, by) {
+      if (warm.turn) locks.loseLock(warm, warm.turn, by, 'taken')
+    },
     requests,
     rememberedIn: rememberedFor,
     remember,
@@ -210,11 +160,16 @@ export function createThreadService(options: ThreadServiceOptions) {
     const from = how.via && { author, ...how.via }
     const composed = await composeMessage(message, { cwd: warm.cwd, ...warm.io, from })
     await patch(channel, documentId, record.id, {
-      runner: { peer: how.who.peer, user: how.who.user, since: new Date().toISOString() },
+      runner: {
+        peer: how.who.peer,
+        user: how.who.user,
+        since: new Date().toISOString(),
+        run: runId
+      },
       sessions: { ...record.sessions, claude: { id: warm.sessionId } },
       settings: { ...record.settings, ...settings }
     })
-    await setState(channel, documentId, record.id, 'active')
+    await setState(channel, documentId, record.id, 'active', undefined, { run: runId })
     if (fallbackFrom) await noteFallback(warm, runId, fallbackFrom)
     broadcast({
       method: 'run.started',
@@ -258,10 +213,11 @@ export function createThreadService(options: ThreadServiceOptions) {
 
   async function finish(warm: Warm, runId: string, outcome: RunResult) {
     log(warm.threadId, `turn ${runId} ended: ${outcome.result}`)
-    const started = warm.turn?.started ?? Date.now()
-    const lost = warm.turn?.lost
+    const turn = warm.turn
+    const started = turn?.started ?? Date.now()
+    const lost = turn?.lost
     warm.turn = null
-    const { channel, documentId, threadId } = warm
+    const { documentId, threadId } = warm
     runs.delete(threadId)
     requests.cancel(threadId)
     scheduler.release(threadId)
@@ -286,19 +242,47 @@ export function createThreadService(options: ThreadServiceOptions) {
         error: outcome.error
       }
     })
+    // The lock is someone else's now, or no tab can write: the record is not this run's to end.
+    if (!lost) await endRecord(warm, turn, runId, outcome)
+
+    next?.()
+  }
+
+  /**
+   * Records how the run ended and lets its lock go, unless another machine took the thread while
+   * it ended: then the run yields, as one that lost its lock on the way (03 §2.7).
+   */
+  async function endRecord(warm: Warm, turn: Turn | null, runId: string, outcome: RunResult) {
+    const { channel, documentId, threadId } = warm
+    const yieldTo = (by: Peer | null) => {
+      void closeWarm(warm)
+      if (turn) locks.loseLock(warm, turn, by, 'taken')
+    }
     try {
-      // The lock is someone else's now, or no tab can write: the record is not this run's to end.
-      const record = lost ? null : await readThread(channel, documentId, threadId).catch(() => null)
-      if (!lost && locks.mine(record?.runner)) {
-        // The agent may have said it waits on the person (`set_thread_summary`).
-        const state = outcome.result === 'error' ? 'error' : (record?.endState ?? 'complete')
-        await patch(channel, documentId, threadId, {}, ['runner', 'endState'])
-        await setState(channel, documentId, threadId, state, outcome.error)
+      const record = await readThread(channel, documentId, threadId).catch(() => null)
+      if (record && record.runner?.run !== runId) {
+        yieldTo(record.runner ?? null)
+        return
       }
+      // The agent may have said it waits on the person (`set_thread_summary`).
+      const state = outcome.result === 'error' ? 'error' : (record?.endState ?? 'complete')
+      await setState(channel, documentId, threadId, state, outcome.error, {
+        clear: ['runner', 'endState'],
+        run: runId
+      })
     } catch (error) {
+      if (error instanceof RPCError && error.code === RPC_ERROR.locked) {
+        const held = v.safeParse(lockedDataSchema, error.data)
+        yieldTo(held.success ? held.output.runner : null)
+        return
+      }
+      // No tab came back to write the end: settled when one does, as for a run stopped meanwhile.
+      if (error instanceof RPCError && error.code === RPC_ERROR.badState && turn) {
+        locks.loseLock(warm, turn, null, 'appGone')
+        return
+      }
       process.stderr.write(`[threads] could not record the end of ${threadId}: ${String(error)}\n`)
     }
-    next?.()
   }
 
   /** A run that failed before its turn could start. */
@@ -513,19 +497,20 @@ export function createThreadService(options: ThreadServiceOptions) {
     appGone(documentId: string) {
       for (const warm of warms.values()) {
         if (warm.documentId !== documentId) continue
-        if (warm.turn) {
-          locks.noteStale(documentId, warm.threadId)
-          loseLock(warm, warm.turn, null)
-        } else void closeWarm(warm)
+        if (warm.turn) locks.loseLock(warm, warm.turn, null, 'appGone')
+        else void closeWarm(warm)
       }
       for (const active of runs.values())
         if (active.documentId === documentId && !active.handle) active.cancel()
     },
 
-    /** A tab has the document open again: locks left from runs that stopped go. */
+    /**
+     * A tab has the document open again, in step with the room: what runs that stopped meanwhile
+     * left is settled (`releaseStale`).
+     */
     async tabReturned(documentId: string) {
-      const channel = options.channel(documentId)
-      if (channel) await locks.releaseStale(channel, documentId, (id) => runs.has(id))
+      const channel = followingChannel(documentId)
+      await locks.releaseStale(channel, documentId, (id) => runs.has(id))
     },
 
     /** The skills an agent can be given (03 §2.4 `skills.list`). */

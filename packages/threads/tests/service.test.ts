@@ -380,3 +380,33 @@ describe('attachments', () => {
     expect(resumed).toContain(big)
   })
 })
+
+describe('one CLI per thread', () => {
+  test('typing and sending at once start one process, not two', async () => {
+    const minute = 60_000
+    const { notifications, opened, service } = setup(undefined, {
+      grace: { visible: minute, hidden: minute, closed: minute }
+    })
+    await service.create({
+      documentId: DOC,
+      id: ID,
+      agent: AGENT.id,
+      anchors: [],
+      origin: { kind: 'user', by: 'sskyt' },
+      title: 'Button',
+      author: 'sskyt',
+      firstMessage: { text: 'first' }
+    })
+    await settle(notifications)
+    // Its CLI ends, so the next one starts afresh.
+    await service.rewind(ID)
+    const before = opened.length
+    await Promise.all([
+      service.typing({ documentId: DOC, id: ID, typing: true }),
+      service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'second' } })
+    ])
+    await settle(notifications, 2)
+    expect(opened.length).toBe(before + 1)
+    await service.closeAll()
+  })
+})

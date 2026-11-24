@@ -78,16 +78,20 @@ const RUN_ID = /^r_[0-9a-f]{8}$/
 const AGENT_ID = /^a_[0-9a-f]{8}$/
 const shortText = (max: number) => v.pipe(v.string(), v.maxLength(max))
 
-/** A thread's lock as its record holds it (04 §1.2 `runner`). */
+export const threadIdSchema = v.pipe(v.string(), v.regex(THREAD_ID))
+export const runIdSchema = v.pipe(v.string(), v.regex(RUN_ID))
+
+/**
+ * A thread's lock as its record holds it (04 §1.2 `runner`): the page that holds it, and the run
+ * it holds it for, so a run tells its own lock from a later one of the same page's.
+ */
 export const runnerSchema = v.object({
   peer: shortText(128),
   user: shortText(128),
-  since: v.string()
+  since: v.string(),
+  run: v.optional(runIdSchema)
 })
 export type ThreadRunner = v.InferOutput<typeof runnerSchema>
-
-export const threadIdSchema = v.pipe(v.string(), v.regex(THREAD_ID))
-export const runIdSchema = v.pipe(v.string(), v.regex(RUN_ID))
 export const agentIdSchema = v.pipe(v.string(), v.regex(AGENT_ID))
 
 export const threadStateSchema = v.picklist([
@@ -138,6 +142,11 @@ export const threadRecordSchema = v.object({
   stateReason: v.optional(shortText(200)),
   origin: threadOriginSchema,
   runner: v.optional(runnerSchema),
+  /**
+   * The last takeover (03 §2.7): the run it was taken from, and the last line the machine that
+   * took it had, so the run's own machine drops what it wrote after that once it is back.
+   */
+  takenOver: v.optional(v.object({ run: runIdSchema, after: v.optional(shortText(128)) })),
   cli: cliNameSchema,
   settings: runSettingsSchema,
   sessions: v.object({
@@ -182,7 +191,9 @@ export const threadPatchParamsSchema = v.object({
   documentId: shortText(128),
   id: threadIdSchema,
   patch: threadPatchSchema,
-  clear: v.optional(v.array(threadClearableSchema), [])
+  clear: v.optional(v.array(threadClearableSchema), []),
+  /** Written only while this run holds the thread's lock; otherwise refused with `-32006`. */
+  run: v.optional(runIdSchema)
 })
 
 /** The most one transcript line may hold; larger tool results go out as blobs (06 §1.4). */
@@ -236,11 +247,30 @@ export const transcriptLineSchema = v.object({
    */
   notice: v.optional(
     v.variant('kind', [
-      v.object({ kind: v.literal('modelFallback'), from: shortText(128), to: shortText(128) })
+      v.object({ kind: v.literal('modelFallback'), from: shortText(128), to: shortText(128) }),
+      // A person's message whose run stopped before the CLI took it in: shown as theirs, never
+      // part of the CLI's session (01 FR-H11).
+      v.object({ kind: v.literal('unanswered') })
     ])
   )
 })
 export type TranscriptLine = v.InferOutput<typeof transcriptLineSchema>
+
+/** `data.lines.append`: `run`, as for a patch, writes only while that run holds the lock. */
+export const linesAppendParamsSchema = v.object({
+  documentId: shortText(128),
+  threadId: threadIdSchema,
+  lines: v.array(transcriptLineSchema),
+  run: v.optional(runIdSchema)
+})
+
+/** `data.lines.lost`: a run that lost its lock drops its lines after `after` (03 §2.7). */
+export const linesLostParamsSchema = v.object({
+  documentId: shortText(128),
+  threadId: threadIdSchema,
+  runId: runIdSchema,
+  after: v.optional(shortText(128))
+})
 
 /**
  * One run of a thread (04 §1.4), as the threads share it. What it changed in the document is

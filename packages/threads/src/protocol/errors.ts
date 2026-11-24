@@ -16,7 +16,9 @@ export const RPC_ERROR = {
   notRevertable: -32010,
   protocolMismatch: -32011,
   noEditPermission: -32012,
-  agentMissing: -32013
+  agentMissing: -32013,
+  /** The app's copy of the threads is not in step with the room now: retry once it is. */
+  outOfStep: -32014
 } as const
 
 /** An error a method handler throws to answer with a JSON-RPC error instead of a crash. */

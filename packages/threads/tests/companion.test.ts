@@ -142,3 +142,25 @@ describe('the Companion and its tabs', () => {
     await c.close()
   })
 })
+
+describe('a run that ends while its tab is out of step', () => {
+  test("is settled once the tab is back: the person's message stays and the lock goes", async () => {
+    const app = fakeApp()
+    // The CLI writes nothing until its reply is done, as Claude Code may.
+    const { companion: c, join } = companion(app, () => [{ say: 'one two three four' }])
+    const first = tab(app)
+    await join(first, 'page-1')
+    await c.methods.get('threads.create')?.(createParams, first)
+    await until(() => !!app.threads.get(ID)?.runner)
+    app.step.out = true
+    // Thirty milliseconds out of step: what waited is given up.
+    await until(() => first.notes.some((note) => note.method === 'thread.lockLost'))
+    app.step.out = false
+    await c.methods.get('threads.subscribe')?.({ documentId: DOC }, first)
+    await until(() => !app.threads.get(ID)?.runner)
+    expect(app.threads.get(ID)?.stateReason).toBe(RUNNER_LOST)
+    const people = (app.lines.get(ID) ?? []).filter((line) => line.author === 'sskyt')
+    expect(people).toHaveLength(1)
+    await c.close()
+  })
+})

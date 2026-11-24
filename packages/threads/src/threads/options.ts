@@ -35,6 +35,11 @@ export interface ThreadServiceOptions {
    * no tab fails at once.
    */
   awaitChannel?(documentId: string): Promise<DocumentChannel>
+  /**
+   * The document's tab said its threads are not in step with the room (`-32014`): what waits on it
+   * waits for a tab back in step, as for one that left.
+   */
+  outOfStep?(documentId: string): void
   /** How long a runner must be silent before its thread may be taken over; tests shorten it. */
   takeoverAfterMs?: number
   /** How long a takeover waits for the room to sync; tests shorten it. */

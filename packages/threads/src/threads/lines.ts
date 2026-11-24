@@ -102,3 +102,27 @@ export function noticeLine(
     notice
   }
 }
+
+/**
+ * A person's message whose run stopped before its line was shared (01 FR-H11): it stays in the
+ * conversation as theirs, but never in the CLI's session, so whoever goes on is not misled.
+ */
+export function unansweredLine(
+  cli: CLIName,
+  runId: string,
+  person: { author: string; message: OutgoingMessage; via?: Via; at: number }
+): TranscriptLine {
+  const line: TranscriptLine = {
+    uuid: crypto.randomUUID(),
+    cli,
+    type: 'user',
+    runId,
+    author: person.author,
+    attachments: person.message,
+    ts: new Date(person.at).toISOString(),
+    raw: '{"type":"system"}',
+    notice: { kind: 'unanswered' }
+  }
+  if (person.via) line.via = person.via
+  return line
+}

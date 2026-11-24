@@ -1,4 +1,4 @@
-import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { AppClosedError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   agentDefSchema,
   threadRecordSchema,
@@ -11,6 +11,9 @@ import * as v from 'valibot'
 
 import type { DocumentChannel } from './context'
 
+/** What a write removes, and the run it is written for (`run`: only while it holds the lock). */
+export type WriteOptions = { clear?: ThreadClearable[]; run?: string }
+
 /**
  * The shared thread data as the Companion reaches it: through the tab that writes a document's
  * data (03 §2.5 `data.*`). A state change also goes to every tab at once (`thread.state`).
@@ -18,11 +21,45 @@ import type { DocumentChannel } from './context'
 export function createRecords(options: {
   channel(documentId: string): DocumentChannel | null
   broadcast(notification: ThreadNotification): void
+  /** A tab with the document open, once one is; without it, a write with no tab fails at once. */
+  awaitChannel?(documentId: string): Promise<DocumentChannel>
+  /** The document's tab said its threads are not in step with the room (`-32014`). */
+  outOfStep?(documentId: string): void
 }) {
   function channelOf(documentId: string): DocumentChannel {
     const channel = options.channel(documentId)
     if (!channel) throw new RPCError(RPC_ERROR.badState, 'No tab has this document open')
     return channel
+  }
+
+  /**
+   * The document's data through whichever tab has it open when asked (03 §2.1): a run outlives
+   * the tab it started from, as when that tab reloads. A request a closing tab never answered
+   * goes once more to the next, and one a tab out of step with the room refused waits until it is
+   * back in step, then goes again, as it carries what it may write (`run`).
+   */
+  function followingChannel(documentId: string): DocumentChannel {
+    const current = async () => {
+      const channel = options.channel(documentId)
+      if (channel) return channel
+      if (!options.awaitChannel) return channelOf(documentId)
+      return options.awaitChannel(documentId)
+    }
+    return {
+      async request(method, params) {
+        let closed = false
+        for (;;) {
+          try {
+            return await (await current()).request(method, params)
+          } catch (error) {
+            const stepped = error instanceof RPCError && error.code === RPC_ERROR.outOfStep
+            if (stepped && options.outOfStep) options.outOfStep(documentId)
+            else if (error instanceof AppClosedError && !closed) closed = true
+            else throw error
+          }
+        }
+      }
+    }
   }
 
   async function readThread(channel: DocumentChannel, documentId: string, id: string) {
@@ -41,15 +78,19 @@ export function createRecords(options: {
     return parsed.output.agent
   }
 
+  /**
+   * Sets `values` and removes `clear`. With `run`, only while that run holds the thread's lock:
+   * the app refuses it otherwise (`-32006`), deciding on the room as it is when it writes.
+   */
   async function patch(
     channel: DocumentChannel,
     documentId: string,
     id: string,
     values: ThreadPatch,
-    clear: ThreadClearable[] = []
+    { clear = [], run }: WriteOptions = {}
   ) {
     const patched: ThreadPatch = { ...values, updatedAt: new Date().toISOString() }
-    await channel.request('data.thread.patch', { documentId, id, patch: patched, clear })
+    await channel.request('data.thread.patch', { documentId, id, patch: patched, clear, run })
   }
 
   function setState(
@@ -57,14 +98,22 @@ export function createRecords(options: {
     documentId: string,
     threadId: string,
     state: ThreadRecord['state'],
-    reason?: string
+    reason?: string,
+    { clear = [], run }: WriteOptions = {}
   ) {
     options.broadcast({ method: 'thread.state', params: { documentId, threadId, state, reason } })
-    if (reason) return patch(channel, documentId, threadId, { state, stateReason: reason })
-    return patch(channel, documentId, threadId, { state }, ['stateReason'])
+    if (reason)
+      return patch(channel, documentId, threadId, { state, stateReason: reason }, { clear, run })
+    return patch(
+      channel,
+      documentId,
+      threadId,
+      { state },
+      { clear: [...clear, 'stateReason'], run }
+    )
   }
 
-  return { channelOf, readThread, readAgent, patch, setState }
+  return { channelOf, followingChannel, readThread, readAgent, patch, setState }
 }
 
 export type Records = ReturnType<typeof createRecords>

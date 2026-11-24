@@ -13,6 +13,8 @@ export {
   agentDefSchema,
   agentIdSchema,
   documentPermissionSchema,
+  linesAppendParamsSchema,
+  linesLostParamsSchema,
   peerSilenceResultSchema,
   runnerSchema,
   threadsTakeoverParamsSchema,

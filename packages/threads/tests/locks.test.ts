@@ -274,3 +274,127 @@ describe('a run whose tab goes away (03 §2.1)', () => {
     expect(app.threads.get(ID)?.stateReason).toBe(RUNNER_LOST)
   })
 })
+
+describe('a run whose machine was away (03 §2.1, §2.7)', () => {
+  const slowLines: Script = () => [
+    { say: 'one two three four five six seven eight nine ten eleven twelve' },
+    { say: 'And a last word.' }
+  ]
+
+  test('stops writing once its lock is gone, even when no one holds it now', async () => {
+    const app = fakeApp()
+    const a = machine(app, A, slowLines)
+    await start(a.service)
+    await until(() => (app.lines.get(ID)?.length ?? 0) >= 1)
+    const runId = app.threads.get(ID)?.runner?.run
+    if (!runId) throw new Error('no run')
+    // Another machine took it over and its own run has ended since: the lock is no one's.
+    const record = app.threads.get(ID)
+    if (!record) throw new Error('no record')
+    const { runner: _gone, ...rest } = record
+    app.threads.set(ID, { ...rest, state: 'complete', takenOver: { run: runId } })
+
+    await until(() => ended(a.notifications))
+    expect(a.notifications.some((n) => n.method === 'thread.lockLost')).toBe(true)
+    expect(app.threads.get(ID)?.state).toBe('complete')
+    expect(app.threads.get(ID)?.runner).toBeUndefined()
+    expect((app.lines.get(ID) ?? []).some((line) => line.raw.includes('a last word'))).toBe(false)
+  })
+
+  test('drops what it wrote after the last line the taker had, keeping the message', async () => {
+    const app = fakeApp()
+    const a = machine(app, A, slowLines)
+    await start(a.service, 'count')
+    await until(() => (app.lines.get(ID)?.length ?? 0) >= 1)
+    const seen = app.lines.get(ID) ?? []
+    const runId = app.threads.get(ID)?.runner?.run
+    const after = seen.at(-1)?.uuid
+    if (!runId || !after) throw new Error('no run')
+    // What A wrote while out of touch, merged in after B took the thread over at `after`.
+    const unseen = {
+      ...seen[0],
+      uuid: crypto.randomUUID(),
+      author: undefined,
+      type: 'assistant' as const
+    }
+    app.lines.set(ID, [...seen, unseen])
+    const record = app.threads.get(ID)
+    if (!record) throw new Error('no record')
+    app.threads.set(ID, {
+      ...record,
+      runner: { ...B, since: new Date().toISOString() },
+      takenOver: { run: runId, after }
+    })
+
+    await until(() => ended(a.notifications))
+    await until(() => !(app.lines.get(ID) ?? []).some((line) => line.uuid === unseen.uuid))
+    const kept = app.lines.get(ID) ?? []
+    expect(kept.map((line) => line.uuid)).toEqual(seen.map((line) => line.uuid))
+    expect(kept.find((line) => line.author === 'sskyt')?.notice).toBeUndefined()
+    expect(app.threads.get(ID)?.runner?.peer).toBe(B.peer)
+  })
+
+  test('waits while its tab is out of step, then finds the thread taken and stops', async () => {
+    const app = fakeApp()
+    let away = false
+    const back = Promise.withResolvers<DocumentChannel>()
+    const a = machine(app, A, slowLines, {
+      channel: () => (away ? null : app.channel),
+      outOfStep: () => {
+        away = true
+      },
+      awaitChannel: () => back.promise
+    })
+    await start(a.service)
+    await until(() => (app.lines.get(ID)?.length ?? 0) >= 1)
+    const before = app.lines.get(ID)?.length ?? 0
+    app.step.out = true
+    await until(() => away)
+    // Meanwhile another machine takes the thread; then the tab is back in step.
+    const record = app.threads.get(ID)
+    if (!record) throw new Error('no record')
+    app.threads.set(ID, { ...record, runner: { ...B, since: new Date().toISOString() } })
+    app.step.out = false
+    away = false
+    back.resolve(app.channel)
+
+    await until(() => ended(a.notifications))
+    expect(a.notifications.find((n) => n.method === 'thread.lockLost')?.params).toMatchObject({
+      by: { peer: B.peer }
+    })
+    expect(app.lines.get(ID)?.length).toBe(before)
+    expect(app.threads.get(ID)?.runner?.peer).toBe(B.peer)
+  })
+
+  test("keeps the person's message when the run stops before the CLI wrote it", async () => {
+    const app = fakeApp()
+    let tab: DocumentChannel | null = app.channel
+    const never = Promise.withResolvers<DocumentChannel>()
+    never.promise.catch(() => undefined)
+    const a = machine(app, A, slowLines, {
+      // The CLI takes its time to start, as Claude Code does: nothing of the turn is written yet.
+      runner: scriptedRunner(slowLines, { stepMs: 5, startMs: 300 }),
+      channel: () => tab,
+      awaitChannel: () => never.promise
+    })
+    await start(a.service, 'make the button blue')
+    await until(() => !!app.threads.get(ID)?.runner?.run)
+    tab = null
+    a.service.appGone(DOC)
+    never.reject(new Error('gone'))
+    await until(() => ended(a.notifications))
+    expect(app.lines.get(ID) ?? []).toEqual([])
+
+    tab = app.channel
+    await a.service.tabReturned(DOC)
+    const kept = app.lines.get(ID) ?? []
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toMatchObject({
+      author: 'sskyt',
+      notice: { kind: 'unanswered' },
+      attachments: { text: 'make the button blue' }
+    })
+    expect(app.threads.get(ID)?.runner).toBeUndefined()
+    expect(app.threads.get(ID)?.stateReason).toBe(RUNNER_LOST)
+  })
+})

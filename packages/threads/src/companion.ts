@@ -106,6 +106,19 @@ export function createCompanion(options: CompanionOptions = {}) {
   >()
   const goneTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const gone = new Set<string>()
+  // Documents whose tab said its threads are out of step with the room (offline, or just woken):
+  // what they would write waits, as for a tab that left, until the tab subscribes again.
+  const outOfStep = new Set<string>()
+
+  /** The tab that writes a document's data now, if one is open and in step with the room. */
+  const writerOf = (documentId: string) =>
+    outOfStep.has(documentId) ? null : (writers.get(documentId) ?? null)
+
+  function wentOutOfStep(documentId: string) {
+    if (outOfStep.has(documentId)) return
+    outOfStep.add(documentId)
+    tabsLeft(documentId)
+  }
 
   function awaitChannel(documentId: string): Promise<DocumentChannel> {
     if (gone.has(documentId))
@@ -137,6 +150,7 @@ export function createCompanion(options: CompanionOptions = {}) {
     clearTimeout(goneTimers.get(documentId))
     goneTimers.delete(documentId)
     gone.delete(documentId)
+    outOfStep.delete(documentId)
     const waiting = tabWaiters.get(documentId) ?? []
     tabWaiters.delete(documentId)
     for (const waiter of waiting) waiter.resolve(connection)
@@ -150,7 +164,7 @@ export function createCompanion(options: CompanionOptions = {}) {
   const service = options.runner
     ? createThreadService({
         runner: options.runner,
-        channel: (documentId) => writers.get(documentId) ?? null,
+        channel: writerOf,
         // A kept notification carries its number, for the tab to subscribe again from (03 §2.6).
         broadcast: (notification: ThreadNotification, seq?: number) => {
           const params = seq === undefined ? notification.params : { ...notification.params, seq }
@@ -169,6 +183,7 @@ export function createCompanion(options: CompanionOptions = {}) {
         },
         ownsPeer: (candidate) => ownPeers.has(candidate),
         awaitChannel,
+        outOfStep: wentOutOfStep,
         takeoverAfterMs: options.takeoverAfterMs,
         lockSettleMs: options.lockSettleMs
       })
@@ -230,6 +245,10 @@ export function createCompanion(options: CompanionOptions = {}) {
         if (!writers.has(documentId)) {
           writers.set(documentId, connection)
           tabCame(documentId, connection)
+        } else if (outOfStep.has(documentId)) {
+          // Its tab is back in step with the room: what waited goes now.
+          const writer = writers.get(documentId)
+          if (writer) tabCame(documentId, writer)
         }
         // A tab opened (or reloaded) while a run waits on the person still shows the box, and
         // the usage limits as last reported.

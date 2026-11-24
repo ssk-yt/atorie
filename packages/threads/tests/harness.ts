@@ -1,7 +1,9 @@
+import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
+  linesAppendParamsSchema,
+  linesLostParamsSchema,
   threadPatchParamsSchema,
   threadRecordSchema,
-  transcriptLineSchema,
   type AgentDef,
   type ThreadNotification,
   type ThreadRecord,
@@ -36,6 +38,15 @@ export const AGENT: AgentDef = {
   updatedAt: '2026-11-20T00:00:00.000Z'
 }
 
+/** What an app out of step with the room refuses: reading or writing what the lock guards. */
+const OUT_OF_STEP_METHODS = new Set([
+  'data.thread.read',
+  'data.thread.put',
+  'data.thread.patch',
+  'data.lines.append',
+  'data.lines.lost'
+])
+
 const documentParams = v.object({
   documentId: v.string(),
   id: v.optional(v.string()),
@@ -43,7 +54,59 @@ const documentParams = v.object({
 })
 const putParams = v.object({ record: threadRecordSchema })
 const blobParams = v.object({ sha256: v.string(), mediaType: v.string(), data: v.string() })
-const appendParams = v.object({ threadId: v.string(), lines: v.array(transcriptLineSchema) })
+
+/** Refuses a write for a run that no longer holds the thread's lock, as the app does. */
+function requireLock(record: ThreadRecord | undefined, run: string | undefined) {
+  if (run !== undefined && record?.runner?.run !== run)
+    throw new RPCError(RPC_ERROR.locked, 'Another run holds the lock', { runner: record?.runner })
+}
+
+/** `data.thread.patch`, refused for a run that no longer holds the lock. */
+function patchThread(threads: Map<string, ThreadRecord>, id: string, sent: unknown) {
+  const { patch, clear, run } = v.parse(threadPatchParamsSchema, sent)
+  const record = threads.get(id)
+  if (!record) return { ok: false }
+  requireLock(record, run)
+  const next: ThreadRecord = { ...record, ...patch }
+  for (const field of clear) Reflect.deleteProperty(next, field)
+  threads.set(id, next)
+  return { ok: true }
+}
+
+/** `data.lines.append`, refused for a run that lost the lock, and `data.lines.lost`. */
+function writeLines(
+  method: string,
+  sent: unknown,
+  threads: Map<string, ThreadRecord>,
+  lines: Map<string, TranscriptLine[]>
+) {
+  if (method === 'data.lines.lost') {
+    const lost = v.parse(linesLostParamsSchema, sent)
+    const kept = linesAfterLoss(lines.get(lost.threadId) ?? [], lost.runId, lost.after)
+    lines.set(lost.threadId, kept)
+    return { count: kept.length }
+  }
+  const appended = v.parse(linesAppendParamsSchema, sent)
+  requireLock(threads.get(appended.threadId), appended.run)
+  const list = lines.get(appended.threadId) ?? []
+  for (const line of appended.lines) list.push(line)
+  lines.set(appended.threadId, list)
+  return { count: list.length }
+}
+
+/** What a run that lost its lock leaves, as the app's room does (`data.lines.lost`). */
+export function linesAfterLoss(
+  lines: TranscriptLine[],
+  runId: string,
+  after: string | undefined
+): TranscriptLine[] {
+  const cut = after === undefined ? -1 : lines.findIndex((line) => line.uuid === after)
+  return lines.flatMap((line, index) => {
+    if (index <= cut || line.runId !== runId || line.notice) return [line]
+    if (line.author === undefined) return []
+    return [{ ...line, raw: '{"type":"system"}', notice: { kind: 'unanswered' as const } }]
+  })
+}
 
 /** The fake app's blobs, layers and comments, as `data.blob.*` and the readers answer. */
 function attachmentAnswer(
@@ -97,8 +160,12 @@ export function fakeApp() {
   const blobs = new Map<string, { mediaType: string; data: string }>()
   // How long each peer has been silent in the threads room, as `data.peer.silence` answers.
   const silence = new Map<string, number>()
+  // While set, the app's copy is out of step with the room and refuses what touches the lock.
+  const step = { out: false }
   const channel: DocumentChannel = {
     async request(method, params) {
+      if (step.out && OUT_OF_STEP_METHODS.has(method))
+        throw new RPCError(RPC_ERROR.outOfStep, 'Not in step with the threads room')
       // Serialized and read back, as the socket does: structuredClone would keep `undefined`.
       const sent = v.parse(v.pipe(v.string(), v.parseJson()), JSON.stringify(params))
       const { id = '', threadId = '' } = v.parse(documentParams, sent)
@@ -120,30 +187,19 @@ export function fakeApp() {
         }
         case 'data.thread.read':
           return { record: threads.get(id) ?? null }
-        case 'data.thread.patch': {
-          const { patch, clear } = v.parse(threadPatchParamsSchema, sent)
-          const record = threads.get(id)
-          if (!record) return { ok: false }
-          const next: ThreadRecord = { ...record, ...patch }
-          for (const field of clear) Reflect.deleteProperty(next, field)
-          threads.set(id, next)
-          return { ok: true }
-        }
+        case 'data.thread.patch':
+          return patchThread(threads, id, sent)
         case 'data.lines.load':
           return { lines: lines.get(threadId) ?? [] }
-        case 'data.lines.append': {
-          const appended = v.parse(appendParams, sent)
-          const list = lines.get(appended.threadId) ?? []
-          for (const line of appended.lines) list.push(line)
-          lines.set(appended.threadId, list)
-          return { count: list.length }
-        }
+        case 'data.lines.append':
+        case 'data.lines.lost':
+          return writeLines(method, sent, threads, lines)
         default:
           throw new Error(`unexpected ${method}`)
       }
     }
   }
-  return { threads, lines, blobs, silence, channel }
+  return { threads, lines, blobs, silence, step, channel }
 }
 
 export function setup(

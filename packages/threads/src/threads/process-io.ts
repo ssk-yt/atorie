@@ -1,11 +1,14 @@
-import type {
-  OutgoingMessage,
-  PermissionMode,
-  RunTrigger,
-  ThreadNotification,
-  ThreadRecord,
-  TranscriptLine,
-  Via
+import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import {
+  runnerSchema,
+  type OutgoingMessage,
+  type PermissionMode,
+  type RunTrigger,
+  type ThreadNotification,
+  type ThreadRecord,
+  type ThreadRunner,
+  type TranscriptLine,
+  type Via
 } from '#threads/protocol/schema'
 import type {
   PermissionDecision,
@@ -14,6 +17,7 @@ import type {
   RunUsage,
   SessionEntry
 } from '#threads/runners/types'
+import * as v from 'valibot'
 
 import { offloadEntry } from './blobs'
 import { nodeIdsOf, type documentIO, type DocumentChannel } from './context'
@@ -78,6 +82,8 @@ export function createProcessIO(options: {
   records: Records
   /** Whether the turn still holds its thread's lock; a turn that lost it stops (03 §2.7). */
   holdsLock(warm: Warm): Promise<boolean>
+  /** The app refused the turn's write: the lock is someone else's now (`by`), or no one's. */
+  lockLost(warm: Warm, by: ThreadRunner | null): void
   requests: PermissionRequests
   /** Tools allowed for the rest of a thread on this machine (03 §2.4 `remember: 'thread'`). */
   rememberedIn(threadId: string): ReadonlySet<string>
@@ -111,14 +117,19 @@ export function createProcessIO(options: {
         costUsd: usage.costUsd
       }
     })
-    void patch(warm.channel, documentId, threadId, { usage }).catch(() => undefined)
+    void patch(warm.channel, documentId, threadId, { usage }, { run: runId }).catch(() => undefined)
   }
 
   /** Says in the conversation that the run uses another model than the thread's (03 §2.4). */
   async function noteFallback(warm: Warm, runId: string, from: string) {
     const line = noticeLine('claude', runId, { kind: 'modelFallback', from, to: warm.model })
     const { documentId, threadId } = warm
-    await warm.channel.request('data.lines.append', { documentId, threadId, lines: [line] })
+    await warm.channel.request('data.lines.append', {
+      documentId,
+      threadId,
+      lines: [line],
+      run: runId
+    })
     options.broadcast({
       method: 'message.completed',
       params: { documentId, threadId, runId, line }
@@ -149,12 +160,16 @@ export function createProcessIO(options: {
     if (verdict.behavior !== 'ask') return verdict
     const tool = toolName.replace(OPENPENCIL_PREFIX, '')
     const reason = PERMISSION_REASON_PREFIX + tool
-    await setState(channel, documentId, threadId, 'awaitingInput', reason).catch(() => undefined)
     const runId = turn.runId
+    await setState(channel, documentId, threadId, 'awaitingInput', reason, { run: runId }).catch(
+      () => undefined
+    )
     const outcome = await requests.ask({ documentId, threadId, runId }, toolName, input, signal)
     // Back to work once nothing else in this run waits on the person.
     if (requests.waitingIn(threadId) === 0 && warm.turn?.runId === runId)
-      await setState(channel, documentId, threadId, 'active').catch(() => undefined)
+      await setState(channel, documentId, threadId, 'active', undefined, { run: runId }).catch(
+        () => undefined
+      )
     if (outcome.behavior === 'deny')
       return { behavior: 'deny', message: denialMessage(outcome, tool) }
     if (outcome.remember === 'thread') options.remember(threadId, toolName)
@@ -179,12 +194,24 @@ export function createProcessIO(options: {
     )
     warm.tip = shared.tip
     const lines = shared.lines
-    if (lines.some((line) => line.author !== undefined)) turn.humanPending = false
-    if (lines.length === 0) return
     // Lines of a turn that lost its lock are not shared: the thread goes on elsewhere.
-    if (!(await options.holdsLock(warm))) return
+    if (lines.length === 0 || turn.lost) return
     const { documentId, threadId } = warm
-    await warm.channel.request('data.lines.append', { documentId, threadId, lines })
+    try {
+      // The app takes them only while this run holds the lock, as the room is when it writes.
+      await warm.channel.request('data.lines.append', {
+        documentId,
+        threadId,
+        lines,
+        run: turn.runId
+      })
+    } catch (error) {
+      if (!(error instanceof RPCError) || error.code !== RPC_ERROR.locked) throw error
+      const held = v.safeParse(v.object({ runner: runnerSchema }), error.data)
+      options.lockLost(warm, held.success ? held.output.runner : null)
+      return
+    }
+    if (lines.some((line) => line.author !== undefined)) turn.humanPending = false
     for (const line of lines) {
       options.broadcast({
         method: 'message.completed',
