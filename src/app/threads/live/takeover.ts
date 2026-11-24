@@ -4,7 +4,7 @@ import { RPC_ERROR } from '@open-pencil/threads/protocol'
 
 import type { MockThread } from '@/app/threads/mock/store'
 
-import { noticeTakenOver } from './notices'
+import { noticeAccount, noticeTakenOver, roomAccountName } from './notices'
 import { companionFor, liveRoom } from './session'
 import { live } from './state'
 
@@ -21,6 +21,13 @@ export function refusedAsLocked(error: unknown): boolean {
   return v.is(lockedSchema, error)
 }
 
+/** In Cloud, who takes the thread: the account, and its name for the lock to show (03 §5.3). */
+function taker(): { account?: string; author?: string } {
+  const account = noticeAccount()
+  if (!account) return {}
+  return { account, author: roomAccountName() ?? undefined }
+}
+
 /**
  * Takes the thread over from a runner whose machine went silent (05 §9.3 「自分のマシンで続ける」):
  * the lock moves here, and the next message runs on this machine from the last recorded line.
@@ -33,7 +40,7 @@ export async function takeOverLive(thread: MockThread): Promise<void> {
   const client = await companionFor(documentId)
   if (!client) throw new Error('Companion に接続できません')
   try {
-    await client.request('threads.takeover', { documentId, id: thread.id, expected })
+    await client.request('threads.takeover', { documentId, id: thread.id, expected, ...taker() })
     noticeTakenOver(expected, liveRoom()?.thread(thread.id) ?? null)
   } catch (error) {
     const refused = v.safeParse(takeoverRefusedSchema, error)

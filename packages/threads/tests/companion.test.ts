@@ -97,6 +97,17 @@ describe('the Companion and its tabs', () => {
     await c.close()
   })
 
+  test('in Cloud, a lock names the account and its name, not the name the page took', async () => {
+    const app = fakeApp()
+    const { companion: c, call, join } = companion(app)
+    const first = tab(app)
+    await join(first, 'page-1')
+    await call('threads.create', { ...createParams, author: 'Tester', account: 'account-1' }, first)
+    await until(() => !!app.threads.get(ID)?.runner)
+    expect(app.threads.get(ID)?.runner).toMatchObject({ user: 'Tester', account: 'account-1' })
+    await c.close()
+  })
+
   test('a run stops when no tab of its document comes back, and its lock goes later', async () => {
     const app = fakeApp()
     const { companion: c, join } = companion(app, () => [

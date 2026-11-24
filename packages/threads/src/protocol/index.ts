@@ -23,9 +23,7 @@ export {
   documentPermissionSchema,
   linesAppendParamsSchema,
   linesLostParamsSchema,
-  peerSilenceResultSchema,
   runnerSchema,
-  threadsTakeoverParamsSchema,
   cliNameSchema,
   outgoingMessageSchema,
   commentQuoteSchema,
@@ -77,7 +75,6 @@ export {
   type ThreadState,
   type ThreadsCreateParams,
   type ThreadsSendParams,
-  type ThreadsTakeoverParams,
   type ThreadRunner,
   type TranscriptLine,
   type Via,
@@ -94,3 +91,8 @@ export {
   type RPCRequest,
   type RPCResponse
 } from './schema'
+export {
+  peerSilenceResultSchema,
+  threadsTakeoverParamsSchema,
+  type ThreadsTakeoverParams
+} from './takeover/schema'

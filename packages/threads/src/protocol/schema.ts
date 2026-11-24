@@ -76,7 +76,7 @@ export type HelloResult = v.InferOutput<typeof helloResultSchema>
 const THREAD_ID = /^t_[0-9a-f]{16}$/
 const RUN_ID = /^r_[0-9a-f]{8}$/
 const AGENT_ID = /^a_[0-9a-f]{8}$/
-const shortText = (max: number) => v.pipe(v.string(), v.maxLength(max))
+export const shortText = (max: number) => v.pipe(v.string(), v.maxLength(max))
 
 export const threadIdSchema = v.pipe(v.string(), v.regex(THREAD_ID))
 export const runIdSchema = v.pipe(v.string(), v.regex(RUN_ID))
@@ -374,20 +374,6 @@ export const threadsSendParamsSchema = v.object({
   account: v.optional(shortText(128))
 })
 export type ThreadsSendParams = v.InferOutput<typeof threadsSendParamsSchema>
-
-/**
- * Takes a thread over from a runner that went silent (03 §2.7 `threads.takeover`): `expected` is
- * the lock as the person saw it, so a lock that changed since is not taken.
- */
-export const threadsTakeoverParamsSchema = v.object({
-  documentId: shortText(128),
-  id: threadIdSchema,
-  expected: runnerSchema
-})
-export type ThreadsTakeoverParams = v.InferOutput<typeof threadsTakeoverParamsSchema>
-
-/** How long a peer has been silent in the document's threads room (`data.peer.silence`). */
-export const peerSilenceResultSchema = v.object({ silentMs: v.pipe(v.number(), v.minValue(0)) })
 
 export const threadsInterruptParamsSchema = v.object({
   documentId: shortText(128),

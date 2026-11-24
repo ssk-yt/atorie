@@ -1,13 +1,15 @@
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import { RUNNER_LOST, UNRESPONSIVE_AFTER_MS, type TakeoverRefusal } from '#threads/protocol/locks'
 import {
-  peerSilenceResultSchema,
   transcriptLineSchema,
   type ThreadNotification,
   type ThreadRunner,
-  type ThreadsTakeoverParams,
   type TranscriptLine
 } from '#threads/protocol/schema'
+import {
+  peerSilenceResultSchema,
+  type ThreadsTakeoverParams
+} from '#threads/protocol/takeover/schema'
 import * as v from 'valibot'
 
 import { sleep } from '@open-pencil/std/timing'

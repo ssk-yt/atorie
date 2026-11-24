@@ -10,9 +10,9 @@ import {
   type ThreadRecord,
   type ThreadsCreateParams,
   type ThreadsSendParams,
-  type ThreadsTakeoverParams,
   type Via
 } from '#threads/protocol/schema'
+import type { ThreadsTakeoverParams } from '#threads/protocol/takeover/schema'
 import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
 import * as v from 'valibot'
 

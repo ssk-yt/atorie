@@ -16,11 +16,11 @@ import {
   threadsInterruptParamsSchema,
   threadsRewindParamsSchema,
   threadsSendParamsSchema,
-  threadsTakeoverParamsSchema,
   type CLIStatus,
   type HelloResult,
   type ThreadNotification
 } from '#threads/protocol/schema'
+import { threadsTakeoverParamsSchema } from '#threads/protocol/takeover/schema'
 import type { Runner } from '#threads/runners/types'
 import type { Connection, MethodHandler } from '#threads/server/socket'
 import type { ThreadsStore } from '#threads/store/db'
@@ -97,13 +97,17 @@ export function createCompanion(options: CompanionOptions = {}) {
   const ownPeers = new Set<string>()
   let peer: Peer = { peer: 'unknown', user: 'unknown' }
   const peerOf = (connection: Connection) => peers.get(connection) ?? peer
-  /** A request's params and who asks, with the Cloud account it names (03 §5.3). */
-  const withAccount = <Params extends { account?: string }>(
+  /**
+   * A request's params and who asks. In Cloud, the account it names, and the account's name as
+   * the person: the lock shows that, not the name the page took for itself (03 §5.3).
+   */
+  const withAccount = <Params extends { account?: string; author?: string }>(
     params: Params,
     connection: Connection
   ): [Params, Peer] => {
     const who = peerOf(connection)
-    return [params, params.account ? { ...who, account: params.account } : who]
+    if (!params.account) return [params, who]
+    return [params, { ...who, account: params.account, user: params.author ?? who.user }]
   }
 
   // Runs whose document has no tab open wait for one (03 §2.1), until `APP_GONE_MS` has passed.
@@ -285,7 +289,7 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'threads.takeover',
       (params, connection) =>
-        threads().takeover(parse(threadsTakeoverParamsSchema, params), peerOf(connection))
+        threads().takeover(...withAccount(parse(threadsTakeoverParamsSchema, params), connection))
     ],
     [
       'threads.interrupt',
