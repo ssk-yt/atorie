@@ -90,10 +90,17 @@ export function connectCompanion(
       try {
         socket.send(JSON.stringify({ jsonrpc: '2.0', id, result: (await handler(params)) ?? null }))
       } catch (error) {
-        const message = errorMessage(error)
-        socket.send(
-          JSON.stringify({ jsonrpc: '2.0', id, error: { code: RPC_ERROR.invalidInput, message } })
-        )
+        // A refusal the handler meant, such as a lock another run holds or a copy out of step
+        // with its room (03 §2.3), keeps its code and data for the Companion to act on.
+        const refusal =
+          error instanceof RPCError
+            ? {
+                code: error.code,
+                message: error.message,
+                ...(error.data === undefined ? {} : { data: error.data })
+              }
+            : { code: RPC_ERROR.invalidInput, message: errorMessage(error) }
+        socket.send(JSON.stringify({ jsonrpc: '2.0', id, error: refusal }))
       }
     }
 

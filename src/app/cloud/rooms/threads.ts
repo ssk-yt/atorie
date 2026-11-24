@@ -1,8 +1,8 @@
 import type { Awareness } from 'y-protocols/awareness'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 
 import { CloudAPIError } from '@open-pencil/cloud/client'
-import { COLLAB_ACTIONS } from '@open-pencil/cloud/contract'
+import { COLLAB_ACTIONS, RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
 
 import { connectCollabRoom } from '@/app/collab/room/connection'
 import type { EditorStore } from '@/app/editor/session'
@@ -48,8 +48,33 @@ export async function joinCloudThreadsRoom(
     updatePeersList: () => undefined,
     joinRoom: cloudRelayTransport(first.serverURL, first, next)
   })
+  // In step once the room's server has answered this page's state, until the page loses it.
+  const listeners = new Set<(inStep: boolean) => void>()
+  let inStep = false
+  const step = (next: boolean) => {
+    if (next === inStep) return
+    inStep = next
+    for (const listener of listeners) listener(next)
+  }
+  connection.onSynced((peerId) => {
+    if (peerId === RELAY_SERVER_PEER) step(true)
+  })
+  connection.onPeerLeave((peerId) => {
+    if (peerId === RELAY_SERVER_PEER) step(false)
+  })
   return {
     leave: () => void connection.room.leave(),
-    stream: connection.room.makeAction(COLLAB_ACTIONS.threadStream)
+    stream: connection.room.makeAction(COLLAB_ACTIONS.threadStream),
+    onStep(listener) {
+      listeners.add(listener)
+      listener(inStep)
+      return () => listeners.delete(listener)
+    },
+    resync() {
+      // Out of step until the server answers again; a socket that died never does, and the
+      // relay transport's heartbeat replaces it, which syncs on its own.
+      step(false)
+      connection.sendSyncStep1(Y.encodeStateVector(doc), RELAY_SERVER_PEER)
+    }
   }
 }

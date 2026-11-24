@@ -76,6 +76,7 @@ defineSlots<{
     :class="styles.dock({ class: ui?.dock })"
   >
     <ToolbarRoot
+      data-canvas-toolbar
       data-test-id="toolbar"
       :orientation="toolbarOrientation(side)"
       :class="styles.bar({ class: ui?.bar })"

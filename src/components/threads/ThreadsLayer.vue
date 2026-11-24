@@ -6,6 +6,7 @@ import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { canvasToolbarRect } from '@/app/editor/canvas/obstacles'
 import { threadsLive } from '@/app/threads/enabled'
 import { useLiveThreads } from '@/app/threads/live/session'
 import { flyToBounds } from '@/app/threads/mock/camera'
@@ -281,6 +282,32 @@ watch(
       r.bottom - area.top + REVEAL_MARGIN
     )
     void flyToBounds(store, from.x, from.y, to.x, to.y, { maxZoom: store.state.zoom })
+  }
+)
+
+/** Room kept between a window that grew and the canvas toolbar, or the canvas's edges. */
+const LIFT_GAP = 8
+
+// A window that grew inside (05 §9.3, the takeover's confirmation) moves up just enough that the
+// canvas toolbar does not cover it, and no higher than the canvas's top; one placed low by hand
+// stays where it is otherwise.
+watch(
+  () => mockUI.lift,
+  async (id) => {
+    if (!id) return
+    mockUI.lift = null
+    await nextTick()
+    const element = windowElements.get(id)
+    if (!element || !canvasEl) return
+    const area = canvasEl.getBoundingClientRect()
+    const r = element.getBoundingClientRect()
+    const bar = canvasToolbarRect()
+    const besideBar = bar && r.right > bar.left && r.left < bar.right
+    const floor = (besideBar ? Math.min(bar.top, area.bottom) : area.bottom) - LIFT_GAP
+    const lift = Math.min(r.bottom - floor, r.top - (area.top + LIFT_GAP))
+    if (lift <= 0) return
+    const from = mockUI.offsets.get(id) ?? { dx: 24, dy: 0 }
+    mockUI.offsets.set(id, { dx: from.dx, dy: from.dy - lift / placement.value.zoom })
   }
 )
 

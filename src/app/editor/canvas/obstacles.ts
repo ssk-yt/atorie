@@ -15,3 +15,12 @@ export function canvasOverlayObstacles(canvas: HTMLElement | null): Rect[] {
     ]
   })
 }
+
+/** Marks the canvas toolbar among that UI, which a floating window that grows moves clear of. */
+const CANVAS_TOOLBAR_ATTRIBUTE = 'data-canvas-toolbar'
+
+/** Where the canvas toolbar is on screen, in client pixels, or null where none shows. */
+export function canvasToolbarRect(): DOMRect | null {
+  const rect = document.querySelector(`[${CANVAS_TOOLBAR_ATTRIBUTE}]`)?.getBoundingClientRect()
+  return rect && rect.width > 0 ? rect : null
+}

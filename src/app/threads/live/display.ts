@@ -136,7 +136,7 @@ function extendReply(reply: MockLine, blocks: Block[], calls: Map<string, MockTo
 
 /** A line the Companion wrote, in words (03 §2.4, when a model is not available). */
 function noticeText(
-  notice: NonNullable<TranscriptLine['notice']>,
+  notice: Extract<NonNullable<TranscriptLine['notice']>, { kind: 'modelFallback' }>,
   context: DisplayContext
 ): string {
   return `${context.modelLabel(notice.from)} が使えないため ${context.modelLabel(notice.to)} で実行`
@@ -157,6 +157,12 @@ export function displayLines(
   const calls = new Map<string, MockToolCall>()
   let reply: MockLine | null = null
   for (const line of lines) {
+    // A person's message whose run stopped before the agent took it in: theirs, as sent.
+    if (line.notice?.kind === 'unanswered') {
+      reply = null
+      shown.push(humanLine(line, [], context))
+      continue
+    }
     if (line.notice) {
       shown.push({ role: 'system', author: '', text: noticeText(line.notice, context) })
       continue

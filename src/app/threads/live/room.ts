@@ -40,6 +40,12 @@ export interface ThreadsRoom {
   appendLines(threadId: string, lines: readonly TranscriptLine[]): number
   /** Removes a line and every line after it (taking an exchange back, 04 §4.4); returns how many. */
   truncateLines(threadId: string, fromUuid: string): number
+  /**
+   * What a run that lost its lock to a takeover leaves (03 §2.7): its lines after `after`, the
+   * last line the machine that took it had, go (all of them without it), except the person's
+   * message, which stays as unanswered. Returns how many lines remain.
+   */
+  yieldRun(threadId: string, runId: string, after: string | undefined): number
   /** Lines taken back, by ID, so a copy that still has them does not bring them back. */
   removedLines(): string[]
   runs(threadId: string): RunRecord[]
@@ -133,6 +139,27 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
         array.delete(from, items.length - from)
       })
       return items.length - from
+    },
+    yieldRun(threadId, runId, after) {
+      const array = lineArray(threadId)
+      const items = array.toArray()
+      const lines = items.map((value) => valid(transcriptLineSchema, value))
+      const cut = after === undefined ? -1 : lines.findIndex((line) => line?.uuid === after)
+      doc.transact(() => {
+        // From the end, so the indices before stay where they were.
+        for (let index = lines.length - 1; index > cut; index--) {
+          const line = lines[index]
+          if (!line || line.runId !== runId || line.notice) continue
+          array.delete(index, 1)
+          if (line.author === undefined) removed.set(line.uuid, true)
+          // Never in the CLI's session from here, so whoever goes on is not misled.
+          else
+            array.insert(index, [
+              { ...line, raw: '{"type":"system"}', notice: { kind: 'unanswered' } }
+            ])
+        }
+      })
+      return array.length
     },
     removedLines: () => [...removed.keys()],
     runs: (threadId) =>

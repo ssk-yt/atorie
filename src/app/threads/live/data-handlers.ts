@@ -3,9 +3,13 @@ import * as v from 'valibot'
 import { exportImage } from '@open-pencil/core/tools'
 import { readComments } from '@open-pencil/scene-graph/comments'
 import {
+  linesAppendParamsSchema,
+  linesLostParamsSchema,
+  RPC_ERROR,
+  RPCError,
   threadPatchParamsSchema,
   threadRecordSchema,
-  transcriptLineSchema
+  type ThreadRecord
 } from '@open-pencil/threads/protocol'
 
 import { makeFigmaFromStore } from '@/app/automation/bridge/figma-factory'
@@ -17,6 +21,7 @@ import { threadsDocumentId } from './identity'
 import { silentFor } from './liveness'
 import { openThreadsRoom } from './room'
 import { live } from './state'
+import { requireInStep } from './step'
 
 /** The longest edge of the anchor picture the first message carries (02 §2.11). */
 const SNAPSHOT_MAX_EDGE = 1536
@@ -52,11 +57,15 @@ const idSchema = v.object({ documentId: v.string(), id: v.string() })
 const peerSchema = v.object({ documentId: v.string(), peer: v.string() })
 const threadLinesSchema = v.object({ documentId: v.string(), threadId: v.string() })
 const putSchema = v.object({ documentId: v.string(), record: threadRecordSchema })
-const appendSchema = v.object({
-  documentId: v.string(),
-  threadId: v.string(),
-  lines: v.array(transcriptLineSchema)
-})
+
+/**
+ * Refuses a write for a run that no longer holds the thread's lock (03 §2.7), decided on the room
+ * as it is now: another machine took it over, or the lock is no one's since.
+ */
+function requireLock(record: ThreadRecord | null, run: string | undefined) {
+  if (run === undefined || record?.runner?.run === run) return
+  throw new RPCError(RPC_ERROR.locked, 'Another run holds this thread', { runner: record?.runner })
+}
 
 /** How long the Companion may wait for a document's threads to load from IndexedDB. */
 async function room(params: unknown) {
@@ -66,6 +75,12 @@ async function room(params: unknown) {
   return opened
 }
 
+/** The room, for reading or writing what the lock guards: only while in step with it. */
+async function steppedRoom(params: unknown) {
+  requireInStep(v.parse(documentSchema, params).documentId)
+  return room(params)
+}
+
 /**
  * The app's answers to the Companion's `data.*` requests (03 §2.5): it reads and writes the
  * threads sync room for the Companion, which never touches Yjs itself.
@@ -73,18 +88,19 @@ async function room(params: unknown) {
 export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>> = {
   async 'data.thread.read'(params) {
     const { id } = v.parse(idSchema, params)
-    return { record: (await room(params)).thread(id) }
+    return { record: (await steppedRoom(params)).thread(id) }
   },
   async 'data.thread.put'(params) {
     const { record } = v.parse(putSchema, params)
-    ;(await room(params)).putThread(record)
+    ;(await steppedRoom(params)).putThread(record)
     return { ok: true }
   },
   async 'data.thread.patch'(params) {
-    const { id, patch, clear } = v.parse(threadPatchParamsSchema, params)
-    const opened = await room(params)
+    const { id, patch, clear, run } = v.parse(threadPatchParamsSchema, params)
+    const opened = await steppedRoom(params)
     const record = opened.thread(id)
     if (!record) return { ok: false }
+    requireLock(record, run)
     const next = { ...record, ...patch }
     for (const field of clear) Reflect.deleteProperty(next, field)
     opened.putThread(next)
@@ -100,8 +116,15 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
     return { lines: (await room(params)).lines(threadId) }
   },
   async 'data.lines.append'(params) {
-    const { threadId, lines } = v.parse(appendSchema, params)
-    return { count: (await room(params)).appendLines(threadId, lines) }
+    const { threadId, lines, run } = v.parse(linesAppendParamsSchema, params)
+    const opened = await steppedRoom(params)
+    requireLock(opened.thread(threadId), run)
+    return { count: opened.appendLines(threadId, lines) }
+  },
+  /** A run that lost its lock leaves only what the machine that took it had (03 §2.7). */
+  async 'data.lines.lost'(params) {
+    const { threadId, runId, after } = v.parse(linesLostParamsSchema, params)
+    return { count: (await steppedRoom(params)).yieldRun(threadId, runId, after) }
   },
   /** The anchors as one picture, for the agent to see what the thread is about (FR-B07). */
   async 'canvas.snapshot'(params) {

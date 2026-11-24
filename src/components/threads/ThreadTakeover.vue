@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
 
 import { takeOverLive } from '@/app/threads/live/takeover'
-import type { MockThread } from '@/app/threads/mock/store'
+import { mockUI, type MockThread } from '@/app/threads/mock/store'
 
 /**
  * Offers to go on with a thread here when the machine running it went silent (05 §9.3): first
@@ -17,6 +17,14 @@ const { thread, taken } = defineProps<{ thread: MockThread; taken: () => void }>
 const confirming = ref(false)
 const taking = ref(false)
 const failed = ref<string | null>(null)
+
+/** The window grew: it moves up, if it must, so the canvas toolbar does not cover the offer. */
+async function keepClear() {
+  await nextTick()
+  mockUI.lift = thread.id
+}
+onMounted(keepClear)
+watch([confirming, failed], keepClear)
 
 async function takeOver() {
   taking.value = true

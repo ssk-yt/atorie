@@ -8,8 +8,17 @@ import type { StorageDocumentBinding } from '@/app/integrations/storage/types'
 /** What threads read of a tab's document to tell where it is kept. */
 export type ThreadsDocumentStore = Pick<EditorStore, 'graph' | 'getStorageBinding'>
 
-/** A document's threads room this page is in: how to leave, and its stream of runs (03 §4.3). */
-export type ThreadsRoomLink = { leave: () => void; stream: CollabAction }
+/**
+ * A document's threads room this page is in: how to leave, its stream of runs (03 §4.3), and
+ * whether this page's copy of the threads is in step with the room (`onStep`, from false until
+ * the room's server answers), with a way to ask the server again, as after the machine slept.
+ */
+export type ThreadsRoomLink = {
+  leave: () => void
+  stream: CollabAction
+  onStep: (listener: (inStep: boolean) => void) => () => void
+  resync: () => void
+}
 
 /** What threads need to know of Cloud's documents. */
 export type ThreadsCloudChecks = {
@@ -57,6 +66,11 @@ export function tellThreadsAboutCloud(checks: ThreadsCloudChecks): void {
  */
 export function threadsAllowedIn(store: EditorStore | null | undefined): store is EditorStore {
   return !!store && !cloud.viewsCloudDocument(store)
+}
+
+/** Whether the document is kept in Cloud, where its threads sync through a room. Reactive. */
+export function isCloudDocument(store: ThreadsDocumentStore): boolean {
+  return cloud.isCloudBinding(store.getStorageBinding())
 }
 
 /**

@@ -721,6 +721,8 @@ export const mockUI = reactive({
   floatAt: null as { threadId: string; clientX: number; clientY: number } | null,
   /** A thread whose window the view should show, once it is drawn; the layer consumes it. */
   reveal: null as string | null,
+  /** A thread whose window grew and should stay clear of the canvas toolbar; the layer consumes it. */
+  lift: null as string | null,
   /** A floating window being dragged over the UI, so the right panel can offer a drop target. */
   windowDrag: null as { threadId: string; clientX: number; clientY: number } | null,
   /** Where the dragged window would land in the right panel, as the panel's guide reports it. */

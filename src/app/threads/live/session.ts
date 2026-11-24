@@ -27,24 +27,24 @@ import {
   type MockThread
 } from '@/app/threads/mock/store'
 
-import { joinThreadsRoom, threadsAllowedIn } from './access'
+import { isCloudDocument, threadsAllowedIn } from './access'
 import { keepConfig, showAgents } from './agents'
 import { blobURL } from './blobs'
 import { displayLines, toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
-import { runnerHealth, runnerOf, watchPeers } from './liveness'
+import { runnerHealth, runnerOf } from './liveness'
 import { keepLocally, keepPrefsLocally } from './local'
 import { liveModels, loadModels, loadSkills, modelLabel } from './models'
-import { hearThreadStream, listen } from './notifications'
+import { listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
 import { PEER_ID } from './peer'
-import { sharePresence } from './presence'
 import { openThreadsRoom, type ThreadsRoom } from './room'
 import { followScheduler, setRunning } from './scheduler'
+import { shareThreads } from './sharing'
 import { live } from './state'
-import { useThreadStream } from './stream'
+import { awaitStep, forgetStep } from './step'
 import { unsentThreads } from './unsent'
 
 let room: ThreadsRoom | null = null
@@ -262,12 +262,16 @@ function openRoom(documentId: string | null) {
   }
   const opened = openThreadsRoom(documentId)
   room = opened
+  // A Cloud document's copy is not in step with its room until the room joins (`shareThreads`).
+  const showing = useActiveEditorStoreRef().value
+  if (showing && isCloudDocument(showing)) awaitStep(documentId)
   const stopRefreshing = opened.observe(refresh)
   let stopMirroring: (() => void) | null = null
   let stopKeeping: (() => void) | null = null
   let stopConfig: (() => void) | null = null
   let stopSharing: (() => void) | null = null
   stopObserving = () => {
+    forgetStep(documentId)
     stopRefreshing()
     stopMirroring?.()
     stopKeeping?.()
@@ -288,28 +292,19 @@ function openRoom(documentId: string | null) {
       stopKeeping = keepLocally(documentId)
       stopConfig = keepConfig(opened)
     }
-    // A Cloud document's threads sync with everyone who may read them (07 §10 7-7).
     if (store && live.documentId === documentId) {
-      const link = await joinThreadsRoom(store, opened.doc, opened.awareness).catch(
-        (error: unknown) => {
-          console.warn('[threads] could not join the threads room:', error)
-          return null
+      stopSharing = await shareThreads(store, opened, {
+        stillOpen: () => live.documentId === documentId,
+        refresh,
+        lookAgain: refreshRunners,
+        room: () => room,
+        // Back in step: the Companion hears the tab again, and sends what waited.
+        backInStep: () => {
+          void companionFor(documentId).catch((error: unknown) =>
+            console.warn('[threads] could not tell the Companion the threads are in step:', error)
+          )
         }
-      )
-      if (link && live.documentId !== documentId) link.leave()
-      else if (link) {
-        // Runs other machines write stream in here, as this machine's go out (03 §4.3).
-        useThreadStream(link.stream, (event) => hearThreadStream(event, refresh, () => room))
-        // The others tell from this machine's beat whether its runs still answer (03 §4.2).
-        const stopPresence = sharePresence(opened.awareness)
-        const stopWatching = watchPeers(opened.awareness, refreshRunners)
-        stopSharing = () => {
-          stopPresence()
-          stopWatching()
-          useThreadStream(null, () => undefined)
-          link.leave()
-        }
-      }
+      })
     }
   })()
 }

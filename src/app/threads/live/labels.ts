@@ -1,5 +1,5 @@
 import { colorToHex } from '@open-pencil/scene-graph/color'
-import type { ThreadRecord } from '@open-pencil/threads/protocol'
+import { RUNNER_LOST, type ThreadRecord } from '@open-pencil/threads/protocol'
 
 import { waitingDetail } from './scheduler'
 
@@ -26,6 +26,8 @@ const STATE_DETAIL: Record<ThreadRecord['state'], string> = {
 
 export function stateDetail(record: ThreadRecord): string {
   const reason = record.stateReason
+  // Its run stopped with the machine running it gone, or taken over (01 FR-H11).
+  if (reason === RUNNER_LOST) return '実行していたマシンが離れたので止まりました'
   if (reason?.startsWith(PERMISSION_REASON))
     return `${reason.slice(PERMISSION_REASON.length)} の許可を待っています`
   const waiting = reason ? waitingDetail(reason) : null
