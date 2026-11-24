@@ -40,6 +40,15 @@ const place = computed(() => {
       label: 'ストレージ',
       tip: '設定したストレージに保存されます'
     } as const
+  // A browser without file access saves by download: the name follows the document's.
+  void store.state.documentName
+  const downloaded = store.getDocumentDownloadName()
+  if (downloaded && !store.hasUnsavedChanges())
+    return {
+      kind: 'download',
+      label: downloaded,
+      tip: `${downloaded} としてダウンロードしました。次に保存すると、もう一度ダウンロードします。スレッドはこの PC の中だけにあります`
+    } as const
   return { kind: 'unsaved', label: '未保存', tip: 'まだどこにも保存していません' } as const
 })
 </script>
@@ -59,6 +68,11 @@ const place = computed(() => {
       />
       <icon-lucide-file
         v-else-if="place.kind === 'file'"
+        class="size-3 shrink-0"
+        aria-hidden="true"
+      />
+      <icon-lucide-download
+        v-else-if="place.kind === 'download'"
         class="size-3 shrink-0"
         aria-hidden="true"
       />

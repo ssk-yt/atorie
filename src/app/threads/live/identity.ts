@@ -57,6 +57,14 @@ export function giveCopyThreadsId(cloudDocumentId: string, threadsId: string): v
   copiedIds.value = { ...copiedIds.value, [cloudDocumentId]: threadsId }
 }
 
+/**
+ * A tab took another document, as opening a file into it does: what reads its threads ID reads it
+ * again, the graph itself not being reactive.
+ */
+export function threadsDocumentReplaced(): void {
+  given.value += 1
+}
+
 /** The ID a document's threads are kept under, or null when it has none yet. */
 export function threadsDocumentId(store: EditorStore): string | null {
   void given.value

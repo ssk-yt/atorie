@@ -23,6 +23,7 @@ import {
 } from '@/app/cloud/integration'
 import { useAutosaveFeedback } from '@/app/document/autosave/feedback'
 import { useDocumentCloseProtection } from '@/app/document/close/use'
+import { onBeforeFigWrite } from '@/app/document/io/before-write'
 import { endRecoverySession, startRecoverySession } from '@/app/document/recovery/session'
 import { useFollowingEditorStore } from '@/app/editor/active-store'
 import { useInterfaceDirection } from '@/app/i18n/direction'
@@ -36,10 +37,12 @@ import { scheduleStartupUpdateCheck } from '@/app/shell/updater/check'
 import { useWebUpdates } from '@/app/shell/updater/web'
 import { openSaveTo } from '@/app/storage/save-to/session'
 import { kickSyncEngine } from '@/app/storage/sync'
-import { prepareForReload } from '@/app/tabs'
+import { onTabDocumentReplaced, prepareForReload } from '@/app/tabs'
 import { tellThreadsAboutCloud } from '@/app/threads/live/access'
 import { copyThreads } from '@/app/threads/live/copy'
 import { keepThreadsOffCloud } from '@/app/threads/live/file'
+import { settleThreadsBeforeWrite } from '@/app/threads/live/home'
+import { threadsDocumentReplaced } from '@/app/threads/live/identity'
 import { recordThreadsRestore } from '@/app/threads/live/versions'
 import CampaignPromptHost from '@/components/campaigns/CampaignPromptHost.vue'
 import { CloudHosts } from '@/components/cloud/integration'
@@ -82,6 +85,8 @@ tellThreadsAboutCloud({
 })
 onCloudVersionRestored(recordThreadsRestore)
 onCloudVersionDuplicated(copyThreads)
+onBeforeFigWrite(settleThreadsBeforeWrite)
+onTabDocumentReplaced(threadsDocumentReplaced)
 useDocumentCloseProtection()
 useAutosaveFeedback()
 useRestartApprovals()

@@ -4,6 +4,7 @@ import type { Editor, EditorState } from '@open-pencil/core'
 import { exportFigFile, exportFigFileStream } from '@open-pencil/core/io/formats/fig'
 
 import { createAutosave } from '@/app/document/autosave'
+import { settleBeforeFigWrite } from '@/app/document/io/before-write'
 import { createDocumentChanges } from '@/app/document/io/changes'
 import {
   documentFileName,
@@ -91,7 +92,9 @@ export function createDocumentSourceActions({
    * The document as its next save writes it. Storage that keeps comments itself, as Cloud does,
    * gets the file without them; every other target, a download included, keeps them.
    */
-  function buildFigStream() {
+  async function buildFigStream() {
+    // Fork: the document's threads settle first, so the file carries them as they are now.
+    await settleBeforeFigWrite(editor.graph)
     const withoutComments = storageKeepsComments(getStorageBinding()?.providerId)
     return exportFigFileStream(editor.graph, { ...figExportOptions(), withoutComments })
   }

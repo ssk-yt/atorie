@@ -1,11 +1,18 @@
+import type { SceneGraph } from '@open-pencil/scene-graph'
 import { randomHex } from '@open-pencil/std/random'
 
 import type { EditorStore } from '@/app/editor/active-store'
+import { getTabsSnapshot } from '@/app/tabs'
 
-import { isCloudDocument, threadsRunIn } from './access'
+import { isCloudDocument, keepsThreadsCopy, threadsRunIn } from './access'
 import { copiedSnapshot } from './copy'
 import { importThreadsSnapshot, snapshotOf, threadsSnapshotIn, writeThreadsCopy } from './file'
-import { giveCopyThreadsId, settleCopiedThreadsId, writeThreadsId } from './identity'
+import {
+  giveCopyThreadsId,
+  settleCopiedThreadsId,
+  threadsDocumentId,
+  writeThreadsId
+} from './identity'
 import { openThreadsRoom, type ThreadsRoom } from './room'
 
 /*
@@ -59,4 +66,18 @@ export async function claimThreads(store: EditorStore, room: ThreadsRoom): Promi
     writeThreadsCopy(store.graph, target)
   }
   return to
+}
+
+/**
+ * Before a document's `.fig` is written (fork): its threads settle which document they belong to,
+ * as a Save As that just made it a file needs, and a file's copy of them is brought up to date.
+ */
+export async function settleThreadsBeforeWrite(graph: SceneGraph): Promise<void> {
+  const store = getTabsSnapshot().find((tab) => tab.store.graph === graph)?.store
+  const id = store ? threadsDocumentId(store) : null
+  if (!store || !id || !threadsRunIn(store)) return
+  const room = openThreadsRoom(id)
+  await room.ready
+  if (await claimThreads(store, room)) return
+  if (keepsThreadsCopy(store)) writeThreadsCopy(graph, room)
 }

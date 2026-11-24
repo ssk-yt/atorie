@@ -76,6 +76,7 @@ export function createDocumentIOActions(
     fitCurrentPageToViewport,
     getDocumentFilePath: sourceState.getFilePath,
     getDocumentFileHandle: sourceState.getFileHandle,
+    getDocumentDownloadName: sourceState.getDownloadName,
     getSourceIdentity: sourceState.getSourceIdentity,
     getStorageBinding: sourceState.getStorageBinding,
     hasWritableSource: sourceState.hasWritableSource,
