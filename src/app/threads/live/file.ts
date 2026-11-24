@@ -30,7 +30,7 @@ const threadsSnapshotSchema = v.object({
   /** Lines taken back, so a machine that still has them drops them too. */
   removed: v.optional(v.array(v.string()))
 })
-type ThreadsSnapshot = v.InferOutput<typeof threadsSnapshotSchema>
+export type ThreadsSnapshot = v.InferOutput<typeof threadsSnapshotSchema>
 
 const threadsSnapshotField = jsonPluginDataField(
   'threadsSnapshot',
@@ -41,7 +41,13 @@ const threadsSnapshotField = jsonPluginDataField(
 /** How long the copy in the file waits for the threads to settle, so a streaming run writes it once. */
 const WRITE_DELAY_MS = 1000
 
-function snapshotOf(room: ThreadsRoom): ThreadsSnapshot {
+/** A snapshot of threads, or null for a value that does not read as one. */
+export function readThreadsSnapshot(value: unknown): ThreadsSnapshot | null {
+  const parsed = v.safeParse(threadsSnapshotSchema, value)
+  return parsed.success ? parsed.output : null
+}
+
+export function snapshotOf(room: ThreadsRoom): ThreadsSnapshot {
   const threads = room.threads()
   return {
     v: 1,
@@ -60,7 +66,11 @@ function snapshotOf(room: ThreadsRoom): ThreadsSnapshot {
 export function importThreadsFromDocument(graph: SceneGraph, room: ThreadsRoom) {
   const root = graph.getNode(graph.rootId)
   const snapshot = readPluginData(root?.pluginData, threadsSnapshotField)
-  if (!snapshot) return
+  if (snapshot) importThreadsSnapshot(room, snapshot)
+}
+
+/** Brings a snapshot of threads into `room`, as a file's copy comes in. */
+export function importThreadsSnapshot(room: ThreadsRoom, snapshot: ThreadsSnapshot) {
   room.doc.transact(() => {
     const used = new Set([...room.threads(), ...snapshot.threads].map((thread) => thread.agent))
     for (const agent of snapshot.agents) {

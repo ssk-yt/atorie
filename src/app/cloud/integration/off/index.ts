@@ -146,3 +146,8 @@ export function onCloudVersionRestored(): () => void {
 export async function saveVersionBeforeRun(): Promise<void> {
   throw new Error('This build has no Cloud')
 }
+
+/** Without Cloud there are no versions to copy. */
+export function onCloudVersionDuplicated(): void {
+  return undefined
+}

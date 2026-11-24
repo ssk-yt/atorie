@@ -30,6 +30,7 @@ import { useVersionList } from '@/app/cloud/versions/list'
 import { useEditorStore } from '@/app/editor/active-store'
 import { useDateFormat } from '@/app/i18n/date'
 import { toast } from '@/app/shell/ui'
+import { threadsLive } from '@/app/threads/enabled'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppDropdownMenuRoot from '@/components/ui/menu/AppDropdownMenuRoot.vue'
@@ -101,12 +102,13 @@ async function run(action: () => Promise<unknown>) {
 }
 
 const restore = (version: DocumentVersion) => run(() => restoreVersion(shown, version))
-const duplicate = (version: DocumentVersion) =>
+const duplicate = (version: DocumentVersion, withThreads = true) =>
   run(() =>
     duplicateVersion(
       shown,
       version,
-      t.value.versionCopyName({ name: list.document.state.documentName })
+      t.value.versionCopyName({ name: list.document.state.documentName }),
+      withThreads
     )
   )
 const deleteInfo = (version: DocumentVersion) =>
@@ -238,6 +240,16 @@ function setScope(value: unknown) {
                     </DropdownMenuItem>
                     <DropdownMenuItem :class="menuCls.item" @select="duplicate(version)">
                       {{ t.duplicateVersion }}
+                    </DropdownMenuItem>
+                    <!-- Fork: a copy without the threads (06 §2.5) -->
+                    <DropdownMenuItem
+                      v-if="threadsLive"
+                      :class="menuCls.item"
+                      title="エージェントの定義と全般の設定だけを写し、スレッドは写しません"
+                      data-test-id="version-duplicate-without-threads"
+                      @select="duplicate(version, false)"
+                    >
+                      スレッドなしで複製
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       v-if="version.name"

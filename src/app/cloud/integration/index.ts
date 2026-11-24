@@ -30,6 +30,7 @@ export { isCloudBinding } from '../documents/status'
 export { saveDocument } from '../drafts/save'
 export { openCloudShare } from '../sharing/dialog'
 export {
+  onVersionDuplicated as onCloudVersionDuplicated,
   onVersionRestored as onCloudVersionRestored,
   saveVersionBeforeRun
 } from '../versions/actions'

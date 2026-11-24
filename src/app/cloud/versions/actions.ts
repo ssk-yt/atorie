@@ -83,16 +83,38 @@ export async function saveVersionBeforeRun(store: EditorStore, name: string): Pr
   await saveVersion(store, { name, description: '' })
 }
 
-/** Copies a version into a new document beside this one and opens it. */
+type DuplicatedListener = (
+  store: EditorStore,
+  copyId: string,
+  withThreads: boolean
+) => Promise<void>
+let duplicatedListener: DuplicatedListener | null = null
+
+/**
+ * Hears each copy this app makes of a version before it opens, with whether the threads go too
+ * (fork, 06 §2.5); one listener.
+ */
+export function onVersionDuplicated(listener: DuplicatedListener): void {
+  duplicatedListener = listener
+}
+
+/**
+ * Copies a version into a new document beside this one and opens it; its threads go with it
+ * unless `withThreads` is false (fork).
+ */
 export async function duplicateVersion(
   store: EditorStore,
   version: DocumentVersion,
-  name: string
+  name: string,
+  withThreads = true
 ): Promise<void> {
-  const { binding, target } = targetOf(store)
+  const { document, binding, target } = targetOf(store)
   const copy = await target.client.duplicateDocumentVersion(target.documentId, version.id, {
     name
   })
+  await duplicatedListener?.(document, copy.id, withThreads).catch((error: unknown) =>
+    console.warn('[threads] could not copy the threads:', error)
+  )
   await openStorageDocumentInNewTab(
     { id: copy.id, name: copy.name, updatedAt: copy.updatedAt, revision: copy.currentRevisionId },
     binding

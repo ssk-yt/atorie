@@ -18,8 +18,6 @@ import { openThreadsRoom, type ThreadsRoom } from './room'
 
 /** A run on this many anchors or more is a large one. */
 const LARGE_RUN_ANCHORS = 5
-/** The agent whose runs hand work to others, which are large however few their anchors. */
-const ORCHESTRATOR = 'orchestrator'
 /** A thread run again this soon after its last version needs no new one. */
 const SAVE_AGAIN_AFTER_MS = 10 * MINUTE_MS
 /** Cloud's longest version name. */
@@ -66,15 +64,20 @@ export function recordThreadsRestore(
 export async function versionBeforeLargeRun(
   store: EditorStore,
   room: ThreadsRoom,
-  run: { threadId: string; agent: string; title: string; anchors: readonly string[] }
+  run: {
+    threadId: string
+    agent: { name: string; orchestrates: boolean }
+    title: string
+    anchors: readonly string[]
+  }
 ): Promise<void> {
-  const { threadId, agent, title, anchors } = run
+  const { threadId, title, anchors } = run
   if (!isCloudDocument(store) || !room.config().versionBeforeLargeRuns) return
-  if (anchors.length < LARGE_RUN_ANCHORS && agent !== ORCHESTRATOR) return
+  if (anchors.length < LARGE_RUN_ANCHORS && !run.agent.orchestrates) return
   const last = savedAt.get(threadId)
   if (last !== undefined && Date.now() - last < SAVE_AGAIN_AFTER_MS) return
   savedAt.set(threadId, Date.now())
-  const name = `${agent}: ${title} の前`
+  const name = `${run.agent.name}: ${title} の前`
   const kept = name.length > VERSION_NAME_MAX ? `${name.slice(0, VERSION_NAME_MAX - 3)}の前` : name
   try {
     await saveVersionBeforeRun(store, kept)
@@ -93,7 +96,11 @@ export function versionBeforeSending(
 ): Promise<void> {
   return versionBeforeLargeRun(store, room, {
     threadId: thread.id,
-    agent: (record && room.agent(record.agent)?.name) ?? thread.agent.name,
+    agent: (record && room.agent(record.agent)) ??
+      room.agents().find((agent) => agent.name === thread.agent.name) ?? {
+        name: thread.agent.name,
+        orchestrates: false
+      },
     title: record?.title ?? thread.title,
     anchors: record?.anchors ?? (thread.anchorNodeId ? [thread.anchorNodeId] : [])
   })

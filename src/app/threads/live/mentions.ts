@@ -108,7 +108,7 @@ async function startCommentThread(
     const title = quoted.slice(0, TITLE_LENGTH)
     await versionBeforeLargeRun(store, room, {
       threadId: id,
-      agent: agent.name,
+      agent,
       title,
       anchors: layers
     })

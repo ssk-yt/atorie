@@ -24,10 +24,14 @@ const STATE_DETAIL: Record<ThreadRecord['state'], string> = {
   closed: '閉じた'
 }
 
+/** Why a thread copied with its document stopped, if it was going (06 §2.5). */
+export const COPIED_REASON = 'copied'
+
 export function stateDetail(record: ThreadRecord): string {
   const reason = record.stateReason
   // Its run stopped with the machine running it gone, or taken over (01 FR-H11).
   if (reason === RUNNER_LOST) return '実行していたマシンが離れたので止まりました'
+  if (reason === COPIED_REASON) return '複製したため止めました'
   if (reason?.startsWith(PERMISSION_REASON))
     return `${reason.slice(PERMISSION_REASON.length)} の許可を待っています`
   const waiting = reason ? waitingDetail(reason) : null
