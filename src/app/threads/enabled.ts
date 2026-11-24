@@ -1,8 +1,11 @@
 import { appRuntimeConfig } from '@/app/runtime/config'
-import { companionConfigured } from '@/app/threads/companion/runtime'
+import { IS_BROWSER } from '@/constants'
 
-/** Threads run for real: not the mock, and a Companion this page can reach (07 §4). */
-export const threadsLive = !appRuntimeConfig.mockThreads && companionConfigured()
+/**
+ * Threads for real, not the mock (07 §4): readable with no Companion, as a guest on a link or a
+ * viewer reads them; directing them waits for one (`availability.ts`).
+ */
+export const threadsLive = IS_BROWSER && !appRuntimeConfig.mockThreads
 
 /** The threads UI shows: with fake data in the mock, or for real. */
 export const threadsEnabled = appRuntimeConfig.mockThreads || threadsLive

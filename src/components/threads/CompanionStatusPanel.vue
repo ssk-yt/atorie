@@ -13,6 +13,7 @@ import Tip from '@/components/ui/overlay/Tip.vue'
 
 const STATUS_LABEL = {
   idle: '未接続',
+  none: '未接続',
   connecting: '接続中…',
   connected: '接続済み',
   unavailable: '接続できません',

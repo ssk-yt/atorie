@@ -20,7 +20,14 @@ import { editorMCP, pairedCompanion } from './pairing'
 /** Where the dev server forwards to the Companion it started (`vite/threads.ts`). */
 const DEV_COMPANION_PATH = '/__threads'
 
-export type CompanionStatus = 'idle' | 'connecting' | 'connected' | 'unavailable' | 'mismatch'
+/** `none`: this browser was never paired with a Companion, and no server started one for it. */
+export type CompanionStatus =
+  | 'idle'
+  | 'none'
+  | 'connecting'
+  | 'connected'
+  | 'unavailable'
+  | 'mismatch'
 
 export interface CompanionRuntime {
   status: CompanionStatus
@@ -96,6 +103,12 @@ export function companionConfigured(): boolean {
   return pairedCompanion() !== null || DEV_TOKEN !== null
 }
 
+/** Whether this browser has no Companion to connect to, before or after it tried. */
+export function companionMissing(): boolean {
+  const { status } = companionRuntime
+  return status === 'none' || (status === 'idle' && !companionConfigured())
+}
+
 /**
  * Connects to the Companion once and says hello (03 §2.4 `companion.hello`). Safe to call more
  * than once: later calls return the same connection.
@@ -108,8 +121,8 @@ export async function startCompanion(identity: {
   if (companionRuntime.status === 'connecting') return null
   const endpoint = companionEndpoint()
   if (!endpoint) {
-    companionRuntime.status = 'unavailable'
-    companionRuntime.reason = 'この環境では Companion が起動していません'
+    companionRuntime.status = 'none'
+    companionRuntime.reason = 'この PC の Companion とまだつないでいません'
     return null
   }
   companionRuntime.status = 'connecting'
