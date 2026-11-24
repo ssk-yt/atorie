@@ -30,7 +30,7 @@ export function createThreadRequests(
   return {
     async getThreadAccess(documentId: string): Promise<ThreadAccess> {
       const response = await parseResponse(
-        client.documents[':documentId'].threads.$get({ param: { documentId } }),
+        client.documents[':documentId']['thread-access'].$get({ param: { documentId } }),
         threadAccessResponseSchema,
         onDiagnostic
       )
@@ -38,7 +38,7 @@ export function createThreadRequests(
     },
     async setThreadVisibility(documentId: string, visibility: ThreadVisibility) {
       const response = await parseResponse(
-        client.documents[':documentId'].threads.$patch({
+        client.documents[':documentId']['thread-access'].$patch({
           param: { documentId },
           json: { visibility }
         }),

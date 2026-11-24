@@ -81,7 +81,10 @@ function services() {
       duplicate: notUsed
     },
     threads: {
-      access: { access: notUsed, setVisibility: notUsed },
+      access: {
+        access: async () => ({ visible: true, visibility: 'editors' as const, canChange: true }),
+        setVisibility: notUsed
+      },
       inbox: { post: notUsed, list: notUsed, read: notUsed, cleanupOld: notUsed },
       attachments: { keep: notUsed }
     },
@@ -190,5 +193,23 @@ describe('createCloudAPIRouter', () => {
     const workspaces = await client.workspaces.$get()
     expect(workspaces.status).toBe(200)
     expect(await workspaces.json()).toEqual({ workspaces: [] })
+  })
+
+  test("reaches a document's thread access apart from its comment threads (fork)", async () => {
+    const router = createCloudAPIRouter(services())
+    const app = new Hono<CloudAPIEnvironment>()
+      .use('*', async (context, next) => {
+        context.set('actor', actor)
+        await next()
+      })
+      .route('/', router)
+    const documentId = crypto.randomUUID()
+    const access = await testClient(app).documents[':documentId']['thread-access'].$get({
+      param: { documentId }
+    })
+    expect(access.status).toBe(200)
+    expect(await access.json()).toEqual({
+      threads: { visible: true, visibility: 'editors', canChange: true }
+    })
   })
 })

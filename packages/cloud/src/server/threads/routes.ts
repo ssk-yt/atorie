@@ -38,7 +38,7 @@ export function createThreadRoutes(services: {
   attachments: ThreadAttachmentService
 }) {
   return new Hono<ThreadRouteEnvironment>()
-    .get('/documents/:documentId/threads', documentParams, async (context) => {
+    .get('/documents/:documentId/thread-access', documentParams, async (context) => {
       try {
         const { documentId } = context.req.valid('param')
         return context.json({
@@ -49,7 +49,7 @@ export function createThreadRoutes(services: {
       }
     })
     .patch(
-      '/documents/:documentId/threads',
+      '/documents/:documentId/thread-access',
       documentParams,
       validatedJSON(updateThreadVisibilitySchema),
       async (context) => {
