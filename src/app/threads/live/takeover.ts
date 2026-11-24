@@ -4,6 +4,7 @@ import { RPC_ERROR } from '@open-pencil/threads/protocol'
 
 import type { MockThread } from '@/app/threads/mock/store'
 
+import { noticeTakenOver } from './notices'
 import { companionFor, liveRoom } from './session'
 import { live } from './state'
 
@@ -33,6 +34,7 @@ export async function takeOverLive(thread: MockThread): Promise<void> {
   if (!client) throw new Error('Companion に接続できません')
   try {
     await client.request('threads.takeover', { documentId, id: thread.id, expected })
+    noticeTakenOver(expected, liveRoom()?.thread(thread.id) ?? null)
   } catch (error) {
     const refused = v.safeParse(takeoverRefusedSchema, error)
     if (!refused.success) throw error

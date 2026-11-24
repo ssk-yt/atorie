@@ -3,6 +3,7 @@ import type { EditorStore } from '@/app/editor/active-store'
 import { isCloudDocument, joinThreadsRoom } from './access'
 import { blobsNamed, shareKeptBlobs, useThreadBlobStore } from './blobs'
 import { watchPeers } from './liveness'
+import { useNoticeLink } from './notices'
 import { hearThreadStream } from './notifications'
 import { sharePresence } from './presence'
 import type { ThreadsRoom } from './room'
@@ -50,12 +51,15 @@ export async function shareThreads(
   const stopStepping = followStep(documentId, link, hooks.backInStep)
   // Its images and files go to the workspace with it, and come back from there (docs/06 §1.3).
   useThreadBlobStore(link.blobs)
+  // Its inbox notices go through the room's Cloud (03 §5.3).
+  useNoticeLink(link)
   const named = opened.threads().flatMap((record) => blobsNamed(opened.lines(record.id)))
   void shareKeptBlobs(named, link.blobs).catch((error: unknown) =>
     console.warn('[threads] could not keep the threads’ images in Cloud:', error)
   )
   return () => {
     useThreadBlobStore(null)
+    useNoticeLink(null)
     stopPresence()
     stopWatching()
     stopStepping()

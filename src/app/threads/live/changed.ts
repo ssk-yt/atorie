@@ -4,6 +4,8 @@ import { useCollabIdentity } from '@/app/collab/identity'
 import { roomForStore } from '@/app/collab/rooms'
 import type { EditorStore } from '@/app/editor/active-store'
 
+import { roomAccountName } from './notices'
+
 /*
  * Who last changed each layer of a document, and when, as this tab saw it: what the conflict box
  * says of a place someone changed after a run (05 §6.3, `Conflict.changedBy` / `changedAt`).
@@ -20,7 +22,7 @@ const tracked = new WeakMap<EditorStore, Map<string, LayerChange>>()
 /** A collaborator's change, written outside every edit here; with no room, an undo is ours. */
 function changer(store: EditorStore): string {
   if (store.graph.isWritingOutsideEdits && roomForStore(store)) return '共同編集者'
-  return useCollabIdentity().name.value
+  return roomAccountName() ?? useCollabIdentity().name.value
 }
 
 /** Starts following who changes the document's layers, once per document. */

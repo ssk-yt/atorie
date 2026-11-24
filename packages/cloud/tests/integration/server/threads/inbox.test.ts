@@ -152,6 +152,28 @@ describe('thread notices (docs/03 §5.3)', () => {
     expect((await inbox.list(people.cy)).items[0]?.read).toBe(true)
   })
 
+  test('about where a thread stands replace the unread one before; mentions each stay', async () => {
+    const { inbox, people, documentId } = await seed()
+    const read = notice(people.cy, { excerpt: 'first' })
+    await inbox.post(people.ana, documentId, [read])
+    await inbox.read(people.cy, { notices: [read.id], commentThreads: [] })
+    await inbox.post(people.ana, documentId, [
+      notice(people.cy, { excerpt: 'second' }),
+      notice(people.cy, { kind: 'mention', excerpt: '@Cy one' })
+    ])
+    const latest = notice(people.cy, { excerpt: 'third' })
+    await inbox.post(people.ana, documentId, [
+      latest,
+      notice(people.cy, { kind: 'mention', excerpt: '@Cy two' }),
+      notice(people.cy, { threadId: 't_fedcba9876543210', excerpt: 'elsewhere' })
+    ])
+    const { items, unread } = await inbox.list(people.cy)
+    expect(items.map((item) => item.excerpt).toSorted()).toEqual(
+      ['@Cy one', '@Cy two', 'elsewhere', 'first', 'third'].toSorted()
+    )
+    expect(unread).toBe(4)
+  })
+
   test('stop past the sender’s daily budget, and go once past their retention', async () => {
     const { runtime, inbox, people, documentId } = await seed()
     await runtime.database

@@ -97,6 +97,14 @@ export function createCompanion(options: CompanionOptions = {}) {
   const ownPeers = new Set<string>()
   let peer: Peer = { peer: 'unknown', user: 'unknown' }
   const peerOf = (connection: Connection) => peers.get(connection) ?? peer
+  /** A request's params and who asks, with the Cloud account it names (03 §5.3). */
+  const withAccount = <Params extends { account?: string }>(
+    params: Params,
+    connection: Connection
+  ): [Params, Peer] => {
+    const who = peerOf(connection)
+    return [params, params.account ? { ...who, account: params.account } : who]
+  }
 
   // Runs whose document has no tab open wait for one (03 §2.1), until `APP_GONE_MS` has passed.
   const appGoneMs = options.appGoneMs ?? APP_GONE_MS
@@ -267,12 +275,12 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'threads.create',
       (params, connection) =>
-        threads().create(parse(threadsCreateParamsSchema, params), peerOf(connection))
+        threads().create(...withAccount(parse(threadsCreateParamsSchema, params), connection))
     ],
     [
       'threads.send',
       (params, connection) =>
-        threads().send(parse(threadsSendParamsSchema, params), peerOf(connection))
+        threads().send(...withAccount(parse(threadsSendParamsSchema, params), connection))
     ],
     [
       'threads.takeover',

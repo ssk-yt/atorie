@@ -48,6 +48,8 @@ type Target = {
   documentId: string
   workspaceId: string | null
   accountId: string | null
+  /** The account's name, as its people see it. */
+  accountName: string | null
 }
 
 const GRANT = 'grant:'
@@ -65,7 +67,8 @@ export function cloudShareTarget(binding: StorageDocumentBinding): Target | null
     client: cloudAPIClient(server, connection.discovery),
     documentId: binding.documentId,
     workspaceId: binding.containerId ?? null,
-    accountId: connection.account?.id ?? null
+    accountId: connection.account?.id ?? null,
+    accountName: connection.account?.name ?? null
   }
 }
 

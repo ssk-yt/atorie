@@ -10,6 +10,7 @@ import type { MockAttachment, MockChange, MockDraft, MockThread } from '@/app/th
 import { getBlob } from './blobs'
 import { lastLayerChange } from './changed'
 import { ageLabel, fieldLabel, valueLabel } from './labels'
+import { roomAccountName } from './notices'
 import { commentRef } from './outgoing'
 import { lastExchange, previewExchange, revertExchange, threadRunning } from './revert'
 import { companion, liveRoom } from './session'
@@ -19,9 +20,9 @@ import { companion, liveRoom } from './session'
 /** What taking each thread's last exchange back would overwrite, as last previewed. */
 const previews = reactive(new Map<string, MockChange[]>())
 
-/** You, as your messages name you. */
+/** You, as your messages name you: your Cloud account in its documents, else your name here. */
 export function liveMe(): string {
-  return useCollabIdentity().name.value
+  return roomAccountName() ?? useCollabIdentity().name.value
 }
 
 /** The thread's last exchange, when it is yours: how much it changed and what it sent out. */

@@ -64,6 +64,14 @@ function resultText(block: Block): string {
   return content.map((item) => (v.is(blockSchema, item) ? text(item) : '')).join('')
 }
 
+/** The words a line of the CLI's says, its text blocks joined. */
+export function lineText(raw: string): string {
+  return blocksOf(raw)
+    .filter((block) => block.type === 'text')
+    .map(text)
+    .join(' ')
+}
+
 /**
  * A person's message, with what they attached: the layers by the name they have now, images and
  * files, and the comments it pointed to. A deleted layer or comment is left out.

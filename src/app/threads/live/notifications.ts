@@ -7,6 +7,7 @@ import { toast } from '@/app/shell/ui'
 import type { CompanionClient } from '@/app/threads/companion/client'
 
 import { toolDetail, toolName } from './display'
+import { noticeRunEnded, roomAccountName } from './notices'
 import { PEER_ID } from './peer'
 import type { ThreadsRoom } from './room'
 import { beginRun, endRun } from './runs'
@@ -230,7 +231,7 @@ export function listen(
     const threads = room()
     if (ended.success) {
       if (threads) {
-        const keptBy = useCollabIdentity().name.value
+        const keptBy = roomAccountName() ?? useCollabIdentity().name.value
         const { runId, threadId } = at
         void endRun(threads, threadId, { runId, result: ended.output.result, keptBy })
           .then(refresh)
@@ -243,6 +244,9 @@ export function listen(
         durationMs: ended.output.durationMs
       })
     }
+    // A run this page asked for tells who it concerns that it ended (03 §5.3).
+    if (streamedRuns.has(at.runId) && threads && ended.success && ended.output.result === 'success')
+      void noticeRunEnded(threads, at.threadId, at.runId)
     streamedRuns.delete(at.runId)
     localRuns.delete(at.threadId)
     showRunEnded(at.threadId, at.runId, ended.success ? ended.output.durationMs : undefined)

@@ -5,6 +5,8 @@ import { computed, ref } from 'vue'
 import { propertiesTab } from '@/app/ai/chat/panel'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { threadsLive } from '@/app/threads/enabled'
+import { openInboxDocument, readAllInbox, readInboxItem } from '@/app/threads/live/inbox'
 import { flyTo } from '@/app/threads/mock/camera'
 import {
   dismiss,
@@ -63,6 +65,9 @@ const groups = computed(() => {
     .map(([doc, items]) => ({ doc, items }))
 })
 
+/** The open document's name, for its group; the mock has its own. */
+const openName = computed(() => (threadsLive ? store.state.documentName || 'Untitled' : 'Demo'))
+
 function color(item: InboxItem) {
   return item.agent ? AGENTS[item.from]?.color : undefined
 }
@@ -79,16 +84,34 @@ function reveal(nodeId: string) {
 
 /** Opens where it happened: the thread at the line it is about, or the comment's card. */
 async function open(item: InboxItem) {
-  item.unread = false
+  if (threadsLive) void readInboxItem(item)
+  else item.unread = false
   if (!item.document) {
     // A jump shows the one place it is about: windows from earlier jumps close.
     mockUI.openWindows.clear()
     mockUI.listFor = null
   }
+  if (item.document && threadsLive) {
+    // Another Cloud document: it opens in its tab.
+    await openInboxDocument(item)
+    emit('opened')
+    return
+  }
   if (item.document) {
     // In the app this switches to (or opens) that document's tab, then does the same.
     elsewhere.value = item.id
     setTimeout(() => elsewhere.value === item.id && (elsewhere.value = null), FLASH_MS)
+    return
+  }
+  if (item.commentThreadId) {
+    // A Cloud comment: its card opens at its pin.
+    const comment = comments.threads.value.find((c) => c.id === item.commentThreadId)
+    if (comment) {
+      const pin = comments.pinPosition(comment)
+      await flyTo(store, () => store.centerOn(pin.x, pin.y))
+      await comments.focusThread(comment.id)
+    }
+    emit('opened')
     return
   }
   if (item.commentQuote) {
@@ -178,7 +201,7 @@ async function open(item: InboxItem) {
           aria-label="すべて既読にする"
           type="button"
           class="rounded p-1 hover:bg-hover hover:text-surface"
-          @click="markAllRead"
+          @click="threadsLive ? readAllInbox() : markAllRead()"
         >
           <icon-lucide-check-check class="size-3.5" aria-hidden="true" /></button
       ></Tip>
@@ -193,7 +216,7 @@ async function open(item: InboxItem) {
           class="sticky top-0 z-10 flex items-center gap-1.5 bg-panel px-3 pt-2 pb-1 text-2xs text-muted"
         >
           <icon-lucide-file class="size-3" aria-hidden="true" />
-          <span class="truncate">{{ group.doc || 'Demo' }}</span>
+          <span class="truncate">{{ group.doc || openName }}</span>
           <span v-if="!group.doc" class="rounded bg-hover px-1 text-[0.6rem]">開いている文書</span>
         </h3>
         <Tip

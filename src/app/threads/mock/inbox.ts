@@ -37,6 +37,10 @@ export type InboxItem = {
   runner?: string
   /** For permission requests: the tool waiting. */
   tool?: string
+  /** Live: where it is kept (Cloud's thread notices or comments, or this machine), and its IDs. */
+  source?: 'thread' | 'comment' | 'local'
+  documentId?: string
+  commentThreadId?: string
 }
 
 export const inbox = reactive({

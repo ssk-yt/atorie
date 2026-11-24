@@ -81,15 +81,14 @@ const shortText = (max: number) => v.pipe(v.string(), v.maxLength(max))
 export const threadIdSchema = v.pipe(v.string(), v.regex(THREAD_ID))
 export const runIdSchema = v.pipe(v.string(), v.regex(RUN_ID))
 
-/**
- * A thread's lock as its record holds it (04 §1.2 `runner`): the page that holds it, and the run
- * it holds it for, so a run tells its own lock from a later one of the same page's.
- */
+/** A thread's lock (04 §1.2 `runner`): the page that holds it, and the run it holds it for. */
 export const runnerSchema = v.object({
   peer: shortText(128),
   user: shortText(128),
   since: v.string(),
-  run: v.optional(runIdSchema)
+  run: v.optional(runIdSchema),
+  /** The holder's Cloud account, for the inbox to reach them (03 §5.3). */
+  account: v.optional(shortText(128))
 })
 export type ThreadRunner = v.InferOutput<typeof runnerSchema>
 export const agentIdSchema = v.pipe(v.string(), v.regex(AGENT_ID))
@@ -142,10 +141,7 @@ export const threadRecordSchema = v.object({
   stateReason: v.optional(shortText(200)),
   origin: threadOriginSchema,
   runner: v.optional(runnerSchema),
-  /**
-   * The last takeover (03 §2.7): the run it was taken from, and the last line the machine that
-   * took it had, so the run's own machine drops what it wrote after that once it is back.
-   */
+  /** The last takeover (03 §2.7): the run taken from, and the last line the taker had. */
   takenOver: v.optional(v.object({ run: runIdSchema, after: v.optional(shortText(128)) })),
   cli: cliNameSchema,
   settings: runSettingsSchema,
@@ -166,6 +162,8 @@ export const threadRecordSchema = v.object({
     })
   ),
   createdBy: shortText(128),
+  /** Its maker's Cloud account, in a Cloud document, for the inbox to reach them (03 §5.3). */
+  createdByAccount: v.optional(shortText(128)),
   createdAt: v.string(),
   updatedAt: v.string()
 })
@@ -355,7 +353,9 @@ export const threadsCreateParamsSchema = v.object({
   settings: v.optional(runSettingsSchema),
   trigger: v.optional(runTriggerSchema),
   via: v.optional(viaSchema),
-  permission: v.optional(documentPermissionSchema)
+  permission: v.optional(documentPermissionSchema),
+  /** The sender's Cloud account, in a Cloud document. */
+  account: v.optional(shortText(128))
 })
 export type ThreadsCreateParams = v.InferOutput<typeof threadsCreateParamsSchema>
 
@@ -369,7 +369,9 @@ export const threadsSendParamsSchema = v.object({
   mode: v.optional(v.picklist(['steer', 'queue'])),
   trigger: v.optional(runTriggerSchema),
   via: v.optional(viaSchema),
-  permission: v.optional(documentPermissionSchema)
+  permission: v.optional(documentPermissionSchema),
+  /** The sender's Cloud account, in a Cloud document. */
+  account: v.optional(shortText(128))
 })
 export type ThreadsSendParams = v.InferOutput<typeof threadsSendParamsSchema>
 

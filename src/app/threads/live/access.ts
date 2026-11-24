@@ -1,6 +1,8 @@
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 
+import type { InboxItem as CloudInboxItem, ThreadNoticePost } from '@open-pencil/cloud/contract'
+
 import type { CollabAction } from '@/app/collab/transport/types'
 import type { EditorStore } from '@/app/editor/active-store'
 import type { StorageDocumentBinding } from '@/app/integrations/storage/types'
@@ -20,6 +22,26 @@ export type ThreadsRoomLink = {
   resync: () => void
   /** Where the threads' images and files are kept in Cloud (docs/06 §1.3). */
   blobs: ThreadBlobStore
+  /** This person's Cloud account, which their runs and threads name for the inbox. */
+  account: string | null
+  /** That account's name, which this person's messages in its threads carry. */
+  name: string | null
+  /** Leaves inbox notices about the document's threads (03 §5.3); never rejects. */
+  notify(notices: ThreadNoticePost[]): Promise<void>
+  /** The people the document's threads may name, by account. */
+  people(): Promise<{ id: string; name: string }[]>
+}
+
+/**
+ * This person's inbox in the Cloud of the document a tab shows (05 §8): what it holds, marking it
+ * read, and opening a document it names.
+ */
+export type ThreadsInboxSource = {
+  /** The open document's ID in that Cloud, whose items are this document's. */
+  documentId: string
+  list(): Promise<{ items: CloudInboxItem[]; unread: number }>
+  read(input: { notices?: string[]; commentThreads?: string[] } | { all: true }): Promise<void>
+  open(documentId: string): Promise<void>
 }
 
 /** One image or file the threads hold, by its SHA-256 in hex, as this device keeps it. */
@@ -64,12 +86,15 @@ export type ThreadsCloudChecks = {
     doc: Y.Doc,
     awareness: Awareness
   ): Promise<ThreadsRoomLink | null>
+  /** The inbox in the Cloud of the document `store` shows, or null outside Cloud. */
+  inbox(store: ThreadsDocumentStore): ThreadsInboxSource | null
 }
 
 let cloud: ThreadsCloudChecks = {
   isCloudBinding: () => false,
   viewsCloudDocument: () => false,
-  joinThreadsRoom: async () => null
+  joinThreadsRoom: async () => null,
+  inbox: () => null
 }
 
 /** Joins the document's threads room in Cloud, where it has one; see `ThreadsCloudChecks`. */
@@ -79,6 +104,11 @@ export function joinThreadsRoom(
   awareness: Awareness
 ): Promise<ThreadsRoomLink | null> {
   return cloud.joinThreadsRoom(store, doc, awareness)
+}
+
+/** The inbox in the Cloud of the tab's document, where it has one; see `ThreadsCloudChecks`. */
+export function threadsInbox(store: ThreadsDocumentStore): ThreadsInboxSource | null {
+  return cloud.inbox(store)
 }
 
 /**

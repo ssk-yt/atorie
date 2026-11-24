@@ -12,6 +12,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 import { watchCloudAISetup } from '@/app/ai/providers/openpencil/setup'
 import {
   isCloudBinding,
+  cloudThreadsInbox,
   joinCloudThreadsRoom,
   startCloud,
   viewsCloudDocument
@@ -65,7 +66,12 @@ useHead({
 
 provideEditor(useFollowingEditorStore())
 useAppTheme()
-tellThreadsAboutCloud({ isCloudBinding, viewsCloudDocument, joinThreadsRoom: joinCloudThreadsRoom })
+tellThreadsAboutCloud({
+  isCloudBinding,
+  viewsCloudDocument,
+  joinThreadsRoom: joinCloudThreadsRoom,
+  inbox: cloudThreadsInbox
+})
 useDocumentCloseProtection()
 useAutosaveFeedback()
 useRestartApprovals()

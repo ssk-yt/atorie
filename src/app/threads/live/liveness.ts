@@ -12,6 +12,8 @@ import {
 import type { MockThread } from '@/app/threads/mock/store'
 
 import { PEER_ID } from './peer'
+import type { ThreadsRoom } from './room'
+import { live } from './state'
 
 /*
  * Whether the machines in the open document's threads room still answer (03 §2.7, §4.2): a page
@@ -85,4 +87,20 @@ export function runnerOf(record: ThreadRecord): MockThread['runner'] {
   const mine = runner.peer === PEER_ID
   const health = mine ? undefined : runnerHealth(runner.peer)
   return health ? { user: runner.user, mine, health } : { user: runner.user, mine }
+}
+
+/**
+ * Drops what another machine streamed of a run it no longer runs (03 §4.3): its lock moved, or
+ * it went quiet, so the rest of that reply will not come; the transcript has what was written.
+ */
+export function dropStaleStreams(room: ThreadsRoom): boolean {
+  let dropped = false
+  for (const [threadId, run] of live.runs) {
+    if (!run.peer) continue
+    const runner = room.thread(threadId)?.runner
+    if (runner?.peer === run.peer && !runnerHealth(run.peer)) continue
+    live.runs.delete(threadId)
+    dropped = true
+  }
+  return dropped
 }

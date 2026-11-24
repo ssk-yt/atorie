@@ -18,7 +18,7 @@ import { log, type Turn, type Warm } from './process-io'
 import type { Records } from './records'
 
 /** Who a page is, as a lock names it. */
-export type Peer = { peer: string; user: string }
+export type Peer = { peer: string; user: string; account?: string }
 
 /** A run that stopped while no tab could write, and its person's message if it was not shared. */
 type StaleRun = { threadId: string; runId: string; person: TranscriptLine | null }

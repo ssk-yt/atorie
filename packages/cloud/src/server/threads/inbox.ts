@@ -8,7 +8,7 @@ import {
 } from '#cloud/server/documents/access'
 import { DocumentNotFoundError } from '#cloud/server/documents/errors'
 import { uniq } from 'es-toolkit'
-import type { Kysely } from 'kysely'
+import type { Insertable, Kysely } from 'kysely'
 
 import { DAY_MS } from '@open-pencil/std/timing'
 
@@ -20,6 +20,16 @@ export const THREAD_NOTICE_RETENTION_MS = 90 * DAY_MS
 const INBOX_ITEMS = 100
 /** Unread items are counted up to this many. */
 const UNREAD_COUNT_MAX = 99
+
+/**
+ * Kinds that say where a thread stands: a newer unread one about the same thread takes the place
+ * of the older, so a thread run again and again stays one item. Mentions and questions each count.
+ */
+const STANDING_KINDS: ReadonlySet<ThreadNoticePost['kind']> = new Set([
+  'complete',
+  'continued',
+  'takeover'
+])
 
 /** The sender left more notices today than its budget allows. */
 export class ThreadNoticeBudgetError extends Error {
@@ -156,7 +166,8 @@ export function createThreadInboxService(database: Kysely<CloudDatabase>) {
     /**
      * Leaves notices from `senderId` about the document's threads (`POST /documents/:id/inbox`):
      * only someone who may edit it sends, each recipient must be able to read its threads, and a
-     * notice sent again lands once. Past the sender's daily budget, nothing lands.
+     * notice sent again lands once, and one about where a thread stands replaces the unread one before
+     * it. Past the sender's daily budget, nothing lands.
      */
     async post(senderId: string, documentId: string, items: readonly ThreadNoticePost[]) {
       const access = await resolveDocumentAccess(database, senderId, documentId)
@@ -171,7 +182,7 @@ export function createThreadInboxService(database: Kysely<CloudDatabase>) {
       if (Number(sent.count) + items.length > THREAD_NOTICES_PER_DAY)
         throw new ThreadNoticeBudgetError()
       const readers = new Map<string, boolean>()
-      const kept = []
+      const kept: Insertable<CloudDatabase['threadNotice']>[] = []
       for (const item of items) {
         if (item.to === senderId) continue
         if (!readers.has(item.to))
@@ -191,11 +202,23 @@ export function createThreadInboxService(database: Kysely<CloudDatabase>) {
         })
       }
       if (kept.length > 0)
-        await database
-          .insertInto('threadNotice')
-          .values(kept)
-          .onConflict((conflict) => conflict.column('id').doNothing())
-          .execute()
+        await database.transaction().execute(async (trx) => {
+          for (const item of kept.filter((each) => STANDING_KINDS.has(each.kind)))
+            await trx
+              .deleteFrom('threadNotice')
+              .where('documentId', '=', documentId)
+              .where('recipientId', '=', item.recipientId)
+              .where('threadId', '=', item.threadId)
+              .where('kind', '=', item.kind)
+              .where('readAt', 'is', null)
+              .where('id', '!=', item.id)
+              .execute()
+          await trx
+            .insertInto('threadNotice')
+            .values(kept)
+            .onConflict((conflict) => conflict.column('id').doNothing())
+            .execute()
+        })
       return { delivered: kept.length }
     },
 

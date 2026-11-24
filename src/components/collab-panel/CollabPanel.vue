@@ -3,7 +3,7 @@ import { computed } from 'vue'
 
 import { isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
-import { appRuntimeConfig } from '@/app/runtime/config'
+import { threadsEnabled } from '@/app/threads/enabled'
 import { CloudShareButton } from '@/components/cloud/integration'
 import CollabAvatarStack from '@/components/collab-panel/CollabAvatarStack.vue'
 import CollabSharePopover from '@/components/collab-panel/CollabSharePopover.vue'
@@ -22,7 +22,7 @@ const cloud = computed(() => isCloudBinding(store.getStorageBinding()))
     <CollabAvatarStack />
     <VoiceCallControl v-if="collab.state.inRoom" :people="collab.callRows" />
     <div class="flex-1" />
-    <InboxBell v-if="appRuntimeConfig.mockThreads" />
+    <InboxBell v-if="threadsEnabled" />
     <CloudShareButton v-if="cloud" />
     <CollabSharePopover v-else />
   </div>

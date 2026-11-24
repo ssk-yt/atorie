@@ -164,7 +164,8 @@ export function createThreadService(options: ThreadServiceOptions) {
         peer: how.who.peer,
         user: how.who.user,
         since: new Date().toISOString(),
-        run: runId
+        run: runId,
+        ...(how.who.account ? { account: how.who.account } : {})
       },
       sessions: { ...record.sessions, claude: { id: warm.sessionId } },
       settings: { ...record.settings, ...settings }
@@ -397,6 +398,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         settings: params.settings ?? {},
         sessions: {},
         createdBy: params.author,
+        ...(params.account ? { createdByAccount: params.account } : {}),
         createdAt: now,
         updatedAt: now
       }

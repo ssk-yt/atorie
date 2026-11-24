@@ -6,8 +6,13 @@ import { COLLAB_ACTIONS, RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
 
 import { connectCollabRoom } from '@/app/collab/room/connection'
 import type { EditorStore } from '@/app/editor/session'
-import type { ThreadBlobStore, ThreadsRoomLink } from '@/app/threads/live/access'
+import type {
+  ThreadBlobStore,
+  ThreadsInboxSource,
+  ThreadsRoomLink
+} from '@/app/threads/live/access'
 
+import { openCloudDocumentLink } from '../documents/link'
 import { isCloudBinding } from '../documents/status'
 import { cloudShareTarget } from '../sharing/document'
 import { cloudThreadBlobs } from './images'
@@ -68,8 +73,20 @@ export async function joinCloudThreadsRoom(
     binding.documentId,
     first.permission === 'edit'
   )
+  const { client } = target
   return {
     blobs,
+    account: target.accountId,
+    name: target.accountName,
+    async notify(notices) {
+      // Past the day's budget, or for a document that went, the rest are given up quietly.
+      await client.postThreadNotices(binding.documentId, notices).catch((error: unknown) => {
+        if (!(error instanceof CloudAPIError))
+          console.warn('[threads] could not leave notices:', error)
+      })
+    },
+    people: async () =>
+      (await client.commentPeople(binding.documentId)).map(({ id, name }) => ({ id, name })),
     leave: () => void connection.room.leave(),
     stream: connection.room.makeAction(COLLAB_ACTIONS.threadStream),
     onStep(listener) {
@@ -83,5 +100,27 @@ export async function joinCloudThreadsRoom(
       step(false)
       connection.sendSyncStep1(Y.encodeStateVector(doc), RELAY_SERVER_PEER)
     }
+  }
+}
+
+/**
+ * This person's inbox in the Cloud of the document `store` shows (fork, docs/03 §5.3), or null
+ * outside Cloud.
+ */
+export function cloudThreadsInbox(
+  store: Pick<EditorStore, 'getStorageBinding'>
+): ThreadsInboxSource | null {
+  const binding = store.getStorageBinding()
+  if (!binding || !isCloudBinding(binding)) return null
+  const target = cloudShareTarget(binding)
+  if (!target) return null
+  const { client, server } = target
+  return {
+    documentId: binding.documentId,
+    list: () => client.getInbox(),
+    read: async (input) => {
+      await client.readInbox(input)
+    },
+    open: (documentId) => openCloudDocumentLink({ documentId, server: server.url, versionId: null })
   }
 }

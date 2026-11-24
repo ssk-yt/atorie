@@ -2,6 +2,8 @@
 import { onClickOutside, useElementBounding, useWindowSize } from '@vueuse/core'
 import { ref, useTemplateRef } from 'vue'
 
+import { threadsLive } from '@/app/threads/enabled'
+import { refreshInbox, useLiveInbox } from '@/app/threads/live/inbox'
 import { inboxUnread } from '@/app/threads/mock/inbox'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
@@ -17,6 +19,13 @@ const popover = useTemplateRef<HTMLElement>('popover')
 const rect = useElementBounding(button)
 const { width: windowWidth } = useWindowSize()
 onClickOutside(popover, () => (open.value = false), { ignore: [button] })
+if (threadsLive) useLiveInbox()
+
+function toggle() {
+  open.value = !open.value
+  // Opened: what came since the last look, at once.
+  if (open.value && threadsLive) void refreshInbox()
+}
 </script>
 
 <template>
@@ -28,7 +37,7 @@ onClickOutside(popover, () => (open.value = false), { ignore: [button] })
       type="button"
       class="relative rounded p-1.5 text-muted hover:bg-hover hover:text-surface data-[on]:bg-hover data-[on]:text-surface"
       :data-on="open || undefined"
-      @click="open = !open"
+      @click="toggle"
     >
       <icon-lucide-bell class="size-4" aria-hidden="true" />
       <span

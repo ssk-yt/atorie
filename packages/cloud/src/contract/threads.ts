@@ -96,11 +96,12 @@ export const inboxResponseSchema = v.object({
 
 /** Marks inbox items read: thread notices and comment threads by ID, or everything. */
 export const readInboxSchema = v.union([
+  // First: the other shape takes any object, and would drop `all`.
+  v.object({ all: v.literal(true) }),
   v.object({
     notices: v.optional(v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(200)), []),
     commentThreads: v.optional(v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(200)), [])
-  }),
-  v.object({ all: v.literal(true) })
+  })
 ])
 
 /** What a thread attachment is (docs/06 §1.3, §1.4). */

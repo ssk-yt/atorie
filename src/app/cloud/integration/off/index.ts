@@ -73,6 +73,11 @@ export function viewsCloudDocument(): boolean {
 }
 
 /** Without Cloud no document has a threads room; its threads stay on this machine. */
+/** Without Cloud, no inbox but this machine's. */
+export function cloudThreadsInbox(): null {
+  return null
+}
+
 export async function joinCloudThreadsRoom(): Promise<null> {
   return null
 }

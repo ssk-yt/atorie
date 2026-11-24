@@ -11,6 +11,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
 import { sendBlockedReason } from '@/app/threads/live/availability'
 import { placeWindow, typingLive } from '@/app/threads/live/hints'
+import { liveMe } from '@/app/threads/live/undo'
 import {
   chooseLiveSetting,
   interruptLive,
@@ -194,8 +195,10 @@ function onDrop(event: DragEvent) {
 const identity = useCollabIdentity()
 // Live, the people are you and whoever is in the document's room with you.
 const collab = useCollab()
+/** Who this person is in the document's threads: their Cloud account there, else their name here. */
+const myName = computed(() => liveMe())
 const liveMembers = computed<MentionMember[]>(() => [
-  { name: identity.name.value, color: colorToHex(identity.color), you: true },
+  { name: myName.value, color: colorToHex(identity.color), you: true },
   ...collab.remotePeers.value.map((peer) => ({
     name: peer.name,
     color: colorToHex(peer.color),
@@ -260,7 +263,7 @@ function submit() {
     refuseAsLocked(thread.id)
     return
   }
-  send(thread, threadsLive ? identity.name.value : 'sskyt', layers.value)
+  send(thread, threadsLive ? myName.value : 'sskyt', layers.value)
 }
 
 const caret = ref(0)

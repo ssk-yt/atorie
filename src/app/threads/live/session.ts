@@ -34,9 +34,10 @@ import { displayLines, toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
-import { runnerHealth, runnerOf } from './liveness'
+import { dropStaleStreams, runnerHealth, runnerOf } from './liveness'
 import { keepLocally, keepPrefsLocally } from './local'
 import { liveModels, loadModels, loadSkills, modelLabel } from './models'
+import { noticeAccount, noticeSent } from './notices'
 import { listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
 import { PEER_ID } from './peer'
@@ -200,26 +201,10 @@ function project(
   return thread
 }
 
-/**
- * Drops what another machine streamed of a run it no longer runs (03 §4.3): its lock moved, or
- * it went quiet, so the rest of that reply will not come; the transcript has what was written.
- */
-function dropStaleStreams(): boolean {
-  let dropped = false
-  for (const [threadId, run] of live.runs) {
-    if (!run.peer) continue
-    const runner = room?.thread(threadId)?.runner
-    if (runner?.peer === run.peer && !runnerHealth(run.peer)) continue
-    live.runs.delete(threadId)
-    dropped = true
-  }
-  return dropped
-}
-
 /** Looks again at whether the runners of threads on other machines still answer. */
 function refreshRunners() {
   if (!room) return
-  if (dropStaleStreams()) {
+  if (dropStaleStreams(room)) {
     refresh()
     return
   }
@@ -233,7 +218,7 @@ function refreshRunners() {
 /** Brings the thread list in line with the open document's threads, keeping each object. */
 function refresh() {
   if (!room) return
-  dropStaleStreams()
+  dropStaleStreams(room)
   showAgents(room)
   const records = room.threads().toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
   const byId = new Map(MOCK_THREADS.map((thread) => [thread.id, thread]))
@@ -443,8 +428,9 @@ export async function sendLive(
   const record = opened.thread(thread.id)
   if (record && !opened.agent(record.agent))
     throw new Error(`エージェント「${record.agentName}」は削除されています`)
-  // Only someone who may edit the document sends (03 §2.8); the Companion checks it again.
+  // Only editors send (03 §2.8); in Cloud, runs and threads name the account (03 §5.3).
   const permission = store.state.hostRestrictions.readOnly ? 'view' : 'edit'
+  const account = noticeAccount()
   if (record) {
     await client.request('threads.send', {
       documentId,
@@ -452,8 +438,10 @@ export async function sendLive(
       author,
       message,
       settings,
-      permission
+      permission,
+      account
     })
+    void noticeSent(record, thread.id, text)
     live.choices.delete(thread.id)
     return
   }
@@ -471,8 +459,10 @@ export async function sendLive(
     author,
     firstMessage: message,
     settings,
-    permission
+    permission,
+    account
   })
+  void noticeSent(null, thread.id, text)
   live.choices.delete(thread.id)
   // Only now is it kept in the document's threads; until then it showed from here.
   unsentThreads.delete(thread.id)
