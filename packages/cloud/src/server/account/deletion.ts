@@ -294,6 +294,17 @@ export function createAccountDeletionService(database: Kysely<CloudDatabase>) {
             ])
           )
           .execute()
+        // The thread notices it sent or got go too; what it said in threads stays in their rooms
+        // under the name it had (fork, docs/06 §1.2).
+        await transaction
+          .deleteFrom('threadNotice')
+          .where((expression) =>
+            expression.or([
+              expression('senderId', '=', user.id),
+              expression('recipientId', '=', user.id)
+            ])
+          )
+          .execute()
         // Personal access tokens have no key to cascade from, since Cloud builds their table.
         await transaction.deleteFrom('apikey').where('referenceId', '=', user.id).execute()
         await transaction

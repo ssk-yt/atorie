@@ -183,6 +183,7 @@ describe('resuming collaboration peers', () => {
         roomId: `cloud:${documentId}:0`,
         documentId,
         roomEpoch: 0,
+        channel: 'design',
         permission: 'edit',
         principal: user('alice'),
         expiresAt: Date.now() - 1
@@ -216,6 +217,7 @@ describe('resuming collaboration peers', () => {
         roomId: `cloud:${documentId}:0`,
         documentId,
         roomEpoch: 0,
+        channel: 'design',
         permission: 'edit',
         principal: user('alice'),
         expiresAt: Date.now() + 500

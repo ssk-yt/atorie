@@ -99,6 +99,7 @@ export function createAppRouters(
     documents: app.documents,
     versions: app.versions,
     comments: app.comments,
+    threads: app.threads,
     community: app.community,
     entitlements: app.entitlements,
     sharing: app.sharing,

@@ -1,4 +1,5 @@
 import type { StorageLimitNoticeResult, StorageLimitNoticeService } from '#cloud/server/quota'
+import { THREAD_NOTICE_RETENTION_MS } from '#cloud/server/threads'
 
 import { startPeriodicWorker } from '../worker/periodic'
 import type { DocumentCleanupResult, DocumentCleanupService } from './documents'
@@ -26,6 +27,8 @@ export type CleanupResult = {
   revisions: RevisionCompactionResult | null
   rateLimits: number
   storageLimits: StorageLimitNoticeResult | null
+  /** Thread notices past their retention (fork). */
+  threadNotices: number
 }
 
 export type CleanupServices = {
@@ -33,6 +36,8 @@ export type CleanupServices = {
   uploads: UploadCleanupService
   revisions?: RevisionCompactionService
   rateLimits?: { cleanupExpired(before: Date): Promise<number> }
+  /** Drops thread notices past their retention (fork, docs/06 §1.2). */
+  threadNotices?: { cleanupOld(before: Date): Promise<number> }
   /** Emails accounts whose storage became full; only where the server sends email. */
   storageLimits?: Pick<StorageLimitNoticeService, 'notifyStorageLimits'>
 }
@@ -75,7 +80,10 @@ export async function runCleanup(
   const storageLimits = cleanup.storageLimits
     ? await cleanup.storageLimits.notifyStorageLimits()
     : null
-  return { uploads, documents, revisions, rateLimits, storageLimits }
+  const threadNotices = cleanup.threadNotices
+    ? await cleanup.threadNotices.cleanupOld(new Date(Date.now() - THREAD_NOTICE_RETENTION_MS))
+    : 0
+  return { uploads, documents, revisions, rateLimits, storageLimits, threadNotices }
 }
 
 export function startCleanupWorker(

@@ -20,6 +20,9 @@ function services() {
       issueUserTicket: async () => {
         throw new Error('not used')
       },
+      issueThreadsTicket: async () => {
+        throw new Error('not used')
+      },
       issueShareTicket: async () => {
         throw new Error('not used')
       }
@@ -76,6 +79,11 @@ function services() {
       downloadNamedShared: notUsed,
       restore: notUsed,
       duplicate: notUsed
+    },
+    threads: {
+      access: { access: notUsed, setVisibility: notUsed },
+      inbox: { post: notUsed, list: notUsed, read: notUsed, cleanupOld: notUsed },
+      attachments: { keep: notUsed }
     },
     comments: {
       forMember: notUsed,

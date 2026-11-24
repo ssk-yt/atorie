@@ -13,6 +13,8 @@ import type {
 import type { Account, Session } from 'better-auth'
 import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely'
 
+import type { ThreadTables } from './thread-tables'
+
 export type TimestampColumn = ColumnType<Date, Date | string | undefined, Date | string | null>
 
 export type UploadStatus = 'pending' | 'finalizing' | 'cleaning' | 'committed' | 'abandoned'
@@ -525,7 +527,8 @@ export interface InvitationSendTable {
   sentAt: TimestampColumn
 }
 
-export interface CloudDatabase {
+/** This fork's tables (`thread-tables.ts`) join upstream's. */
+export interface CloudDatabase extends ThreadTables {
   account: Account
   session: Session
   twoFactor: TwoFactorTable

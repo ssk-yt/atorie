@@ -199,6 +199,8 @@ export function createCloudflareCloud(
             runInBackground(relay(c.env, documentId).startOver(documentId)),
           onDocumentTakenDown: (documentId) =>
             runInBackground(relay(c.env, documentId).closeDocument(documentId)),
+          onThreadsNarrowed: (documentId) =>
+            runInBackground(relay(c.env, documentId).closeThreadViewers(documentId)),
           onDocumentVersionsChanged: (documentId) =>
             runInBackground(relay(c.env, documentId).announceVersions(documentId)),
           onDocumentCommentsChanged: (documentId, threadId) =>

@@ -24,6 +24,8 @@ export interface CollaborationRelayRPC extends DurableObject<CloudflareCloudEnvi
   startOver(documentId: string): Promise<void>
   /** Ends a taken-down document's live rooms, saving them. */
   closeDocument(documentId: string): Promise<void>
+  /** Turns away the viewers in the document's threads room (fork, docs/06 §2.0). */
+  closeThreadViewers(documentId: string): Promise<void>
   /** Tells the document's live rooms its version history changed. */
   announceVersions(documentId: string): Promise<void>
   /** Tells the document's live rooms one of its comment threads changed. */
@@ -182,6 +184,11 @@ export function createCloudflareRelayObject(
     async closeDocument(documentId: string) {
       if (!this.#sockets.active) return
       ;(await this.#sockets.open(documentId)).closeDocument(documentId)
+    }
+
+    async closeThreadViewers(documentId: string) {
+      if (!this.#sockets.active) return
+      ;(await this.#sockets.open(documentId)).closeThreadViewers(documentId)
     }
 
     async announceVersions(documentId: string) {

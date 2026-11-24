@@ -28,6 +28,7 @@ import {
   createPublicDocumentRoutes,
   createPublicSharingRoutes
 } from '#cloud/server/sharing'
+import { createThreadRoutes } from '#cloud/server/threads'
 import { workspaceParams } from '#cloud/server/validation'
 import type { WorkspaceMemberService, WorkspaceService } from '#cloud/server/workspaces'
 import { createWorkspaceRoutes } from '#cloud/server/workspaces'
@@ -41,6 +42,8 @@ export type CloudAPIServices = {
   documents: DocumentService
   versions: DocumentVersionService
   comments: CommentService
+  /** A document's agent threads beside their room (fork). */
+  threads: Parameters<typeof createThreadRoutes>[0]
   /** The community gallery, which anyone may read. */
   community: CommunityService
   sharing: DocumentSharingService
@@ -135,6 +138,7 @@ export function createCloudAPIRouter(services: CloudAPIServices) {
     )
     .route('/', createDocumentVersionRoutes(services.versions))
     .route('/', createCommentRoutes(services.comments))
+    .route('/', createThreadRoutes(services.threads))
     .route(
       '/',
       createDocumentSharingRoutes(

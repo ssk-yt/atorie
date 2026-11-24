@@ -30,6 +30,11 @@ import {
 import { createDocumentReportService } from '#cloud/server/reports'
 import { createServicesTokenService, type ServicesSigningKey } from '#cloud/server/services'
 import { createDocumentSharingService } from '#cloud/server/sharing'
+import {
+  createThreadAccessService,
+  createThreadAttachmentService,
+  createThreadInboxService
+} from '#cloud/server/threads'
 import { createWorkspaceMemberService, createWorkspaceService } from '#cloud/server/workspaces'
 import type { Kysely } from 'kysely'
 
@@ -67,6 +72,8 @@ export type CloudServices = {
   onDocumentRestored?: (documentId: string) => void
   /** Ends a taken-down document's live rooms, saving them for when it is restored. */
   onDocumentTakenDown?: (documentId: string) => void
+  /** Turns the viewers away from a document's threads room once its threads are for editors (fork). */
+  onThreadsNarrowed?: (documentId: string) => void
   /** Tells a document's live rooms its version history changed, on the relay this runtime runs. */
   onDocumentVersionsChanged?: (documentId: string) => void
   /** Tells a document's live rooms one of its comment threads changed, on this runtime's relay. */
@@ -191,6 +198,12 @@ export function createAppServices(services: CloudServices) {
       ? { email: services.transactionalEmail, publicURL: config.publicURL }
       : undefined
   })
+  // A document's agent threads beside their room (fork, docs/03 §5.3, §5.4).
+  const threads = {
+    access: createThreadAccessService(database, { onNarrowed: services.onThreadsNarrowed }),
+    inbox: createThreadInboxService(database),
+    attachments: createThreadAttachmentService(database)
+  }
   const reports = createDocumentReportService(database, {
     sharing,
     email: services.transactionalEmail,
@@ -212,6 +225,7 @@ export function createAppServices(services: CloudServices) {
     servicesTokens,
     billingTokens,
     comments,
+    threads,
     reports
   }
 }

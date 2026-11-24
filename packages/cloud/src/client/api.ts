@@ -22,6 +22,7 @@ import { createDocumentRequests } from './documents'
 import { createImageRequests } from './images'
 import { CloudAPIError, parseResponse, responseBody, type CloudClientDiagnostic } from './response'
 import { createSharingRequests } from './sharing'
+import { createThreadRequests } from './threads'
 import { createVersionRequests } from './versions'
 import { createWorkspaceRequests } from './workspaces'
 
@@ -115,7 +116,8 @@ export function createCloudAPIClient(baseURL: string, options: CloudRequestOptio
     ...createCommentRequests(client, options.onDiagnostic),
     ...createSharedCommentRequests(publicClient, options.onDiagnostic),
     ...createSharingRequests(client, publicClient, options.onDiagnostic),
-    ...createCommunityRequests(publicClient, options.onDiagnostic)
+    ...createCommunityRequests(publicClient, options.onDiagnostic),
+    ...createThreadRequests(client, publicClient, options.onDiagnostic)
   }
 }
 

@@ -221,10 +221,16 @@ export function createCollaborationTicketService({
       })
     },
 
+    /**
+     * A ticket for someone who opened the document's link; with `channel: 'threads'`, for its
+     * threads room (fork, docs/06 §2.0), which a viewer gets only once the threads are shown to
+     * viewers.
+     */
     async issueShareTicket(
       shareId: string,
       input: ResolveDocumentShareInput,
-      actor?: CloudActor
+      actor?: CloudActor,
+      channel: 'design' | 'threads' = 'design'
     ): Promise<CollaborationTicket> {
       const resolved = await sharing.resolveShare(shareId, input, actor)
       if (policy) {
@@ -242,18 +248,23 @@ export function createCollaborationTicketService({
       }
       const document = await database
         .selectFrom('document')
-        .select('collaborationEpoch')
+        .select(['collaborationEpoch', 'threadsEpoch', 'threadVisibility'])
         .where('id', '=', resolved.documentId)
         .where('deletedAt', 'is', null)
         .where('disabledAt', 'is', null)
         .executeTakeFirst()
       if (!document) throw new DocumentNotFoundError()
+      const threads = channel === 'threads'
+      if (threads && document.threadVisibility === 'editors' && resolved.permission !== 'edit') {
+        throw new DocumentNotFoundError()
+      }
       return signCollaborationTicket({
         authSecret,
         documentId: resolved.documentId,
         principal: resolved.principal,
         ...(await ticketPermission(resolved.documentId, resolved.permission)),
-        roomEpoch: document.collaborationEpoch,
+        roomEpoch: threads ? document.threadsEpoch : document.collaborationEpoch,
+        ...(threads ? { channel: 'threads' as const } : {}),
         relayURL
       })
     }

@@ -510,6 +510,21 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
       }
     },
 
+    /**
+     * Turns away the viewers in a document's threads room once its threads are shown to editors
+     * only (fork, docs/06 §2.0); their apps hide the threads.
+     */
+    closeThreadViewers(documentId: string) {
+      for (const room of rooms.values()) {
+        if (room.identity.documentId !== documentId || room.identity.channel !== 'threads') continue
+        for (const [peerId, peer] of room.peers) {
+          if (peer.authorization.permission !== 'view') continue
+          peer.socket.close(RELAY_CLOSE.unauthorized, 'The threads are shown to editors only')
+          room.peers.delete(peerId)
+        }
+      }
+    },
+
     /** Tells everyone in a document's rooms that its version history changed. */
     announceVersions(documentId: string) {
       announce(documentId, COLLAB_ACTIONS.versions, new Uint8Array())

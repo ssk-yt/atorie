@@ -95,6 +95,20 @@ describe('collaboration relay rooms', () => {
     await hub.close()
   })
 
+  test('turns the viewers away from a threads room once its threads are for editors', async () => {
+    const { relay: hub } = startTestRelay()
+    const designViewer = await join(hub, { permission: 'view' })
+    const editor = await join(hub, { channel: 'threads' })
+    const viewer = await join(hub, { channel: 'threads', permission: 'view' })
+
+    hub.closeThreadViewers(documentId)
+    expect(viewer.closed?.code).toBe(RELAY_CLOSE.unauthorized)
+    expect(editor.closed).toBeNull()
+    // The design room is not the threads': its viewers stay.
+    expect(designViewer.closed).toBeNull()
+    await hub.close()
+  })
+
   test('turns away a threads ticket naming the design room, and the reverse', async () => {
     const { relay: hub } = startTestRelay()
     const wrongThreads = await join(hub, { channel: 'threads', roomId: `cloud:${documentId}:0` })

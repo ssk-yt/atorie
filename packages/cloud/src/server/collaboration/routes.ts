@@ -1,4 +1,4 @@
-import { resolveDocumentShareSchema } from '#cloud/contract'
+import { resolveDocumentShareSchema, type ResolveDocumentShareInput } from '#cloud/contract'
 import type { CloudActor, CloudSessionResolver } from '#cloud/server/auth'
 import type { CollaborationTicketService } from '#cloud/server/collaboration/service'
 import type { CloudDatabase } from '#cloud/server/db'
@@ -82,27 +82,39 @@ export function createPublicCollaborationRoutes(
   service: Pick<CollaborationTicketService, 'issueShareTicket'>,
   resolveSession?: CloudSessionResolver
 ) {
-  return new Hono<CollaborationRouteEnvironment>().post(
-    '/shares/:shareId/collaboration-ticket',
-    shareParams,
-    validatedJSON(resolveDocumentShareSchema),
-    async (context) => {
-      try {
-        const actor = resolveSession ? await resolveSession(context.req.raw) : null
-        // A signed-in caller is named in error reports, as on the routes that require one.
-        if (actor) context.set('actor', actor)
-        return context.json({
-          ticket: await service.issueShareTicket(
-            context.req.valid('param').shareId,
-            context.req.valid('json'),
-            actor ?? undefined
-          )
-        })
-      } catch (error) {
-        const response = notFound(context, error)
-        if (response) return response
-        throw error
-      }
+  // The document's room, or its threads room (fork, docs/06 §2.0), for whoever opened its link.
+  async function issue(
+    context: Context<CollaborationRouteEnvironment>,
+    shareId: string,
+    input: ResolveDocumentShareInput,
+    channel: 'design' | 'threads'
+  ) {
+    try {
+      const actor = resolveSession ? await resolveSession(context.req.raw) : null
+      // A signed-in caller is named in error reports, as on the routes that require one.
+      if (actor) context.set('actor', actor)
+      return context.json({
+        ticket: await service.issueShareTicket(shareId, input, actor ?? undefined, channel)
+      })
+    } catch (error) {
+      const response = notFound(context, error)
+      if (response) return response
+      throw error
     }
-  )
+  }
+  return new Hono<CollaborationRouteEnvironment>()
+    .post(
+      '/shares/:shareId/collaboration-ticket',
+      shareParams,
+      validatedJSON(resolveDocumentShareSchema),
+      (context) =>
+        issue(context, context.req.valid('param').shareId, context.req.valid('json'), 'design')
+    )
+    .post(
+      '/shares/:shareId/threads-ticket',
+      shareParams,
+      validatedJSON(resolveDocumentShareSchema),
+      (context) =>
+        issue(context, context.req.valid('param').shareId, context.req.valid('json'), 'threads')
+    )
 }

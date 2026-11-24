@@ -328,6 +328,18 @@ export async function releaseUnusedImages(
           )
         )
       )
+      // A document's threads hold their images and files without a revision (fork, docs/06 §1.3).
+      .where((expression) =>
+        expression.not(
+          expression.exists(
+            expression
+              .selectFrom('threadAttachment')
+              .select('threadAttachment.checksum')
+              .whereRef('threadAttachment.workspaceId', '=', 'workspaceImage.workspaceId')
+              .whereRef('threadAttachment.checksum', '=', 'workspaceImage.checksum')
+          )
+        )
+      )
       .limit(batchSize)
       .forUpdate('workspaceImage')
       .skipLocked()
