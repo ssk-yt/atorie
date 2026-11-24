@@ -151,3 +151,7 @@ export async function saveVersionBeforeRun(): Promise<void> {
 export function onCloudVersionDuplicated(): void {
   return undefined
 }
+
+export function cloudPlaceName(): null {
+  return null
+}

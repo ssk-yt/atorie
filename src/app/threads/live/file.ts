@@ -2,7 +2,7 @@ import { isEqual } from 'es-toolkit'
 import * as v from 'valibot'
 import { watchEffect } from 'vue'
 
-import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { PluginDataEntry, SceneGraph } from '@open-pencil/scene-graph'
 import {
   jsonPluginDataField,
   readPluginData,
@@ -64,9 +64,14 @@ export function snapshotOf(room: ThreadsRoom): ThreadsSnapshot {
  * lines by their IDs, so nothing doubles; agents this machine lacks.
  */
 export function importThreadsFromDocument(graph: SceneGraph, room: ThreadsRoom) {
-  const root = graph.getNode(graph.rootId)
-  const snapshot = readPluginData(root?.pluginData, threadsSnapshotField)
+  const snapshot = threadsSnapshotIn(graph)
   if (snapshot) importThreadsSnapshot(room, snapshot)
+}
+
+/** The copy of the threads a document's file carries, if any. */
+export function threadsSnapshotIn(graph: SceneGraph): ThreadsSnapshot | null {
+  const root = graph.getNode(graph.rootId)
+  return readPluginData(root?.pluginData, threadsSnapshotField) ?? null
 }
 
 /** Brings a snapshot of threads into `room`, as a file's copy comes in. */
@@ -97,6 +102,19 @@ export function importThreadsSnapshot(room: ThreadsRoom, snapshot: ThreadsSnapsh
       if (!here || (!here.reverted && run.reverted)) room.putRun(run)
     }
   })
+}
+
+/** A document's plugin data with `snapshot` as its threads' copy, or with none for `undefined`. */
+export function withThreadsCopy(
+  pluginData: readonly PluginDataEntry[],
+  snapshot: ThreadsSnapshot | undefined
+) {
+  return withPluginData(pluginData, threadsSnapshotField, snapshot)
+}
+
+/** Puts the room's threads in the document as its copy, at once. */
+export function writeThreadsCopy(graph: SceneGraph, room: ThreadsRoom): void {
+  setThreadsCopy(graph, snapshotOf(room))
 }
 
 /** Puts the threads' copy in the document, or takes it out with `undefined`; nothing if unchanged. */

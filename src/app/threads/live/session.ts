@@ -31,6 +31,7 @@ import { keepConfig, showAgents } from './agents'
 import { whenBlobsChange } from './blobs'
 import { toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
+import { claimThreads, homeOf } from './home'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { ageLabel, costLabel, permissionCode, stateDetail } from './labels'
 import { dropStaleStreams, runnerHealth, runnerOf } from './liveness'
@@ -240,6 +241,8 @@ function openRoom(documentId: string | null) {
     // The file's own copy of its threads, then a copy kept in it for the next save (1-11).
     const store = useActiveEditorStoreRef().value
     if (store && threadsDocumentId(store) === documentId) {
+      // Threads another document owns: this one takes a copy under a new ID, which opens instead.
+      if (await claimThreads(store, opened)) return
       importThreadsFromDocument(store.graph, opened)
       stopMirroring = mirrorThreadsIntoDocument(store, opened)
     }
@@ -339,9 +342,18 @@ export function useLiveThreads() {
   following = true
   effectScope(true).run(() => {
     const storeRef = useActiveEditorStoreRef()
+    // Again when the tab's document moves, as from Cloud to a file: its threads may be another's.
     watch(
-      () => (threadsAllowedIn(storeRef.value) ? threadsDocumentId(storeRef.value) : null),
-      (documentId) => documentId !== live.documentId && openRoom(documentId),
+      () => {
+        const store = storeRef.value
+        return threadsAllowedIn(store)
+          ? { id: threadsDocumentId(store), home: homeOf(store) }
+          : null
+      },
+      (next, before) => {
+        if ((next?.id ?? null) !== live.documentId || next?.home !== before?.home)
+          openRoom(next?.id ?? null)
+      },
       { immediate: true }
     )
     void (async () => {

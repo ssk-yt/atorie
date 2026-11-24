@@ -65,6 +65,7 @@ import HomeWorkspace from '@/components/home/HomeWorkspace.vue'
 import RenameSelectionDialog from '@/components/selection/RenameSelectionDialog.vue'
 import LoadingScreen from '@/components/shell/LoadingScreen.vue'
 import TabBar from '@/components/TabBar.vue'
+import ExportFigDialog from '@/components/threads/ExportFigDialog.vue'
 import { IS_BROWSER } from '@/constants'
 
 const route = useRoute()
@@ -318,6 +319,7 @@ onUnmounted(() => {
       @new-document="createDocumentTab"
     />
     <CloudVersionDialog />
+    <ExportFigDialog />
     <EditorWorkspace
       v-if="shown && shown.tab.kind === 'document'"
       :key="shown.key"

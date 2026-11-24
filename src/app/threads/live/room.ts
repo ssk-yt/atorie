@@ -60,6 +60,9 @@ export interface ThreadsRoom {
   /** The document's thread rules (04 §1.1), with the defaults for any not set yet. */
   config(): ThreadConfig
   putConfig(config: ThreadConfig): void
+  /** The document the threads belong to (`cloud:<id>`, or `local`), once a tab named it. */
+  home(): string | null
+  setHome(home: string): void
   /** The design's restores to a version, oldest first (06 §2.4). */
   restores(): DocRestore[]
   addRestore(restore: DocRestore): void
@@ -71,6 +74,8 @@ const rooms = new Map<string, ThreadsRoom>()
 
 /** Where a document records which template agents it has been given (`templates.ts`). */
 const TEMPLATES_KEY = 'agentTemplates'
+/** Where the threads record which document they belong to (`home.ts`). */
+const HOME_KEY = 'home'
 
 function valid<T extends v.GenericSchema>(schema: T, value: unknown): v.InferOutput<T> | null {
   const parsed = v.safeParse(schema, value)
@@ -209,6 +214,11 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
           if (config.get(key) !== value) config.set(key, value)
       })
     },
+    home() {
+      const home = config.get(HOME_KEY)
+      return typeof home === 'string' ? home : null
+    },
+    setHome: (home) => config.set(HOME_KEY, home),
     restores: () =>
       restores
         .toArray()

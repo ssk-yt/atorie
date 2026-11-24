@@ -27,6 +27,7 @@ export const menuMessageDefaults = {
   save: 'Save',
   saveAs: 'Save as…',
   saveTo: 'Save to…',
+  exportDocumentAsFig: 'Export as .fig…',
   showVersionHistory: 'Show version history',
   saveToVersionHistory: 'Save to version history…',
   exportSelection: 'Export selection…',

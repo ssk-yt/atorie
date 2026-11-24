@@ -41,6 +41,7 @@ import { animationsEnabled } from '@/app/shell/motion'
 import { resolvedAppTheme } from '@/app/shell/theme'
 import BrandMark from '@/components/brand/BrandMark.vue'
 import { CloudDocumentStatusHost, CloudReportButton } from '@/components/cloud/integration'
+import DocumentPlace from '@/components/shell/DocumentPlace.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import { useScrollOverflow } from '@/components/ui/list/useScrollOverflow'
 import AppMenubarRoot from '@/components/ui/menu/AppMenubarRoot.vue'
@@ -107,13 +108,16 @@ function runChosenAction() {
         @blur="commitRename($event)"
         @keydown="rename.onKeydown"
       />
-      <span
-        v-else
-        data-test-id="app-document-name"
-        class="min-w-0 flex-1 cursor-default truncate rounded px-1 py-0.5 text-xs text-surface hover:bg-hover"
-        @dblclick="startRename"
-        >{{ store.state.documentName }}</span
-      >
+      <div v-else class="flex min-w-0 flex-1 flex-col">
+        <span
+          data-test-id="app-document-name"
+          class="min-w-0 cursor-default truncate rounded px-1 py-0.5 text-xs text-surface hover:bg-hover"
+          @dblclick="startRename"
+          >{{ store.state.documentName }}</span
+        >
+        <!-- Fork: where the document lives -->
+        <DocumentPlace />
+      </div>
       <CloudDocumentStatusHost />
       <CloudReportButton />
       <IconButton

@@ -26,7 +26,7 @@ export {
 } from '../ai/access'
 export { fetchOfficialTour } from '../community/tour'
 export { cloudDocumentAddress } from '../documents/link'
-export { isCloudBinding } from '../documents/status'
+export { cloudPlaceName, isCloudBinding } from '../documents/status'
 export { saveDocument } from '../drafts/save'
 export { openCloudShare } from '../sharing/dialog'
 export {

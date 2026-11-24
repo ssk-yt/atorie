@@ -91,3 +91,14 @@ export function useCloudDocumentStatus(binding: () => StorageDocumentBinding | n
 
   return { state, location, meta }
 }
+
+/** Where a Cloud document is kept, as its tab names it (fork): its workspace, else its server. */
+export function cloudPlaceName(binding: StorageDocumentBinding | null): string | null {
+  if (!binding || !isCloudBinding(binding) || !binding.profileId) return null
+  const server = findCloudServer(binding.profileId)
+  if (!server) return null
+  const workspace = cloudConnection(server.id).workspaces.find(
+    (candidate) => candidate.id === binding.containerId
+  )
+  return workspace?.name ?? cloudServerHost(server.url)
+}

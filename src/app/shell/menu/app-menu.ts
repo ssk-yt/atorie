@@ -115,6 +115,7 @@ export function useAppMenu() {
     save: 'save',
     'save-as': 'saveAs',
     'save-to': 'saveTo',
+    'export-document-fig': 'exportDocumentAsFig',
     'save-version': 'saveToVersionHistory',
     'version-history': 'showVersionHistory',
     'export-selection': 'exportSelection',

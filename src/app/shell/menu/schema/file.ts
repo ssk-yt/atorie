@@ -23,6 +23,8 @@ export const FILE_MENU: AppMenuGroupSchema = {
     { id: 'save', feature: 'document', label: 'Save', shortcut: 'Mod+S' },
     { id: 'save-as', feature: 'document', label: 'Save As…', shortcut: 'Mod+Shift+S' },
     { id: 'save-to', feature: 'document', label: 'Save To…' },
+    // Fork: the whole document as a .fig, the tab staying on it (06 §2.3).
+    { id: 'export-document-fig', feature: 'document', label: 'Export as .fig…' },
     {
       id: 'save-version',
       label: 'Save to Version History…',

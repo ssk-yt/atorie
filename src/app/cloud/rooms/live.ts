@@ -568,7 +568,13 @@ export function watchCloudRooms(): () => void {
       return getTabsSnapshot().map((tab) => [tab.store, tab.store.getStorageBinding()] as const)
     },
     (entries) => {
-      for (const [store] of entries) {
+      for (const [store, binding] of entries) {
+        // A tab whose document left Cloud, as Save As makes it a file, leaves the room it joined
+        // with its account; a link's guest joins without one, and stays (fork).
+        if (!isCloudBinding(binding) && joinedAs.has(store)) {
+          leaveCloudRoom(store)
+          continue
+        }
         const joining = accountChanged(store) ? rejoinCloudRoom(store) : startCloudRoom(store)
         void joining.catch(() => undefined)
       }

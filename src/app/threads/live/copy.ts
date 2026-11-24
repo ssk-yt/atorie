@@ -95,4 +95,5 @@ export async function copyThreads(
   await target.ready
   if (copied) importThreadsSnapshot(target, copied)
   target.putConfig(original.config())
+  target.setHome(`cloud:${copyId}`)
 }

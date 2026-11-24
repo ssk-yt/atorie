@@ -5,6 +5,7 @@ import { saveWithFeedback } from '@/app/document/io/save/feedback'
 import { getActiveEditorStore, type EditorStore } from '@/app/editor/active-store'
 import { openSaveTo } from '@/app/storage/save-to/session'
 import { getTabForStore, showsDocument } from '@/app/tabs'
+import { openExportFig } from '@/app/threads/live/export'
 
 /**
  * Commits the field being typed in, such as a layer name or a number, which commit on blur, so a
@@ -51,6 +52,7 @@ export function createSaveMenuActions() {
       })
     }),
     'save-to': onDocument((store) => void openSaveTo(store)),
+    'export-document-fig': onDocument((store) => openExportFig(store)),
     'save-version': onDocument((store) => openVersionDialog(store)),
     'version-history': onDocument((store) => openVersionHistory(store))
   }

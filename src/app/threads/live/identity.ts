@@ -2,6 +2,7 @@ import { useStorage } from '@vueuse/core'
 import * as v from 'valibot'
 import { ref } from 'vue'
 
+import type { PluginDataEntry } from '@open-pencil/scene-graph'
 import {
   jsonPluginDataField,
   readPluginData,
@@ -70,8 +71,13 @@ function fileThreadsId(store: EditorStore): string | null {
   return readPluginData(root?.pluginData, threadsDocumentField)?.id ?? null
 }
 
+/** A document's plugin data naming `id` as its threads, or none for `undefined`. */
+export function withThreadsId(pluginData: readonly PluginDataEntry[], id: string | undefined) {
+  return withPluginData(pluginData, threadsDocumentField, id === undefined ? undefined : { id })
+}
+
 /** Writes the threads ID into the document, as comments are kept: outside the undo history. */
-function writeThreadsId(store: EditorStore, id: string): void {
+export function writeThreadsId(store: EditorStore, id: string): void {
   const root = store.graph.getNode(store.graph.rootId)
   if (root)
     store.graph.updateNode(root.id, {
