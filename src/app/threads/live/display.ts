@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 
-import type { TranscriptLine } from '@open-pencil/threads/protocol'
+import { restoreTime, type DocRestore, type TranscriptLine } from '@open-pencil/threads/protocol'
 
 import type { MockCommentRef, MockLine, MockToolCall } from '@/app/threads/mock/store'
 
@@ -13,13 +13,40 @@ export interface DisplayContext {
   imageURL(sha256: string): string | undefined
   /** A comment a message pointed to, or undefined when it is gone. */
   comment(id: string): MockCommentRef | undefined
+  /** The design's restores to a version, oldest first (06 §2.4). */
+  restores: readonly DocRestore[]
 }
 
 const NO_CONTEXT: DisplayContext = {
   layerName: () => undefined,
   modelLabel: (id) => id,
   imageURL: () => undefined,
-  comment: () => undefined
+  comment: () => undefined,
+  restores: []
+}
+
+/**
+ * The restores a conversation shows, each where it happened among its lines (06 §2.4): the ones
+ * after the thread began. `before(ts)` gives the lines of those up to `ts`, once each; `rest()`
+ * the ones after its last line.
+ */
+function restoreLines(restores: readonly DocRestore[], lines: readonly TranscriptLine[]) {
+  const began = lines[0]?.ts
+  const after = began ? restores.filter((restore) => restore.at > began) : []
+  let next = 0
+  const line = ({ versionName, by, at }: DocRestore): MockLine => ({
+    role: 'system',
+    author: '',
+    text: `デザインを版『${versionName}』に戻しました(${by} · ${restoreTime(at)})`
+  })
+  return {
+    before(ts: string): MockLine[] {
+      const start = next
+      while (next < after.length && (after[next]?.at ?? '') <= ts) next++
+      return after.slice(start, next).map(line)
+    },
+    rest: () => after.slice(next).map(line)
+  }
 }
 
 const blockSchema = v.looseObject({ type: v.string() })
@@ -164,7 +191,12 @@ export function displayLines(
   const shown: MockLine[] = []
   const calls = new Map<string, MockToolCall>()
   let reply: MockLine | null = null
+  const restored = restoreLines(context.restores, lines)
   for (const line of lines) {
+    for (const restore of restored.before(line.ts)) {
+      shown.push(restore)
+      reply = null
+    }
     // A person's message whose run stopped before the agent took it in: theirs, as sent.
     if (line.notice?.kind === 'unanswered') {
       reply = null
@@ -190,5 +222,6 @@ export function displayLines(
       extendReply(reply, blocks, calls)
     }
   }
+  for (const restore of restored.rest()) shown.push(restore)
   return shown
 }

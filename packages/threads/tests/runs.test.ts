@@ -273,3 +273,23 @@ describe('messages between threads', () => {
     await service.interrupt(ID)
   })
 })
+
+describe('the design restored to a version (06 §2.4)', () => {
+  test('the next run’s agent hears of it first; the person’s line keeps their words', async () => {
+    const { app, inputs, notifications, service } = setup()
+    await startThread(service, ID)
+    await settle(notifications)
+    expect(inputs[0]?.prompt).toBe('go')
+    app.restores.push({
+      versionId: 'v1',
+      versionName: 'ヒーロー案 B',
+      by: 'mika',
+      at: '2026-11-24T05:02:00.000Z'
+    })
+    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'next' } })
+    await until(() => inputs.length === 2)
+    expect(inputs[1]?.prompt).toStartWith('(この間に、mika がデザインを版『ヒーロー案 B』(')
+    expect(inputs[1]?.prompt).toEndWith('\n\nnext')
+    await until(() => (app.lines.get(ID) ?? []).some((line) => line.attachments?.text === 'next'))
+  })
+})

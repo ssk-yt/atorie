@@ -138,3 +138,11 @@ export function useHomeCloud() {
     signOut: () => Promise.resolve()
   }
 }
+
+export function onCloudVersionRestored(): () => void {
+  return () => undefined
+}
+
+export async function saveVersionBeforeRun(): Promise<void> {
+  throw new Error('This build has no Cloud')
+}

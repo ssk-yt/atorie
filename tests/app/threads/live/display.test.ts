@@ -133,3 +133,34 @@ describe('how long ago a thread moved', () => {
     expect(ageLabel(80 * 3_600_000)).toBe('3 日前')
   })
 })
+
+describe('the design restored to a version (06 §2.4)', () => {
+  test('shows each restore where it happened, after the thread began, and not before it', () => {
+    const at = (minute: number) => `2026-11-20T00:${String(minute).padStart(2, '0')}:00.000Z`
+    const restore = (minute: number, versionName: string) => ({
+      versionId: `v${minute}`,
+      versionName,
+      by: 'mika',
+      at: at(minute)
+    })
+    const shown = displayLines(
+      [
+        line('user', 'one', { author: 'sskyt', ts: at(10) }),
+        line('assistant', [{ type: 'text', text: 'first' }], { ts: at(11) }),
+        line('user', 'two', { author: 'sskyt', ts: at(30), runId: 'r_00000002' }),
+        line('assistant', [{ type: 'text', text: 'second' }], { ts: at(31), runId: 'r_00000002' })
+      ],
+      'designer',
+      { restores: [restore(5, '前'), restore(20, 'ヒーロー案 B'), restore(40, '最後')] }
+    )
+    expect(shown.map((entry) => entry.text)).toEqual([
+      'one',
+      'first',
+      expect.stringMatching(/^デザインを版『ヒーロー案 B』に戻しました\(mika · /),
+      'two',
+      'second',
+      expect.stringMatching(/^デザインを版『最後』に戻しました/)
+    ])
+    expect(shown[2]?.role).toBe('system')
+  })
+})

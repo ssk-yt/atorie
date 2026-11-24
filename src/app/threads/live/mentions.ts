@@ -15,6 +15,7 @@ import { openThread } from '@/app/threads/mock/store'
 import { threadsRunIn } from './access'
 import type { ThreadsRoom } from './room'
 import { companionFor, ensureLiveRoom } from './session'
+import { versionBeforeLargeRun } from './versions'
 
 /* Threads started from comments: one naming an agent (03 §6, 04 §4.1), or all open ones (FR-D06). */
 
@@ -61,6 +62,7 @@ interface CommentEntry {
 }
 
 interface StartAt {
+  store: EditorStore
   room: ThreadsRoom
   client: CompanionClient
 }
@@ -75,7 +77,7 @@ async function threadsFor(store: EditorStore): Promise<StartAt | null> {
     toast.warning('Companion に繋がらないため、コメントからスレッドを始められません')
     return null
   }
-  return { room, client }
+  return { store, room, client }
 }
 
 /**
@@ -89,7 +91,7 @@ async function startCommentThread(
   entry: CommentEntry,
   starter: string
 ): Promise<boolean> {
-  const { room, client } = at
+  const { store, room, client } = at
   const already = room
     .threads()
     .some(
@@ -103,13 +105,20 @@ async function startCommentThread(
   const layers = comment.nodeId ? [comment.nodeId] : []
   const quoted = plainText(entry.text).trim()
   try {
+    const title = quoted.slice(0, TITLE_LENGTH)
+    await versionBeforeLargeRun(store, room, {
+      threadId: id,
+      agent: agent.name,
+      title,
+      anchors: layers
+    })
     await client.request('threads.create', {
       documentId: room.documentId,
       id,
       agent: agent.id,
       anchors: layers,
       origin: { kind: 'comment', thread: comment.id, entry: entry.id },
-      title: quoted.slice(0, TITLE_LENGTH),
+      title,
       author: starter,
       firstMessage: {
         text: `${entry.author} のコメントに取り組んでください。\n\n> ${quoted}`,

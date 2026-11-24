@@ -14,7 +14,8 @@ tellThreadsAboutCloud({
   viewsCloudDocument: (store) => store !== editing,
   viewerReadsThreads: (store) => store === viewingShown,
   joinThreadsRoom: async () => null,
-  inbox: () => null
+  inbox: () => null,
+  saveVersion: async () => undefined
 })
 
 describe('who sees and who directs a document’s threads (06 §2.0)', () => {

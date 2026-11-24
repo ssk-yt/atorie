@@ -5,11 +5,13 @@ import * as Y from 'yjs'
 
 import {
   agentDefSchema,
+  readDocRestore,
   runRecordSchema,
   threadConfigSchema,
   threadRecordSchema,
   transcriptLineSchema,
   type AgentDef,
+  type DocRestore,
   type RunRecord,
   type ThreadConfig,
   type ThreadRecord,
@@ -58,6 +60,9 @@ export interface ThreadsRoom {
   /** The document's thread rules (04 §1.1), with the defaults for any not set yet. */
   config(): ThreadConfig
   putConfig(config: ThreadConfig): void
+  /** The design's restores to a version, oldest first (06 §2.4). */
+  restores(): DocRestore[]
+  addRestore(restore: DocRestore): void
   /** Calls `listener` after any change to the threads, lines, or agents; returns how to stop. */
   observe(listener: () => void): () => void
 }
@@ -100,6 +105,7 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
   const config = doc.getMap<unknown>('threadConfig')
   const runs = doc.getMap<unknown>('threadRuns')
   const removed = doc.getMap<true>('threadLinesRemoved')
+  const restores = doc.getArray<unknown>('docRestores')
   const lineArray = (threadId: string) => doc.getArray<unknown>(`threadLines:${threadId}`)
 
   const ready = (async () => {
@@ -203,6 +209,12 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
           if (config.get(key) !== value) config.set(key, value)
       })
     },
+    restores: () =>
+      restores
+        .toArray()
+        .flatMap((value) => readDocRestore(value) ?? [])
+        .toSorted((a, b) => a.at.localeCompare(b.at)),
+    addRestore: (restore) => restores.push([restore]),
     observe(listener) {
       doc.on('update', listener)
       return () => doc.off('update', listener)

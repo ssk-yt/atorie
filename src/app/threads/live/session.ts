@@ -23,20 +23,19 @@ import {
   type MockAttachment,
   type MockCommentRef,
   type MockLayerRef,
-  type MockLine,
   type MockThread
 } from '@/app/threads/mock/store'
 
 import { isCloudDocument, threadsAllowedIn, threadsRunIn } from './access'
 import { keepConfig, showAgents } from './agents'
-import { blobURL, whenBlobsChange } from './blobs'
-import { displayLines, toolName } from './display'
+import { whenBlobsChange } from './blobs'
+import { toolName } from './display'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
-import { ageLabel, costLabel, permissionCode, seconds, stateDetail } from './labels'
+import { ageLabel, costLabel, permissionCode, stateDetail } from './labels'
 import { dropStaleStreams, runnerHealth, runnerOf } from './liveness'
 import { keepLocally, keepPrefsLocally } from './local'
-import { liveModels, loadModels, loadSkills, modelLabel } from './models'
+import { liveModels, loadModels, loadSkills } from './models'
 import { noticeAccount, noticeSent } from './notices'
 import { listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
@@ -44,9 +43,11 @@ import { PEER_ID } from './peer'
 import { forgetThreadsRoom, openThreadsRoom, type ThreadsRoom } from './room'
 import { followScheduler, setRunning } from './scheduler'
 import { shareThreads } from './sharing'
+import { shownLines } from './shown'
 import { live } from './state'
 import { awaitStep, forgetStep } from './step'
 import { unsentThreads } from './unsent'
+import { versionBeforeSending } from './versions'
 
 let room: ThreadsRoom | null = null
 let stopObserving: (() => void) | null = null
@@ -80,42 +81,6 @@ export function liveSession(thread: MockThread): {
     mode: agent?.mode ?? 'auto'
   }
   return { ...fallback, ...record?.settings, ...live.choices.get(thread.id) }
-}
-
-/**
- * A thread's conversation as the window shows it: the transcript, a message being sent, and the
- * reply streaming now.
- */
-function shownLines(record: ThreadRecord, lines: TranscriptLine[], agentName: string): MockLine[] {
-  const run = live.runs.get(record.id)
-  const graph = useActiveEditorStoreRef().value?.graph
-  const layerName = (id: string) => graph?.getNode(id)?.name
-  const context = { layerName, modelLabel, imageURL: blobURL, comment: commentRef }
-  const shown = displayLines(lines, agentName, context).filter(
-    (line) => !run || line.runId !== run.runId
-  )
-  for (const line of shown) {
-    const duration = line.runId ? live.durations.get(line.runId) : undefined
-    if (duration !== undefined) line.elapsed = seconds(duration)
-  }
-  const sending = live.sending.get(record.id)
-  if (sending) {
-    // Shown until the transcript has it: the last message from the same person with the same words.
-    const arrived = shown.findLast((line) => line.role === 'user' && line.author === sending.author)
-    if (arrived?.text === sending.text) live.sending.delete(record.id)
-    else shown.push(sending)
-  }
-  if (run) {
-    shown.push({
-      role: 'assistant',
-      author: agentName,
-      text: run.text,
-      tools: run.tools,
-      streaming: true,
-      runId: run.runId
-    })
-  }
-  return shown
 }
 
 /** The permission box a thread shows: its oldest open request. */
@@ -159,7 +124,7 @@ function project(
   const agent = current
     ? { name: current.name, color: current.color }
     : (AGENTS[record.agentName] ?? { name: record.agentName, color: '#64748b' })
-  const shown = shownLines(record, lines, agent.name)
+  const shown = shownLines(record, lines, agent.name, room?.restores() ?? [])
   const thread: MockThread = target ?? {
     id: record.id,
     agent,
@@ -444,6 +409,7 @@ export async function sendLive(
   // Only editors send (03 §2.8); in Cloud, runs and threads name the account (03 §5.3).
   const permission = store.state.hostRestrictions.readOnly ? 'view' : 'edit'
   const account = noticeAccount()
+  await versionBeforeSending(store, opened, record, thread)
   if (record) {
     await client.request('threads.send', {
       documentId,

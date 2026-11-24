@@ -29,6 +29,10 @@ export { cloudDocumentAddress } from '../documents/link'
 export { isCloudBinding } from '../documents/status'
 export { saveDocument } from '../drafts/save'
 export { openCloudShare } from '../sharing/dialog'
+export {
+  onVersionRestored as onCloudVersionRestored,
+  saveVersionBeforeRun
+} from '../versions/actions'
 export { cloudThreadsInbox, joinCloudThreadsRoom } from '../rooms/threads'
 export { viewerReadsThreads } from '../sharing/threads'
 export { viewsCloudDocument } from '../sharing/viewer'

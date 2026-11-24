@@ -57,6 +57,15 @@ export async function editVersion(
   return target.client.updateDocumentVersion(target.documentId, version.id, input)
 }
 
+type RestoredListener = (store: EditorStore, version: DocumentVersion) => void
+const restoredListeners = new Set<RestoredListener>()
+
+/** Hears each version this app restores, once the document is that version (fork, 06 §2.4). */
+export function onVersionRestored(listener: RestoredListener): () => void {
+  restoredListeners.add(listener)
+  return () => restoredListeners.delete(listener)
+}
+
 /**
  * Makes a version the document again, as Figma's Restore this version: the history closes and
  * the tab, with everyone else in the room, moves on to the restored document.
@@ -64,8 +73,14 @@ export async function editVersion(
 export async function restoreVersion(store: EditorStore, version: DocumentVersion): Promise<void> {
   const { document, target } = targetOf(store)
   await target.client.restoreDocumentVersion(target.documentId, version.id)
+  for (const listener of restoredListeners) listener(document, version)
   closeVersionHistory(document)
   await restartCloudRoom(document)
+}
+
+/** Names the document as it is now, before a large run of a thread's agent (fork, 03 §2.9). */
+export async function saveVersionBeforeRun(store: EditorStore, name: string): Promise<void> {
+  await saveVersion(store, { name, description: '' })
 }
 
 /** Copies a version into a new document beside this one and opens it. */

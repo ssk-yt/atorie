@@ -5,6 +5,7 @@ import { readComments } from '@open-pencil/scene-graph/comments'
 import {
   linesAppendParamsSchema,
   linesLostParamsSchema,
+  parseRestoresSince,
   RPC_ERROR,
   RPCError,
   threadPatchParamsSchema,
@@ -125,6 +126,16 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   async 'data.lines.lost'(params) {
     const { threadId, runId, after } = v.parse(linesLostParamsSchema, params)
     return { count: (await steppedRoom(params)).yieldRun(threadId, runId, after) }
+  },
+  /**
+   * The design's restores since the thread's last run, for the run about to start (06 §2.4); a
+   * thread that never ran has nothing to catch up on.
+   */
+  async 'data.restores.since'(params) {
+    const { threadId } = parseRestoresSince(params)
+    const opened = await room(params)
+    const last = opened.runs(threadId).at(-1)?.startedAt
+    return { restores: last ? opened.restores().filter((restore) => restore.at > last) : [] }
   },
   /** The anchors as one picture, for the agent to see what the thread is about (FR-B07). */
   async 'canvas.snapshot'(params) {

@@ -1,5 +1,6 @@
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import { LOCK_SETTLE_MS, TAKEOVER_AFTER_MS } from '#threads/protocol/locks'
+import { restorePreface, restoresAnswered } from '#threads/protocol/restores'
 import {
   type AgentDef,
   type OutgoingMessage,
@@ -159,6 +160,12 @@ export function createThreadService(options: ThreadServiceOptions) {
     const anchors = await anchorsFor(warm, record)
     const from = how.via && { author, ...how.via }
     const composed = await composeMessage(message, { cwd: warm.cwd, ...warm.io, from })
+    // The design restored since the thread's last run: the agent hears it first (06 §2.4).
+    const restored = await channel
+      .request('data.restores.since', { documentId, threadId: record.id })
+      .catch(() => null)
+    const preface = restorePreface(restoresAnswered(restored))
+    const prompt = preface ? `${preface}\n\n${composed.prompt}` : composed.prompt
     await patch(channel, documentId, record.id, {
       runner: {
         peer: how.who.peer,
@@ -207,7 +214,7 @@ export function createThreadService(options: ThreadServiceOptions) {
       return
     }
     log(record.id, `turn ${runId} sent to the CLI`)
-    const handle = warm.session.send({ prompt: composed.prompt, images })
+    const handle = warm.session.send({ prompt, images })
     active.handle = handle
     await finish(warm, runId, await handle.done)
   }

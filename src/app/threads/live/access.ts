@@ -90,6 +90,8 @@ export type ThreadsCloudChecks = {
   ): Promise<ThreadsRoomLink | null>
   /** The inbox in the Cloud of the document `store` shows, or null outside Cloud. */
   inbox(store: ThreadsDocumentStore): ThreadsInboxSource | null
+  /** Names a Cloud document's version as it is now (03 §2.9). */
+  saveVersion(store: EditorStore, name: string): Promise<void>
 }
 
 let cloud: ThreadsCloudChecks = {
@@ -97,7 +99,8 @@ let cloud: ThreadsCloudChecks = {
   viewsCloudDocument: () => false,
   viewerReadsThreads: () => false,
   joinThreadsRoom: async () => null,
-  inbox: () => null
+  inbox: () => null,
+  saveVersion: () => Promise.reject(new Error('No Cloud to save a version in'))
 }
 
 /** Joins the document's threads room in Cloud, where it has one; see `ThreadsCloudChecks`. */
@@ -107,6 +110,11 @@ export function joinThreadsRoom(
   awareness: Awareness
 ): Promise<ThreadsRoomLink | null> {
   return cloud.joinThreadsRoom(store, doc, awareness)
+}
+
+/** Names the Cloud document's version as it is now; see `ThreadsCloudChecks`. */
+export function saveVersionBeforeRun(store: EditorStore, name: string): Promise<void> {
+  return cloud.saveVersion(store, name)
 }
 
 /** The inbox in the Cloud of the tab's document, where it has one; see `ThreadsCloudChecks`. */

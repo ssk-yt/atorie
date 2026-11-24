@@ -1,4 +1,5 @@
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import type { DocRestore } from '#threads/protocol/restores'
 import {
   linesAppendParamsSchema,
   linesLostParamsSchema,
@@ -162,6 +163,8 @@ export function fakeApp() {
   const silence = new Map<string, number>()
   // While set, the app's copy is out of step with the room and refuses what touches the lock.
   const step = { out: false }
+  // The restores since each thread's last run, as `data.restores.since` answers.
+  const restores: DocRestore[] = []
   const channel: DocumentChannel = {
     async request(method, params) {
       if (step.out && OUT_OF_STEP_METHODS.has(method))
@@ -191,6 +194,8 @@ export function fakeApp() {
           return patchThread(threads, id, sent)
         case 'data.lines.load':
           return { lines: lines.get(threadId) ?? [] }
+        case 'data.restores.since':
+          return { restores }
         case 'data.lines.append':
         case 'data.lines.lost':
           return writeLines(method, sent, threads, lines)
@@ -199,7 +204,7 @@ export function fakeApp() {
       }
     }
   }
-  return { threads, lines, blobs, silence, step, channel }
+  return { threads, lines, blobs, silence, step, restores, channel }
 }
 
 export function setup(

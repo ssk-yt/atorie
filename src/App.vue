@@ -14,6 +14,8 @@ import {
   isCloudBinding,
   cloudThreadsInbox,
   joinCloudThreadsRoom,
+  onCloudVersionRestored,
+  saveVersionBeforeRun,
   startCloud,
   viewerReadsThreads,
   viewsCloudDocument
@@ -35,6 +37,7 @@ import { openSaveTo } from '@/app/storage/save-to/session'
 import { kickSyncEngine } from '@/app/storage/sync'
 import { prepareForReload } from '@/app/tabs'
 import { tellThreadsAboutCloud } from '@/app/threads/live/access'
+import { recordThreadsRestore } from '@/app/threads/live/versions'
 import { keepThreadsOffCloud } from '@/app/threads/live/file'
 import CampaignPromptHost from '@/components/campaigns/CampaignPromptHost.vue'
 import { CloudHosts } from '@/components/cloud/integration'
@@ -72,8 +75,10 @@ tellThreadsAboutCloud({
   viewsCloudDocument,
   viewerReadsThreads,
   joinThreadsRoom: joinCloudThreadsRoom,
-  inbox: cloudThreadsInbox
+  inbox: cloudThreadsInbox,
+  saveVersion: saveVersionBeforeRun
 })
+onCloudVersionRestored(recordThreadsRestore)
 useDocumentCloseProtection()
 useAutosaveFeedback()
 useRestartApprovals()

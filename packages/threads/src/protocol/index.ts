@@ -8,6 +8,14 @@ export {
   type TakeoverRefusal
 } from './locks'
 export {
+  parseRestoresSince,
+  readDocRestore,
+  restorePreface,
+  restoresAnswered,
+  restoreTime,
+  type DocRestore
+} from './restores'
+export {
   MAX_LINE_BYTES,
   PROTOCOL_VERSION,
   agentDefSchema,
