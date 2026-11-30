@@ -38,6 +38,9 @@ export async function shareThreads(
   )
   if (!link) {
     forgetStep(documentId)
+    // No room to be in step with: a Cloud without threads, or none reachable. The threads are
+    // this device's, as a file's are, and their agents settle here.
+    if (threadsRunIn(store)) settleAgents(opened)
     return null
   }
   if (!hooks.stillOpen()) {
