@@ -198,6 +198,16 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   },
   async 'data.agent.get'(params) {
     const { id } = v.parse(idSchema, params)
-    return { agent: (await room(params)).agent(id) }
+    const opened = await room(params)
+    const agent = opened.agent(id)
+    // What the document adds to the agent's instructions comes after them (issue #5).
+    const prompt = agent ? opened.agentPrompt(agent.id).trim() : ''
+    if (!agent || !prompt) return { agent }
+    return {
+      agent: {
+        ...agent,
+        instructions: `${agent.instructions}\n\n# この文書での追加の指示\n${prompt}`
+      }
+    }
   }
 }

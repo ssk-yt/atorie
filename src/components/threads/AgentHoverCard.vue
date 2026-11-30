@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { agentDef, editAgent, TOOL_GROUPS } from '@/app/threads/mock/agents'
+import { threadsLive } from '@/app/threads/enabled'
+import { editAgentHere } from '@/app/threads/live/agents'
+import { liveRoom } from '@/app/threads/live/session'
+import { agentDef, TOOL_GROUPS } from '@/app/threads/mock/agents'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
@@ -61,7 +64,8 @@ const tools = computed(() =>
             aria-label="編集"
             type="button"
             class="rounded p-1 text-muted hover:bg-hover hover:text-surface"
-            @click="editAgent(def.name)"
+            data-test-id="agent-hover-edit"
+            @click="editAgentHere(threadsLive ? liveRoom() : null, def.name)"
           >
             <icon-lucide-pencil class="size-3.5" aria-hidden="true" /></button
         ></Tip>

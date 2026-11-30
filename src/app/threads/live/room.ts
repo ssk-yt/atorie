@@ -3,6 +3,7 @@ import { clearDocument, IndexeddbPersistence } from 'y-indexeddb'
 import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
+import { isRecord } from '@open-pencil/std/records'
 import {
   agentDefSchema,
   readDocRestore,
@@ -55,6 +56,19 @@ export interface ThreadsRoom {
   agents(): AgentDef[]
   putAgent(agent: AgentDef): void
   removeAgent(id: string): void
+  /**
+   * The agents of the document's workspace (issue #5), which take the place of its own while set,
+   * or null to give back its own; observers hear of the change. Its own stay, and still say which
+   * agent its threads meant by an ID of theirs.
+   */
+  useAgents(source: AgentSource | null): void
+  /** Whether the agents are its workspace's. */
+  sharesAgents(): boolean
+  /** The agents the document keeps itself. */
+  ownAgents(): AgentDef[]
+  /** What the document adds to an agent's instructions (issue #5), or an empty string. */
+  agentPrompt(agentId: string): string
+  setAgentPrompt(agentId: string, text: string): void
   /** The document's thread rules (04 §1.1), with the defaults for any not set yet. */
   config(): ThreadConfig
   putConfig(config: ThreadConfig): void
@@ -71,12 +85,21 @@ export interface ThreadsRoom {
   observe(listener: () => void): () => void
 }
 
+/** Agents kept elsewhere than in the document: its workspace's (issue #5). */
+export interface AgentSource {
+  agents(): AgentDef[]
+  /** The agent a new thread starts with, or null for the first designer. */
+  defaultAgent(): string | null
+}
+
 const rooms = new Map<string, ThreadsRoom>()
 
 /** Where a document records which template agents it has been given (`templates.ts`). */
 const TEMPLATES_KEY = 'agentTemplates'
 /** Where the threads record which document they belong to (`home.ts`). */
 const HOME_KEY = 'home'
+/** Where the document keeps what it adds to each agent's instructions, by agent ID. */
+const PROMPTS_KEY = 'agentPrompts'
 
 function valid<T extends v.GenericSchema>(schema: T, value: unknown): v.InferOutput<T> | null {
   const parsed = v.safeParse(schema, value)
@@ -116,6 +139,11 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
 
   // The bundled agents wait for the document's own threads to come in (`roster.ts`).
   const ready = loaded.then(() => undefined)
+  let source: AgentSource | null = null
+  /** Who hears of the room's changes besides its Yjs updates: a change of its agents' source. */
+  const listeners = new Set<() => void>()
+  const ownAgents = () =>
+    [...agents.values()].flatMap((value) => valid(agentDefSchema, value) ?? [])
 
   const room: ThreadsRoom = {
     documentId,
@@ -177,11 +205,38 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
         .toSorted((a, b) => a.seq - b.seq),
     run: (id) => valid(runRecordSchema, runs.get(id)),
     putRun: (record) => runs.set(record.id, record),
-    agent: (id) => valid(agentDefSchema, agents.get(id)),
-    agents: () => [...agents.values()].flatMap((value) => valid(agentDefSchema, value) ?? []),
+    agent(id) {
+      const own = valid(agentDefSchema, agents.get(id))
+      if (!source) return own
+      // A thread from before the workspace kept them names the document's own agent.
+      const shared = source.agents()
+      return (
+        shared.find((agent) => agent.id === id) ??
+        (own ? shared.find((agent) => agent.name === own.name) : undefined) ??
+        null
+      )
+    },
+    agents: () => (source ? source.agents() : ownAgents()),
+    ownAgents,
+    useAgents(next) {
+      source = next
+      for (const listener of listeners) listener()
+    },
+    sharesAgents: () => source !== null,
+    agentPrompt(agentId) {
+      const prompts = config.get(PROMPTS_KEY)
+      const prompt = isRecord(prompts) ? prompts[agentId] : undefined
+      return typeof prompt === 'string' ? prompt : ''
+    },
+    setAgentPrompt(agentId, text) {
+      const prompts = config.get(PROMPTS_KEY)
+      const kept = Object.entries(isRecord(prompts) ? prompts : {}).filter(([id]) => id !== agentId)
+      config.set(PROMPTS_KEY, Object.fromEntries(text.trim() ? [...kept, [agentId, text]] : kept))
+    },
     putAgent: (agent) => agents.set(agent.id, agent),
     removeAgent: (id) => agents.delete(id),
     config() {
+      const shared = source?.defaultAgent() ?? null
       const fallback: ThreadConfig = {
         maxHops: 3,
         defaultAgent:
@@ -190,10 +245,11 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
           'a_00000000',
         versionBeforeLargeRuns: true
       }
-      return (
+      const kept =
         valid(threadConfigSchema, { ...fallback, ...Object.fromEntries(config.entries()) }) ??
         fallback
-      )
+      // A workspace's agents start threads with its default, not the document's.
+      return source ? { ...kept, defaultAgent: shared ?? fallback.defaultAgent } : kept
     },
     putConfig(next) {
       doc.transact(() => {
@@ -221,7 +277,11 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
     addRestore: (restore) => restores.push([restore]),
     observe(listener) {
       doc.on('update', listener)
-      return () => doc.off('update', listener)
+      listeners.add(listener)
+      return () => {
+        doc.off('update', listener)
+        listeners.delete(listener)
+      }
     }
   }
   return room

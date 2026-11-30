@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import { threadsLive } from '@/app/threads/enabled'
+import { workspaceEditing } from '@/app/threads/live/agents'
 import { setMaxParallel } from '@/app/threads/live/hints'
 import { agentDefs, agentEditor, threadConfig } from '@/app/threads/mock/agents'
 import { mockUI, SCHEDULER } from '@/app/threads/mock/store'
@@ -84,7 +85,26 @@ const fold = zoomPref('foldBelowZoom', DEFAULT_FOLD)
 <template>
   <SettingsPage>
     <div class="flex flex-col gap-6">
-      <SettingsSection>
+      <!-- A workspace's page (issue #5): only what its documents share, the default agent -->
+      <SettingsSection v-if="workspaceEditing">
+        <template #title>このワークスペース</template>
+        <template #description>このワークスペースのすべての文書に共有されます</template>
+        <SettingsGroup>
+          <SettingsRow
+            label="既定のエージェント"
+            description="+ で始めるスレッドと、未解決コメントをまとめてスレッドにするときに使います"
+          >
+            <AppSelect
+              v-model="threadConfig.defaultAgent"
+              :options="agentOptions"
+              label="既定のエージェント"
+              size="sm"
+              :ui="settingsSelectUI"
+            />
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsSection>
+      <SettingsSection v-else>
         <template #title>この文書</template>
         <template #description>この文書を編集できる人全員に共有されます</template>
         <SettingsGroup>

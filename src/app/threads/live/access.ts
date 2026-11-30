@@ -2,6 +2,7 @@ import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 
 import type { InboxItem as CloudInboxItem, ThreadNoticePost } from '@open-pencil/cloud/contract'
+import type { AgentDef } from '@open-pencil/threads/protocol'
 
 import type { CollabAction } from '@/app/collab/transport/types'
 import type { EditorStore } from '@/app/editor/active-store'
@@ -73,6 +74,42 @@ export type ThreadBlobStore = {
 }
 
 /** What threads need to know of Cloud's documents. */
+/** A workspace, as Cloud names it to threads (issue #5). */
+export interface WorkspaceRef {
+  serverId: string
+  workspaceId: string
+}
+
+/** A workspace's agents as Cloud gives them: definitions threads read as their own. */
+export interface WorkspaceAgentsState {
+  ref: WorkspaceRef
+  agents: unknown[]
+  defaultAgent: string | null
+  /** Whether the workspace was given its first agents. */
+  seeded: boolean
+  /** Whether this person may change them. */
+  canEdit: boolean
+}
+
+/** A workspace's agents in Cloud (issue #5), kept apart from threads like the rest of Cloud. */
+export interface WorkspaceAgentsCloud {
+  /** The agents of the workspace a Cloud document is in, or null where its Cloud keeps none. */
+  forDocument(store: ThreadsDocumentStore): Promise<WorkspaceAgentsState | null>
+  /** A workspace's agents for one of its members, or null where its Cloud keeps none. */
+  forWorkspace(ref: WorkspaceRef): Promise<WorkspaceAgentsState | null>
+  /** Gives a workspace its first agents, once. */
+  seed(
+    ref: WorkspaceRef,
+    agents: AgentDef[],
+    defaultAgent: string | null
+  ): Promise<WorkspaceAgentsState>
+  put(ref: WorkspaceRef, agent: AgentDef): Promise<WorkspaceAgentsState>
+  remove(ref: WorkspaceRef, agentId: string): Promise<WorkspaceAgentsState>
+  setDefault(ref: WorkspaceRef, agentId: string | null): Promise<WorkspaceAgentsState>
+}
+
+const noWorkspaceAgents = () => Promise.reject(new Error('No Cloud keeps workspace agents'))
+
 export type ThreadsCloudChecks = {
   isCloudBinding(binding: StorageDocumentBinding | null): boolean
   /** A Cloud document shown to view, or opened from someone's link. Reactive. */
@@ -92,6 +129,8 @@ export type ThreadsCloudChecks = {
   inbox(store: ThreadsDocumentStore): ThreadsInboxSource | null
   /** Names a Cloud document's version as it is now (03 §2.9). */
   saveVersion(store: EditorStore, name: string): Promise<void>
+  /** Workspaces' agents (issue #5). */
+  agents: WorkspaceAgentsCloud
 }
 
 let cloud: ThreadsCloudChecks = {
@@ -100,7 +139,20 @@ let cloud: ThreadsCloudChecks = {
   viewerReadsThreads: () => false,
   joinThreadsRoom: async () => null,
   inbox: () => null,
-  saveVersion: () => Promise.reject(new Error('No Cloud to save a version in'))
+  saveVersion: () => Promise.reject(new Error('No Cloud to save a version in')),
+  agents: {
+    forDocument: async () => null,
+    forWorkspace: async () => null,
+    seed: noWorkspaceAgents,
+    put: noWorkspaceAgents,
+    remove: noWorkspaceAgents,
+    setDefault: noWorkspaceAgents
+  }
+}
+
+/** Workspaces' agents in Cloud; see `ThreadsCloudChecks`. */
+export function workspaceAgentsCloud(): WorkspaceAgentsCloud {
+  return cloud.agents
 }
 
 /** Joins the document's threads room in Cloud, where it has one; see `ThreadsCloudChecks`. */

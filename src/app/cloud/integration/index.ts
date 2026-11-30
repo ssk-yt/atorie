@@ -35,6 +35,7 @@ export {
   saveVersionBeforeRun
 } from '../versions/actions'
 export { cloudThreadsInbox, joinCloudThreadsRoom } from '../rooms/threads'
+export { cloudWorkspaceAgents } from '../workspaces/agents'
 export { viewerReadsThreads } from '../sharing/threads'
 export { viewsCloudDocument } from '../sharing/viewer'
 export { cloudSaveDestinations, cloudUploadFailure, signInToSaveTo } from '../documents/save'

@@ -5,8 +5,9 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { threadsRunIn } from '@/app/threads/live/access'
+import { editAgentHere } from '@/app/threads/live/agents'
 import { startThreadsForOpenComments } from '@/app/threads/live/mentions'
-import { useLiveThreads } from '@/app/threads/live/session'
+import { liveRoom, useLiveThreads } from '@/app/threads/live/session'
 import { liveMe } from '@/app/threads/live/undo'
 import { agentDefs, editAgent, threadConfig } from '@/app/threads/mock/agents'
 import { archiveWithUndo, restoreArchived } from '@/app/threads/mock/archive'
@@ -33,6 +34,7 @@ import Tip from '@/components/ui/overlay/Tip.vue'
 
 import AgentEditor from './AgentEditor.vue'
 import AgentHoverCard from './AgentHoverCard.vue'
+import AgentPromptDialog from './AgentPromptDialog.vue'
 import Avatar from './Avatar.vue'
 import CompanionStatusPanel from './CompanionStatusPanel.vue'
 import RunnerMark from './RunnerMark.vue'
@@ -479,7 +481,7 @@ function open(thread: MockThread) {
           class="rounded p-0.5 hover:bg-hover"
           @pointerenter="hoverAgent(def.name, $event)"
           @pointerleave="leaveAgent"
-          @click="readsOnly || editAgent(def.name)"
+          @click="readsOnly || editAgentHere(threadsLive ? liveRoom() : null, def.name)"
         >
           <Avatar :name="def.name" :color="def.color" ai />
         </button>
@@ -503,5 +505,6 @@ function open(thread: MockThread) {
       @start="startWith"
     />
     <AgentEditor />
+    <AgentPromptDialog />
   </div>
 </template>

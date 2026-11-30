@@ -50,6 +50,7 @@ import { live } from './state'
 import { awaitStep, forgetStep } from './step'
 import { unsentThreads } from './unsent'
 import { versionBeforeSending } from './versions'
+import { shareWorkspaceAgents } from './workspace-agents'
 
 let room: ThreadsRoom | null = null
 let stopObserving: (() => void) | null = null
@@ -247,8 +248,11 @@ function openRoom(documentId: string | null) {
       // Threads another document owns: this one takes a copy under a new ID, which opens instead.
       if (await claimThreads(store, opened)) return
       importThreadsFromDocument(store.graph, opened)
-      // A Cloud document's agents settle once its room is in step (`shareThreads`).
-      if (threadsRunIn(store) && !isCloudDocument(store)) settleAgents(opened)
+      // A Cloud document's agents are its workspace's where its Cloud keeps them (issue #5);
+      // else they settle once its room is in step (`shareThreads`), a file's at once.
+      if (isCloudDocument(store) && (await shareWorkspaceAgents(store, opened)))
+        settleAgents(opened)
+      else if (threadsRunIn(store) && !isCloudDocument(store)) settleAgents(opened)
       stopMirroring = mirrorThreadsIntoDocument(store, opened)
     }
     refresh()

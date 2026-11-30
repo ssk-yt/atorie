@@ -8,6 +8,7 @@ import type { HomeCloudWorkspace } from '@/app/cloud/home'
 import type { CloudAccount } from '@/app/cloud/servers/store'
 import type { EditorStore } from '@/app/editor/session'
 import type { SaveDestination, SaveFailure } from '@/app/storage/save-to/model'
+import type { WorkspaceAgentsCloud } from '@/app/threads/live/access'
 
 /**
  * What a build without Cloud (`VITE_OPENPENCIL_CLOUD=off`) resolves `@/app/cloud/integration`
@@ -84,6 +85,18 @@ export function cloudThreadsInbox(): null {
 
 export async function joinCloudThreadsRoom(): Promise<null> {
   return null
+}
+
+const noWorkspaceAgents = () => Promise.reject(new Error('This build has no Cloud'))
+
+/** Without Cloud no workspace keeps agents: every document keeps its own. */
+export const cloudWorkspaceAgents: WorkspaceAgentsCloud = {
+  forDocument: async () => null,
+  forWorkspace: async () => null,
+  seed: noWorkspaceAgents,
+  put: noWorkspaceAgents,
+  remove: noWorkspaceAgents,
+  setDefault: noWorkspaceAgents
 }
 
 /** Save, as it is without Cloud. */

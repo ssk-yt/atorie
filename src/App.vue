@@ -13,6 +13,7 @@ import { watchCloudAISetup } from '@/app/ai/providers/openpencil/setup'
 import {
   isCloudBinding,
   cloudThreadsInbox,
+  cloudWorkspaceAgents,
   joinCloudThreadsRoom,
   onCloudVersionDuplicated,
   onCloudVersionRestored,
@@ -81,7 +82,8 @@ tellThreadsAboutCloud({
   viewerReadsThreads,
   joinThreadsRoom: joinCloudThreadsRoom,
   inbox: cloudThreadsInbox,
-  saveVersion: saveVersionBeforeRun
+  saveVersion: saveVersionBeforeRun,
+  agents: cloudWorkspaceAgents
 })
 onCloudVersionRestored(recordThreadsRestore)
 onCloudVersionDuplicated(copyThreads)

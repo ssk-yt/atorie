@@ -16,6 +16,11 @@ import { AGENT_TEMPLATES_VERSION, templateAgentId, templateAgents } from './temp
  * changed is touched; then merges agents that share a name into one.
  */
 export function settleAgents(room: ThreadsRoom): void {
+  // A workspace's agents are its own to give (`workspace-agents.ts`): the document's stay as kept.
+  if (room.sharesAgents()) {
+    waiting(room).done()
+    return
+  }
   room.doc.transact(() => {
     giveTemplates(room)
     mergeTwins(room)

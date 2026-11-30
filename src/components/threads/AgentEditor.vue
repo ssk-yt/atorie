@@ -1,10 +1,26 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { toast } from '@/app/shell/ui'
 import { companionRuntime } from '@/app/threads/companion/runtime'
 import { threadsLive } from '@/app/threads/enabled'
-import { deleteAgentLive, saveAgentLive } from '@/app/threads/live/agents'
-import { ensureLiveRoom, liveModels, liveSkills, menuModels } from '@/app/threads/live/session'
+import {
+  agentsTargetOf,
+  deleteAgentLive,
+  reshowWorkspaceAgents,
+  saveAgentLive,
+  stopEditingWorkspaceAgents,
+  workspaceEditing,
+  type AgentsTarget
+} from '@/app/threads/live/agents'
+import {
+  ensureLiveRoom,
+  liveModels,
+  liveRoom,
+  liveSkills,
+  menuModels
+} from '@/app/threads/live/session'
+import { roomWorkspace } from '@/app/threads/live/workspace-agents'
 import {
   agentDef,
   agentDefs,
@@ -187,26 +203,73 @@ function select(value: string | number) {
   editAgent(value === NEW ? null : String(value))
 }
 
+/**
+ * Where the dialog writes, live: the workspace's agents it shows from its page, or the open
+ * document's, which are its workspace's where it shares them (issue #5).
+ */
+async function target(): Promise<AgentsTarget | null> {
+  if (!threadsLive) return null
+  return agentsTargetOf(workspaceEditing.value ? null : await ensureLiveRoom())
+}
+
+/** The workspace whose agents the dialog changes, as its note names it. */
+const workspaceNote = computed(() => {
+  if (workspaceEditing.value)
+    return `ワークスペース「${workspaceEditing.value.name}」のエージェントです。このワークスペースのすべての文書で使われます`
+  const room = threadsLive ? liveRoom() : null
+  return room && roomWorkspace(room)
+    ? 'この文書のワークスペースのエージェントです。ワークスペースのすべての文書で使われます。この文書だけの調整は、スレッド欄のエージェントの「この文書での追加の指示」で行います'
+    : null
+})
+
 async function save() {
   if (nameError.value) return
   // The form is reactive, which structuredClone cannot copy: copy its fields instead.
   const def = { ...form.value, tools: [...form.value.tools], skills: [...form.value.skills] }
   // Live, everyone who edits the document gets it; the list follows from the document.
-  const room = threadsLive ? await ensureLiveRoom() : null
-  if (room) saveAgentLive(room, def)
-  else saveAgent(def, agentEditor.name)
-  agentEditor.name = def.name
+  const to = await target()
+  if (!to) {
+    saveAgent(def, agentEditor.name)
+    agentEditor.name = def.name
+    return
+  }
+  try {
+    await saveAgentLive(to, def)
+    if ('workspace' in to) await reshowWorkspaceAgents()
+    agentEditor.name = def.name
+  } catch (error) {
+    console.warn('[threads] could not save the agent:', error)
+    toast.error(
+      'エージェントを保存できませんでした。名前がほかのエージェントと重なっていないか確かめてください'
+    )
+  }
 }
 
-/** Deleting asks first: the agent goes from the document for everyone who edits it. */
+// A workspace's page opened the dialog for its agents: closing it shows the document's again.
+watch(
+  () => agentEditor.open,
+  (open) => {
+    if (!open && workspaceEditing.value) stopEditingWorkspaceAgents(liveRoom())
+  }
+)
+
+/** Deleting asks first: the agent goes from the document, or its workspace, for everyone. */
 const confirmingDelete = ref(false)
 
 async function remove() {
   const name = agentEditor.name
   if (!name) return
-  const room = threadsLive ? await ensureLiveRoom() : null
-  if (room) deleteAgentLive(room, name)
-  else deleteAgent(name)
+  const to = await target()
+  if (!to) deleteAgent(name)
+  else
+    try {
+      await deleteAgentLive(to, name)
+      if ('workspace' in to) await reshowWorkspaceAgents()
+    } catch (error) {
+      console.warn('[threads] could not delete the agent:', error)
+      toast.error('エージェントを削除できませんでした')
+      return
+    }
   editAgent(agentDefs.find((def) => def.name !== name)?.name ?? null)
 }
 </script>
@@ -223,6 +286,13 @@ async function remove() {
       heading="Agents"
       description="スレッドで動くエージェントの役割、動かし方、できることと、スレッド全体の決まりを決めます"
     />
+    <p
+      v-if="workspaceNote"
+      class="flex items-center gap-1.5 border-b border-border px-4 py-2 text-2xs text-muted"
+      data-test-id="agent-editor-workspace"
+    >
+      <icon-lucide-building-2 class="size-3.5 shrink-0" aria-hidden="true" />{{ workspaceNote }}
+    </p>
 
     <AppTabsRoot :model-value="current" orientation="vertical" @update:model-value="select">
       <AppTabsList label="Agents">
