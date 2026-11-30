@@ -84,7 +84,17 @@ export function createWarms(deps: {
       await channel.request('data.lines.load', { documentId, threadId: record.id })
     )
     // What the CLI wrote before; the Companion's notices are not part of its session.
-    const history = (loaded.success ? loaded.output.lines : []).filter((line) => !line.notice)
+    const shared = loaded.success ? loaded.output.lines : []
+    const history = shared.filter((line) => !line.notice)
+    // A person handed the thread over since its last reply: the new agent hears so first.
+    const answered = shared.findLastIndex((line) => line.type === 'assistant' && !line.notice)
+    const handedOver = shared
+      .slice(answered + 1)
+      .findLast((line) => line.notice?.kind === 'handover')
+    const handover =
+      handedOver?.notice?.kind === 'handover'
+        ? { from: handedOver.notice.from, to: handedOver.notice.to }
+        : null
     // A thread whose every exchange was taken back starts over: its old session is still the
     // CLI's, which refuses to start a new one under the same ID.
     const sessionId =
@@ -114,6 +124,7 @@ export function createWarms(deps: {
       early: [],
       grace: null,
       closed: false,
+      handover,
       session: options.runner.open({
         sessionId,
         resume: history.length > 0,

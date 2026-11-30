@@ -14,6 +14,7 @@ import {
 } from '#threads/protocol/schema'
 import type { ThreadsTakeoverParams } from '#threads/protocol/takeover/schema'
 import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
+import { handoverPreface } from '#threads/threads/handover'
 import * as v from 'valibot'
 
 import { composeMessage } from './attachments'
@@ -164,7 +165,9 @@ export function createThreadService(options: ThreadServiceOptions) {
     const restored = await channel
       .request('data.restores.since', { documentId, threadId: record.id })
       .catch(() => null)
-    const preface = restorePreface(restoresAnswered(restored))
+    const preface = [handoverPreface(warm), restorePreface(restoresAnswered(restored))]
+      .filter(Boolean)
+      .join('\n')
     const prompt = preface ? `${preface}\n\n${composed.prompt}` : composed.prompt
     await patch(channel, documentId, record.id, {
       runner: {

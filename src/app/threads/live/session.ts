@@ -72,11 +72,13 @@ export function liveSession(thread: MockThread): {
   effort: string
   mode: PermissionMode
 } {
+  // Read first, so a view of this follows the thread's agent as it is chosen (`handover.ts`).
+  const { name } = thread.agent
   const record = room?.thread(thread.id) ?? null
   const agents = room?.agents() ?? []
   const agent =
     agents.find((candidate) => candidate.id === record?.agent) ??
-    agents.find((candidate) => candidate.name === thread.agent.name)
+    agents.find((candidate) => candidate.name === name)
   const fallback: Required<RunSettings> = {
     model: agent?.model ?? 'opus',
     effort: agent?.effort ?? 'medium',

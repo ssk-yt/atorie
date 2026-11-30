@@ -2,11 +2,16 @@
 import { useNow } from '@vueuse/core'
 import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
 
+import { errorMessage } from '@open-pencil/std/errors'
+
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { threadsRunIn } from '@/app/threads/live/access'
+import { chooseThreadAgent, waitsForFirstMessage } from '@/app/threads/live/handover'
 import { placeWindow } from '@/app/threads/live/hints'
+import { agentPicker } from '@/app/threads/live/picker'
 import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import {
@@ -20,8 +25,10 @@ import {
   undockThread
 } from '@/app/threads/mock/store'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
+import IconButton from '@/components/ui/button/IconButton.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
+import AgentPickerMenu from './AgentPickerMenu.vue'
 import Avatar from './Avatar.vue'
 import MentionText from './MentionText.vue'
 import MessageContext from './MessageContext.vue'
@@ -69,6 +76,24 @@ function toggleCollapsed() {
 const store = useEditorStore()
 /** Someone who only views the document reads its threads; its editors direct them (06 §2.0). */
 const readsOnly = computed(() => threadsLive && !threadsRunIn(store))
+
+/**
+ * Whether the header's avatar chooses the thread's agent (`picker.ts`): before its first message
+ * in `a`, at any time it is not running in `b`, never in `c`, which chooses on starting.
+ */
+const choosesAgent = computed(() => {
+  if (!threadsLive || readsOnly.value) return false
+  if (agentPicker.value === 'a') return waitsForFirstMessage(thread)
+  return agentPicker.value === 'b' && thread.state !== 'active'
+})
+
+async function chooseAgent(name: string) {
+  try {
+    await chooseThreadAgent(thread, name)
+  } catch (error) {
+    toast.error(errorMessage(error))
+  }
+}
 const anchorLabel = computed(() => {
   // The graph is not reactive: a scene change, a rename among them, shows through its version.
   void store.state.sceneVersion
@@ -172,7 +197,25 @@ function undockAndOpen() {
       class="flex cursor-move items-center gap-2 border-b border-border px-3 py-2"
       @pointerdown.stop="startDrag"
     >
-      <Avatar :name="thread.agent.name" :color="thread.agent.color" ai />
+      <AgentPickerMenu
+        v-if="choosesAgent"
+        :current="thread.agent.name"
+        :heading="
+          waitsForFirstMessage(thread) ? 'このスレッドを始めるエージェント' : '担当を替える'
+        "
+        @pick="chooseAgent"
+      >
+        <IconButton
+          label="担当のエージェントを選ぶ"
+          menu
+          size="sm"
+          data-test-id="thread-agent-picker"
+          @pointerdown.stop
+        >
+          <Avatar :name="thread.agent.name" :color="thread.agent.color" ai />
+        </IconButton>
+      </AgentPickerMenu>
+      <Avatar v-else :name="thread.agent.name" :color="thread.agent.color" ai />
       <div class="min-w-0 flex-1">
         <div class="truncate font-semibold">{{ thread.title }}</div>
         <div class="truncate text-2xs text-muted">
