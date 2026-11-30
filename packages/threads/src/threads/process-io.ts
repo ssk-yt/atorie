@@ -71,8 +71,6 @@ export interface Warm {
   early: SessionEntry[]
   grace: ReturnType<typeof setTimeout> | null
   closed: boolean
-  /** A handover since the thread's last reply, which its next run tells the new agent of. */
-  handover: { from: string; to: string } | null
 }
 
 /**

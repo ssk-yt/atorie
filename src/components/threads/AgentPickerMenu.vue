@@ -15,8 +15,8 @@ import MenuScrollArea from '@/components/ui/menu/MenuScrollArea.vue'
 import Avatar from './Avatar.vue'
 
 /**
- * The document's agents to choose one from (fork, `picker.ts`): for a thread's window, or for
- * starting a thread beside the threads panel's +. The trigger is the slot.
+ * The document's agents to choose one from (fork, `agent-choice.ts`): a thread's window chooses
+ * the agent it starts with here. The trigger is the slot.
  */
 const { current = null, heading } = defineProps<{ current?: string | null; heading: string }>()
 const emit = defineEmits<{ pick: [name: string] }>()

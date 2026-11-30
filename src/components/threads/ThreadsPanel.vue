@@ -6,7 +6,6 @@ import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { threadsRunIn } from '@/app/threads/live/access'
 import { startThreadsForOpenComments } from '@/app/threads/live/mentions'
-import { agentPicker } from '@/app/threads/live/picker'
 import { useLiveThreads } from '@/app/threads/live/session'
 import { liveMe } from '@/app/threads/live/undo'
 import { agentDefs, editAgent, threadConfig } from '@/app/threads/mock/agents'
@@ -29,13 +28,11 @@ import {
   type MockLine,
   type MockThread
 } from '@/app/threads/mock/store'
-import IconButton from '@/components/ui/button/IconButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import AgentEditor from './AgentEditor.vue'
 import AgentHoverCard from './AgentHoverCard.vue'
-import AgentPickerMenu from './AgentPickerMenu.vue'
 import Avatar from './Avatar.vue'
 import CompanionStatusPanel from './CompanionStatusPanel.vue'
 import RunnerMark from './RunnerMark.vue'
@@ -312,21 +309,6 @@ function open(thread: MockThread) {
         >
           <icon-lucide-plus class="size-3.5" aria-hidden="true" /></button
       ></Tip>
-      <!-- Fork: choosing the agent to start with, in the `c` way (`picker.ts`) -->
-      <AgentPickerMenu
-        v-if="!readsOnly && threadsLive && agentPicker === 'c'"
-        heading="エージェントを選んで始める"
-        :current="threadConfig.defaultAgent"
-        @pick="start"
-      >
-        <IconButton
-          label="エージェントを選んで新しいスレッドを始める"
-          data-test-id="threads-start-with-agent"
-          class="-ms-1"
-        >
-          <icon-lucide-chevron-down class="size-3" aria-hidden="true" />
-        </IconButton>
-      </AgentPickerMenu>
     </div>
 
     <ul class="min-h-0 flex-1 overflow-auto">

@@ -164,28 +164,3 @@ describe('the design restored to a version (06 §2.4)', () => {
     expect(shown[2]?.role).toBe('system')
   })
 })
-
-describe('a thread handed over to another agent', () => {
-  test('says so where it happened, and each reply keeps the agent that gave it', () => {
-    const shown = displayLines(
-      [
-        line('user', 'Make it blue', { author: 'sskyt' }),
-        line('assistant', [{ type: 'text', text: 'Done.' }]),
-        line('system', null, {
-          raw: '{"type":"system"}',
-          notice: { kind: 'handover', from: 'designer', to: 'critic', by: 'sskyt' }
-        }),
-        line('user', 'Review it', { author: 'sskyt', runId: 'r_00000002' }),
-        line('assistant', [{ type: 'text', text: 'Looks fine.' }], { runId: 'r_00000002' })
-      ],
-      'critic'
-    )
-    expect(shown.map((entry) => [entry.role, entry.author, entry.text])).toEqual([
-      ['user', 'sskyt', 'Make it blue'],
-      ['assistant', 'designer', 'Done.'],
-      ['system', '', 'sskyt が担当を designer から critic に替えました'],
-      ['user', 'sskyt', 'Review it'],
-      ['assistant', 'critic', 'Looks fine.']
-    ])
-  })
-})

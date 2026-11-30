@@ -93,44 +93,6 @@ describe('thread service', () => {
     expect(app.threads.get(ID)?.sessions.claude?.id).toBe(inputs[1]?.sessionId)
   })
 
-  test('tells the new agent of a handover before its first message, once', async () => {
-    const { app, notifications, inputs, service } = setup()
-    await service.create({
-      documentId: DOC,
-      id: ID,
-      agent: AGENT.id,
-      anchors: [],
-      origin: { kind: 'user', by: 'sskyt' },
-      title: 'Button',
-      author: 'sskyt',
-      firstMessage: { text: 'first' }
-    })
-    await settle(notifications)
-    // The app handed the thread over and ended its CLI.
-    app.lines.set(ID, [
-      ...(app.lines.get(ID) ?? []),
-      {
-        uuid: 'handover-1',
-        cli: 'claude',
-        type: 'system',
-        ts: new Date().toISOString(),
-        raw: '{"type":"system"}',
-        notice: { kind: 'handover', from: 'critic', to: 'designer', by: 'sskyt' }
-      }
-    ])
-    await service.rewind(ID)
-    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'second' } })
-    await settle(notifications, 2)
-    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'third' } })
-    await settle(notifications, 3)
-
-    expect(inputs[1]?.prompt).toStartWith(
-      '(このスレッドは、critic からあなた(designer)に引き継がれました'
-    )
-    expect(inputs[1]?.prompt).toEndWith('second')
-    expect(inputs[2]?.prompt).toBe('third')
-  })
-
   test('refuses a thread another machine is running', async () => {
     const { app, service } = setup()
     app.threads.set(ID, {

@@ -248,14 +248,7 @@ export const transcriptLineSchema = v.object({
       v.object({ kind: v.literal('modelFallback'), from: shortText(128), to: shortText(128) }),
       // A person's message whose run stopped before the CLI took it in: shown as theirs, never
       // part of the CLI's session (01 FR-H11).
-      v.object({ kind: v.literal('unanswered') }),
-      // A person handed the thread to another agent, which answers from here on.
-      v.object({
-        kind: v.literal('handover'),
-        from: shortText(32),
-        to: shortText(32),
-        by: shortText(128)
-      })
+      v.object({ kind: v.literal('unanswered') })
     ])
   )
 })

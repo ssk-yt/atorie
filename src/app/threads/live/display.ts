@@ -192,9 +192,6 @@ export function displayLines(
   const calls = new Map<string, MockToolCall>()
   let reply: MockLine | null = null
   const restored = restoreLines(context.restores, lines)
-  // Who answers: the agent the thread was handed over from, until a handover says otherwise.
-  const handedOver = lines.find((line) => line.notice?.kind === 'handover')?.notice
-  let speaker = handedOver?.kind === 'handover' ? handedOver.from : agentName
   for (const line of lines) {
     for (const restore of restored.before(line.ts)) {
       shown.push(restore)
@@ -204,17 +201,6 @@ export function displayLines(
     if (line.notice?.kind === 'unanswered') {
       reply = null
       shown.push(humanLine(line, [], context))
-      continue
-    }
-    if (line.notice?.kind === 'handover') {
-      reply = null
-      speaker = line.notice.to
-      const { by, from, to } = line.notice
-      shown.push({
-        role: 'system',
-        author: '',
-        text: `${by} が担当を ${from} から ${to} に替えました`
-      })
       continue
     }
     if (line.notice) {
@@ -230,7 +216,7 @@ export function displayLines(
       settleCalls(blocks, calls)
     } else if (line.type === 'assistant') {
       if (!reply || reply.runId !== line.runId) {
-        reply = { role: 'assistant', author: speaker, text: '', tools: [], runId: line.runId }
+        reply = { role: 'assistant', author: agentName, text: '', tools: [], runId: line.runId }
         shown.push(reply)
       }
       extendReply(reply, blocks, calls)
