@@ -18,6 +18,8 @@ targets="windows-x64:atorie-companion.exe darwin-arm64:atorie-companion-mac"
 if [ "${1:-}" = "cloud" ]; then
   out="$repo/public/downloads"
   mkdir -p "$out"
+  # The Companion takes the MCP server as built (packages/mcp/dist), so that is built first.
+  (cd "$repo/packages/mcp" && bun run build >/dev/null)
   for target in $targets; do
     bun "$repo/tools/dev/atorie-companion/build.ts" "${ATORIE_CLOUD_URL:-https://atorie.ssk.yt}" \
       "bun-${target%%:*}" "$out/${target#*:}"

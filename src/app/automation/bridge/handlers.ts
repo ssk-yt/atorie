@@ -128,6 +128,17 @@ export function createAutomationCommandHandlers(makeFigma: FigmaFactory, files?:
 }
 
 /**
+ * A call for a chat this page does not have open (fork): another open page may, so the answer
+ * says so (`elsewhere`), and the MCP server asks the others before its agent sees the error.
+ */
+export class ChatElsewhereError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ChatElsewhereError'
+  }
+}
+
+/**
  * The session whose last document a call that names none goes to: any but an app chat's agent,
  * which has its chat's document instead.
  */
@@ -149,7 +160,7 @@ function resolveAgentTarget(store: EditorStore, args: UnknownRecord): Automation
   const chatStore = agentChatStore(chat) ?? threadChatStore(chat)
   const namesDocument = typeof args.document_id === 'string' && args.document_id.length > 0
   if (chat !== undefined && !chatStore && !namesDocument) {
-    throw new Error(
+    throw new ChatElsewhereError(
       'The chat this agent works for is closed. Pass document_id from list_documents to work on an open document.'
     )
   }

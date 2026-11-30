@@ -62,7 +62,12 @@ const responseMessageSchema = v.looseObject({
   type: v.literal('response'),
   id: v.pipe(v.string(), v.nonEmpty()),
   ok: v.optional(v.boolean()),
-  error: v.optional(v.string())
+  error: v.optional(v.string()),
+  /**
+   * With `ok: false`: this page does not have the chat the call's agent works for, which another
+   * open page may (fork). The bridge asks the others before it gives the error.
+   */
+  elsewhere: v.optional(v.boolean())
 })
 
 type BrowserMessage =
@@ -82,7 +87,12 @@ function responsePayload(result: unknown): RPCJSONObject {
 }
 
 /** A call sent to an app page, with the page it went to: only that page may answer it. */
-type BrowserCall = PendingRequest & { socket: WebSocket }
+type BrowserCall = PendingRequest & {
+  socket: WebSocket
+  /** The request as sent, and the pages it went to, for asking another (`elsewhere`). */
+  body: Record<string, unknown>
+  asked: Set<WebSocket>
+}
 
 function sessionOf(body: Record<string, unknown>): string | null {
   const route = v.safeParse(sessionRouteSchema, body)
@@ -273,7 +283,14 @@ export function createBrowserRPCBridge({
           sendJSON(ws, { type: 'cancel', id })
           settle.reject(new Error(`RPC timeout (${Math.round(rpcTimeoutMs / 1000)}s)`))
         }, rpcTimeoutMs)
-        pending.set(id, { resolve: settle.resolve, reject: settle.reject, timer, socket: ws })
+        pending.set(id, {
+          resolve: settle.resolve,
+          reject: settle.reject,
+          timer,
+          socket: ws,
+          body,
+          asked: new Set([ws])
+        })
         try {
           ws.send(JSON.stringify({ ...body, type: 'request', id }))
         } catch (e) {
@@ -336,13 +353,40 @@ export function createBrowserRPCBridge({
   function handleBrowserResponse(msg: v.InferOutput<typeof responseMessageSchema>, ws: WebSocket) {
     const req = pending.get(msg.id)
     if (!req || req.socket !== ws) return
+    if (msg.ok === false && msg.elsewhere && askAnotherPage(msg.id, req)) return
     pending.delete(msg.id)
     clearTimeout(req.timer)
     if (msg.ok === false) {
       req.reject(new Error(msg.error ?? 'RPC failed'))
     } else {
+      // The page that has the chat keeps the session, found after another was asked first.
+      const session = req.asked.size > 1 ? sessionOf(req.body) : null
+      if (session) sessionBrowsers.set(session, ws)
       req.resolve(stripEnvelope(msg))
     }
+  }
+
+  /**
+   * Sends a call on to the next open page that was not asked yet, the one most recently in front
+   * first (fork): the page a session's first call went to, the one in front then, need not be
+   * the one with the chat its agent works for, as when the person looks at another editor while
+   * the agent starts. False when every page was asked.
+   */
+  function askAnotherPage(id: string, call: BrowserCall): boolean {
+    for (let index = browsers.length - 1; index >= 0; index--) {
+      const next = browsers[index]
+      if (call.asked.has(next) || next.readyState !== next.OPEN) continue
+      call.asked.add(next)
+      call.socket = next
+      try {
+        next.send(JSON.stringify({ ...call.body, type: 'request', id }))
+        return true
+      } catch (error) {
+        // A page that cannot take it is passed over, as one that is closed.
+        console.warn('Could not send a call on to another page:', errorMessage(error))
+      }
+    }
+    return false
   }
 
   function handleMessage(data: string, ws: WebSocket) {

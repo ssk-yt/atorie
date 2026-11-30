@@ -15,7 +15,10 @@ import { SECOND_MS } from '@open-pencil/std/timing'
 import { endAgentSession, readAgentSession } from '@/app/automation/agents'
 import { makeFigmaFromStore } from '@/app/automation/bridge/figma-factory'
 import type { AutomationFiles } from '@/app/automation/bridge/file-handlers'
-import { createAutomationCommandHandlers } from '@/app/automation/bridge/handlers'
+import {
+  ChatElsewhereError,
+  createAutomationCommandHandlers
+} from '@/app/automation/bridge/handlers'
 import type { EditorStore } from '@/app/editor/active-store'
 
 /**
@@ -149,7 +152,8 @@ export function connectAutomation(
               type: 'response',
               id: msg.id,
               ok: false,
-              error: errorMessage(e)
+              error: errorMessage(e),
+              elsewhere: e instanceof ChatElsewhereError
             })
           )
         } finally {
