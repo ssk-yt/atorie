@@ -28,8 +28,19 @@ export interface ThreadAttachmentTable {
   createdAt: TimestampColumn
 }
 
+/** One agent a workspace's documents share, as the app defined it (fork, migration 021). */
+export interface WorkspaceAgentTable {
+  workspaceId: string
+  id: string
+  name: string
+  definition: unknown
+  updatedBy: string
+  updatedAt: TimestampColumn
+}
+
 /** The tables this fork adds to Cloud's database. */
 export interface ThreadTables {
   threadNotice: ThreadNoticeTable
   threadAttachment: ThreadAttachmentTable
+  workspaceAgent: WorkspaceAgentTable
 }

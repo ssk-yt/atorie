@@ -66,6 +66,10 @@ export interface WorkspaceTable {
   ownerId: string
   createdAt: TimestampColumn
   updatedAt: TimestampColumn
+  /** Fork (migration 021): when the workspace was given its first agents. */
+  agentsSeededAt: TimestampColumn | null
+  /** Fork (migration 021): the agent a new thread in its documents starts with. */
+  defaultAgent: string | null
 }
 
 export interface WorkspaceMemberTable {

@@ -86,7 +86,15 @@ function services() {
         setVisibility: notUsed
       },
       inbox: { post: notUsed, list: notUsed, read: notUsed, cleanupOld: notUsed },
-      attachments: { keep: notUsed }
+      attachments: { keep: notUsed },
+      agents: {
+        forMember: notUsed,
+        forDocument: notUsed,
+        put: notUsed,
+        remove: notUsed,
+        seed: notUsed,
+        setDefault: notUsed
+      }
     },
     comments: {
       forMember: notUsed,

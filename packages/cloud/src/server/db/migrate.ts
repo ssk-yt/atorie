@@ -21,6 +21,7 @@ import * as invitationEmails from './migrations/017_invitation_emails'
 import * as enrollmentSource from './migrations/018_enrollment_source'
 import * as threads from './migrations/019_threads'
 import * as threadInbox from './migrations/020_thread_inbox'
+import * as workspaceAgents from './migrations/021_workspace_agents'
 import type { CloudDatabase } from './tables'
 
 /**
@@ -52,7 +53,8 @@ const migrations: Record<string, CloudMigration> = {
   '018_enrollment_source': enrollmentSource,
   // This fork's: upstream may add migrations that sort before it, which run in turn (see below).
   '019_threads': threads,
-  '020_thread_inbox': threadInbox
+  '020_thread_inbox': threadInbox,
+  '021_workspace_agents': workspaceAgents
 }
 
 /** Cloud's migrations, in order. */

@@ -1,4 +1,5 @@
 import { createEnrollmentService, type EnrollmentService } from '#cloud/admin'
+import { createWorkspaceAgentService } from '#cloud/server/agents'
 import type {
   CloudAuthAdapter,
   CloudIdentityResolver,
@@ -202,7 +203,9 @@ export function createAppServices(services: CloudServices) {
   const threads = {
     access: createThreadAccessService(database, { onNarrowed: services.onThreadsNarrowed }),
     inbox: createThreadInboxService(database),
-    attachments: createThreadAttachmentService(database)
+    attachments: createThreadAttachmentService(database),
+    // A workspace's agents, which its documents share (fork, docs/06 §1.5).
+    agents: createWorkspaceAgentService(database)
   }
   const reports = createDocumentReportService(database, {
     sharing,

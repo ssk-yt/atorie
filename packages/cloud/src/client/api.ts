@@ -16,6 +16,7 @@ import * as v from 'valibot'
 
 import { anySignal, DEADLINE_MS } from '@open-pencil/std/timing'
 
+import { createWorkspaceAgentRequests } from './agents'
 import { createCommentRequests, createSharedCommentRequests } from './comments'
 import { createCommunityRequests } from './community'
 import { createDocumentRequests } from './documents'
@@ -117,7 +118,8 @@ export function createCloudAPIClient(baseURL: string, options: CloudRequestOptio
     ...createSharedCommentRequests(publicClient, options.onDiagnostic),
     ...createSharingRequests(client, publicClient, options.onDiagnostic),
     ...createCommunityRequests(publicClient, options.onDiagnostic),
-    ...createThreadRequests(client, publicClient, options.onDiagnostic)
+    ...createThreadRequests(client, publicClient, options.onDiagnostic),
+    ...createWorkspaceAgentRequests(client, options.onDiagnostic)
   }
 }
 

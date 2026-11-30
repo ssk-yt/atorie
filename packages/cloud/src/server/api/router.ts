@@ -1,3 +1,4 @@
+import { createWorkspaceAgentRoutes, type WorkspaceAgentService } from '#cloud/server/agents'
 import type { CloudAPIEnvironment } from '#cloud/server/api/types'
 import type { CloudSessionResolver } from '#cloud/server/auth'
 import { createBillingRoutes, type BillingTokenService } from '#cloud/server/billing'
@@ -43,7 +44,7 @@ export type CloudAPIServices = {
   versions: DocumentVersionService
   comments: CommentService
   /** A document's agent threads beside their room (fork). */
-  threads: Parameters<typeof createThreadRoutes>[0]
+  threads: Parameters<typeof createThreadRoutes>[0] & { agents: WorkspaceAgentService }
   /** The community gallery, which anyone may read. */
   community: CommunityService
   sharing: DocumentSharingService
@@ -139,6 +140,7 @@ export function createCloudAPIRouter(services: CloudAPIServices) {
     .route('/', createDocumentVersionRoutes(services.versions))
     .route('/', createCommentRoutes(services.comments))
     .route('/', createThreadRoutes(services.threads))
+    .route('/', createWorkspaceAgentRoutes(services.threads.agents))
     .route(
       '/',
       createDocumentSharingRoutes(
