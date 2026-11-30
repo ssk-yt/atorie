@@ -41,3 +41,26 @@ checksum_verification = "metadata"
 [documents]
 retention_days = 30
 purge_grace_days = 7
+
+# What every account may do. Without this section nothing below is on: no live collaboration, so
+# no threads rooms either, and no share links.
+[entitlements]
+source = "static"
+
+[entitlements.documents]
+maximum_file_bytes = 1073741824
+revision_history = true
+
+# 5 GiB an account: R2's free plan keeps 10 GB.
+[entitlements.storage]
+maximum_bytes = 5368709120
+
+[entitlements.sharing]
+links = true
+guest_view = true
+guest_edit = false
+guest_presence = true
+
+[entitlements.collaboration]
+enabled = true
+maximum_participants = 100
