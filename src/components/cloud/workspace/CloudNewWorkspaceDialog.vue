@@ -42,6 +42,8 @@ const trimmed = computed(() => name.value.trim())
         />
       </template>
     </AppFormField>
+    <!-- Fork: what else the host asks for, such as the workspace's first agents -->
+    <slot />
     <template #footer>
       <AppDialogCancel />
       <AppButton type="submit" color="primary" variant="solid" :loading="busy" :disabled="!trimmed">

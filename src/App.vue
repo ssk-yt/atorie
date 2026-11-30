@@ -39,6 +39,7 @@ import { useWebUpdates } from '@/app/shell/updater/web'
 import { openSaveTo } from '@/app/storage/save-to/session'
 import { kickSyncEngine } from '@/app/storage/sync'
 import { onTabDocumentReplaced, prepareForReload } from '@/app/tabs'
+import { threadsEnabled } from '@/app/threads/enabled'
 import { tellThreadsAboutCloud } from '@/app/threads/live/access'
 import { copyThreads } from '@/app/threads/live/copy'
 import { keepThreadsOffCloud } from '@/app/threads/live/file'
@@ -58,6 +59,8 @@ import SettingsDialog from '@/components/settings/SettingsDialog.vue'
 import UsageStatsPrompt from '@/components/sharing/UsageStatsPrompt.vue'
 import AppShell from '@/components/shell/AppShell.vue'
 import AppToaster from '@/components/shell/AppToaster.vue'
+import AgentEditor from '@/components/threads/AgentEditor.vue'
+import AgentPromptDialog from '@/components/threads/AgentPromptDialog.vue'
 import VoiceCallAudio from '@/components/voice-call/VoiceCallAudio.vue'
 
 const { updates, locale } = useI18n()
@@ -138,6 +141,11 @@ onMounted(() => {
         <LibraryUpdateReviewDialog />
         <UsageStatsPrompt />
         <CampaignPromptHost />
+        <!-- Fork: the Agents dialog, for a document's agents or a workspace's from Home -->
+        <template v-if="threadsEnabled">
+          <AgentEditor />
+          <AgentPromptDialog />
+        </template>
         <ReportDialogHost />
         <AppToaster />
         <VoiceCallAudio />

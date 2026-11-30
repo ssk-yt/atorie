@@ -32,9 +32,7 @@ import {
 import AppInput from '@/components/ui/input/AppInput.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
-import AgentEditor from './AgentEditor.vue'
 import AgentHoverCard from './AgentHoverCard.vue'
-import AgentPromptDialog from './AgentPromptDialog.vue'
 import Avatar from './Avatar.vue'
 import CompanionStatusPanel from './CompanionStatusPanel.vue'
 import RunnerMark from './RunnerMark.vue'
@@ -504,7 +502,5 @@ function open(thread: MockThread) {
       @leave="leaveAgent"
       @start="startWith"
     />
-    <AgentEditor />
-    <AgentPromptDialog />
   </div>
 </template>

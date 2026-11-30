@@ -53,14 +53,23 @@ export function openNewWorkspace(serverId: string): void {
   newWorkspaceOpen.value = true
 }
 
-/** Creates a workspace the person administers, and shows it on Home. */
-export async function createWorkspace(name: string): Promise<void> {
+/**
+ * Creates a workspace the person administers, and shows it on Home. `then` runs on the new
+ * workspace before Home shows it (fork: giving it its first agents).
+ */
+export async function createWorkspace(
+  name: string,
+  then?: (serverId: string, workspaceId: string) => Promise<void>
+): Promise<void> {
   const target = newWorkspaceServerId.value ? serverClient(newWorkspaceServerId.value) : null
   if (!target || newWorkspaceBusy.value) return
   newWorkspaceBusy.value = true
   newWorkspaceFailure.value = null
   try {
     const workspace = await target.client.createWorkspace(name)
+    await then?.(target.server.id, workspace.id).catch((error: unknown) => {
+      console.warn('[cloud] the new workspace’s first steps failed:', error)
+    })
     await refreshCloudConnection(target.server)
     showCloudServerOnHome(target.server.id)
     homeLocation.value = { kind: 'workspace', id: workspace.id }
@@ -88,6 +97,9 @@ export const membersFailure = ref<WorkspaceFailure | null>(null)
 export const lastInvitation = ref<SentInvitation | null>(null)
 /** The invitation last sent again and its new link, so its row can say so and offer the link. */
 export const lastResent = ref<SentInvitation | null>(null)
+
+/** Which workspace, on which server, the dialog manages (fork: for its agents' tab). */
+export const membersOf = computed(() => membersTarget.value)
 
 /** The workspace the dialog manages, as the server last listed it to this person. */
 export const membersWorkspace = computed(() => {

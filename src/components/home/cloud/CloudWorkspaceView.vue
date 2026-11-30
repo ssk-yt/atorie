@@ -3,7 +3,9 @@ import { computed } from 'vue'
 
 import { useCloudMessages, useCommonMessages, useFileMessages } from '@open-pencil/vue/i18n'
 
+import { agentsEntry } from '@/app/cloud/workspaces/agents-entry'
 import { formatStorageBytes } from '@/app/storage/format-bytes'
+import { threadsLive } from '@/app/threads/enabled'
 import DocumentEntry from '@/components/home/document/DocumentEntry.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
@@ -50,6 +52,8 @@ const emit = defineEmits<{
   delete: [document: CloudDocumentRow]
   newDesign: []
   members: []
+  /** Fork (issue #5): the workspace's agents. */
+  agents: []
   refresh: []
   reviewConflicts: []
 }>()
@@ -102,6 +106,17 @@ const metadata = (document: CloudDocumentRow) =>
         </div>
       </div>
       <div class="flex items-center gap-1">
+        <!-- Fork: the workspace's agents, from its header (`agents-entry.ts`) -->
+        <AppButton
+          v-if="role && threadsLive && agentsEntry === 'a'"
+          size="sm"
+          variant="ghost"
+          data-test-id="workspace-agents"
+          @click="emit('agents')"
+        >
+          <template #leading><icon-lucide-bot class="size-3.5" /></template>
+          エージェント
+        </AppButton>
         <AppButton v-if="role" size="sm" variant="ghost" @click="emit('members')">
           <template #leading><icon-lucide-users class="size-3.5" /></template>
           {{ t.homeMembers }}
