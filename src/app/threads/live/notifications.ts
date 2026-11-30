@@ -9,6 +9,7 @@ import type { CompanionClient } from '@/app/threads/companion/client'
 import { toolDetail, toolName } from './display'
 import { noticeRunEnded, roomAccountName } from './notices'
 import { PEER_ID } from './peer'
+import { restThreadAgentNow } from './resting'
 import type { ThreadsRoom } from './room'
 import { beginRun, endRun } from './runs'
 import { setRunning } from './scheduler'
@@ -228,6 +229,7 @@ export function listen(
     const at = runOf(params)
     const ended = v.safeParse(runEndedSchema, params)
     if (!at?.runId) return
+    restThreadAgentNow(at.threadId)
     const threads = room()
     if (ended.success) {
       if (threads) {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNow } from '@vueuse/core'
-import { computed, nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
@@ -70,20 +70,49 @@ const store = useEditorStore()
 /** Someone who only views the document reads its threads; its editors direct them (06 §2.0). */
 const readsOnly = computed(() => threadsLive && !threadsRunIn(store))
 const anchorLabel = computed(() => {
+  // The graph is not reactive: a scene change, a rename among them, shows through its version.
+  void store.state.sceneVersion
   if (thread.anchorNodeId) return store.graph.getNode(thread.anchorNodeId)?.name ?? '文書全体'
   return thread.anchor?.subject ?? '文書全体'
 })
 /** A monogram in the agent's colour: calmer than an icon, and tells agents apart at a glance. */
 const shownLines = computed(() => thread.lines)
 
-// A new line (one just sent, or a reply arriving) scrolls into view.
+/** How close to the end the conversation counts as read to the end, so it keeps following. */
+const NEAR_END_PX = 80
 const conversation = useTemplateRef<HTMLElement>('conversation')
+/** Whether the person is at the end of the conversation, which then follows what comes. */
+let atEnd = true
+/** Until when the window's own smooth scroll is moving, whose steps say nothing of the person. */
+let ownScrollUntil = 0
+const OWN_SCROLL_MS = 600
+function noteScroll() {
+  const el = conversation.value
+  if (!el || performance.now() < ownScrollUntil) return
+  atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_END_PX
+}
+function toEnd(behavior: ScrollBehavior) {
+  const el = conversation.value
+  if (!el) return
+  ownScrollUntil = performance.now() + OWN_SCROLL_MS
+  el.scrollTo({ top: el.scrollHeight, behavior })
+}
+// The window opens at the end of the conversation.
+onMounted(() => {
+  void nextTick(() => {
+    toEnd('auto')
+  })
+})
+// A new line (one just sent, or a reply arriving) scrolls into view; a reply growing, as one
+// another machine runs streams in, is followed while the person reads at the end.
 watch(
-  () => thread.lines.length,
-  async (now, before) => {
-    if (now <= before) return
+  () => [thread.lines.length, thread.lines.at(-1)?.text?.length ?? 0] as const,
+  async ([now], [before]) => {
+    const added = now > before
+    if (!added && !atEnd) return
     await nextTick()
-    conversation.value?.scrollTo({ top: conversation.value.scrollHeight, behavior: 'smooth' })
+    toEnd(added ? 'smooth' : 'auto')
+    atEnd = true
   }
 )
 
@@ -301,6 +330,7 @@ function undockAndOpen() {
       </p>
       <div
         ref="conversation"
+        @scroll.passive="noteScroll"
         :class="
           docked
             ? 'min-h-0 flex-1 flex flex-col gap-3 overflow-auto p-3 select-text'

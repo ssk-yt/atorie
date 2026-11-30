@@ -24,6 +24,7 @@ import SettingsPage from '@/components/settings/layout/SettingsPage.vue'
 import SettingsRow from '@/components/settings/layout/SettingsRow.vue'
 import SettingsSection from '@/components/settings/layout/SettingsSection.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
+import AppConfirmationDialog from '@/components/ui/dialog/AppConfirmationDialog.vue'
 import AppDialogHeader from '@/components/ui/dialog/AppDialogHeader.vue'
 import AppDialogRoot from '@/components/ui/dialog/AppDialogRoot.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
@@ -196,6 +197,9 @@ async function save() {
   else saveAgent(def, agentEditor.name)
   agentEditor.name = def.name
 }
+
+/** Deleting asks first: the agent goes from the document for everyone who edits it. */
+const confirmingDelete = ref(false)
 
 async function remove() {
   const name = agentEditor.name
@@ -423,7 +427,7 @@ async function remove() {
           </form>
 
           <template v-if="agentEditor.name" #footer-start>
-            <AppButton color="error" variant="ghost" size="sm" @click="remove">
+            <AppButton color="error" variant="ghost" size="sm" @click="confirmingDelete = true">
               <icon-lucide-trash-2 class="size-3.5" aria-hidden="true" />
               削除
             </AppButton>
@@ -445,5 +449,14 @@ async function remove() {
         </SettingsPage>
       </AppTabsContent>
     </AppTabsRoot>
+    <AppConfirmationDialog
+      v-model:open="confirmingDelete"
+      :heading="`「${agentEditor.name ?? ''}」を削除しますか`"
+      description="この文書を編集できる人全員から消えます。このエージェントのスレッドは残り、読めます"
+      cancel-label="キャンセル"
+      confirm-label="削除"
+      tone="danger"
+      @confirm="remove"
+    />
   </AppDialogRoot>
 </template>

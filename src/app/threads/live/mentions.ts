@@ -21,6 +21,21 @@ import { versionBeforeLargeRun } from './versions'
 
 /** How much of a comment a thread started from it is titled with. */
 const TITLE_LENGTH = 40
+
+/**
+ * A comment's words as a thread's title: without Markdown's marks for bold, italics, strikes,
+ * code, links, headings, and quotes, which a title shows as they are.
+ */
+export function titleText(text: string): string {
+  return text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
+    .replace(/(^|[^\w*])\*(?!\s)(.+?)\*(?!\w)/g, '$1$2')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^\s*(#{1,6}|>)\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 const MENTION = /(^|\s)@([a-z0-9_-]{2,32})\b/gi
 /** Comment mentions are links (`[@Ana](openpencil://person/…)`); their text is what counts. */
 const MENTION_LINK = /\[(@[^\]]+)\]\([^)]*\)/g
@@ -105,7 +120,7 @@ async function startCommentThread(
   const layers = comment.nodeId ? [comment.nodeId] : []
   const quoted = plainText(entry.text).trim()
   try {
-    const title = quoted.slice(0, TITLE_LENGTH)
+    const title = titleText(quoted).slice(0, TITLE_LENGTH)
     await versionBeforeLargeRun(store, room, {
       threadId: id,
       agent,

@@ -12,6 +12,7 @@ import {
   type AgentHandle
 } from '@/app/presence/registry'
 import { MAX_NAME_LENGTH } from '@/app/presence/schema'
+import { onThreadAgentRest } from '@/app/threads/live/resting'
 import { threadAgentIdentity } from '@/app/threads/live/session'
 
 /** After this long without a tool call, a session's agent rests and leaves the canvas. */
@@ -232,6 +233,22 @@ export function restAgents(kind: Exclude<AgentSession['kind'], 'mcp'>, chat?: st
   if (chat === undefined) subagentCalls.clear()
   else subagentCalls.delete(chat)
 }
+
+/**
+ * A thread's run ended, or its last exchange was taken back (fork): the thread's agent rests now,
+ * rather than when its idle timer runs out, so its cursor leaves the canvas with the run. A
+ * thread's MCP session names its chat by the thread's ID (`mcpChatId` in the Companion).
+ */
+export function restThreadAgent(threadId: string): void {
+  const chat = threadId.replace(/^t_/, '')
+  for (const agent of sessionAgents) {
+    if (agent.chat !== chat) continue
+    clearTimeout(agent.idleTimer)
+    agent.replies = ++replyTokens
+    rest(agent)
+  }
+}
+onThreadAgentRest(restThreadAgent)
 
 /**
  * An app chat's agent reported a tool call over ACP: the session of the subagent that made it, if

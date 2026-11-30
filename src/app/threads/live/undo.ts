@@ -12,6 +12,7 @@ import { lastLayerChange } from './changed'
 import { ageLabel, fieldLabel, valueLabel } from './labels'
 import { roomAccountName } from './notices'
 import { commentRef } from './outgoing'
+import { restThreadAgentNow } from './resting'
 import { lastExchange, previewExchange, revertExchange, threadRunning } from './revert'
 import { companion, liveRoom } from './session'
 
@@ -109,6 +110,7 @@ export async function undoLive(
   if (!store || !room) throw new Error('スレッドが開いていません')
   const { message } = await revertExchange(store, room, thread.id, liveMe(), force)
   previews.delete(thread.id)
+  restThreadAgentNow(thread.id)
   const client = await companion()
   await client
     ?.request('threads.rewind', { documentId: room.documentId, id: thread.id })
