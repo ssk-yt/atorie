@@ -17,6 +17,8 @@ if [ "${1:-}" != "--skip-build" ]; then
   NODE_OPTIONS=--max-old-space-size=4800 bun run build:packages >/dev/null
   NODE_OPTIONS=--max-old-space-size=4800 bun run build:cloud >/dev/null
 fi
+# The headers of the files Cloudflare serves without the Worker (wrangler.jsonc).
+cp "$deploy/_headers" "$root/dist-cloud/_headers"
 
 # The Worker never migrates: the database takes the new migrations before the code that needs them.
 (

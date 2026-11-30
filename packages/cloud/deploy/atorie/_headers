@@ -1,0 +1,7 @@
+# Headers for the built files Cloudflare serves without the Worker (wrangler.jsonc), the same the
+# Worker gives them (src/runtime/site/server.ts, src/server/app/indexing.ts): named by their
+# content, they never change; and the deployment keeps out of search engines.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow, noarchive
