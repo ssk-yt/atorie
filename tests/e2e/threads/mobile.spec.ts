@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 // On a phone the threads live in the bottom sheet, and a thread fills the screen. The scripted
-// stand-in agent (`OPENFIGMA_THREADS_RUNNER`, playwright.config.ts) makes a box for real.
+// stand-in agent (`ATORIE_THREADS_RUNNER`, playwright.config.ts) makes a box for real.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
 test('a thread started from the bottom sheet opens full screen and runs its agent', async ({

@@ -68,7 +68,7 @@ export function appSourceConfig(): AppSourceConfig {
       __OPENPENCIL_LOCAL_AUTOMATION_TOKEN__: JSON.stringify(''),
       __OPENPENCIL_LOCAL_AUTOMATION_URL__: JSON.stringify(''),
       __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__: JSON.stringify(''),
-      __OPENFIGMA_THREADS_TOKEN__: JSON.stringify(null)
+      __ATORIE_THREADS_TOKEN__: JSON.stringify(null)
     },
     plugins: [
       appRawText(),

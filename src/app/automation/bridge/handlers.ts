@@ -145,7 +145,7 @@ function resolveAgentTarget(store: EditorStore, args: UnknownRecord): Automation
   // Once an app chat is gone, a late call from its agent must name a document rather than land
   // in whatever tab is in front.
   const chat = readAgentSession(args.agent)?.chat
-  // An app chat's document, or an OpenFigma thread's (fork).
+  // An app chat's document, or an Atorie thread's (fork).
   const chatStore = agentChatStore(chat) ?? threadChatStore(chat)
   const namesDocument = typeof args.document_id === 'string' && args.document_id.length > 0
   if (chat !== undefined && !chatStore && !namesDocument) {

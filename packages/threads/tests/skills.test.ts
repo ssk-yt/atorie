@@ -7,10 +7,10 @@ describe('bundled skills', () => {
   test('are read from the plugin with what their SKILL.md says', async () => {
     const skills = await bundledSkills()
     expect(skills.map((skill) => skill.id)).toEqual([
-      'openfigma/animate',
-      'openfigma/comment-triage',
-      'openfigma/delegate',
-      'openfigma/review'
+      'atorie/animate',
+      'atorie/comment-triage',
+      'atorie/delegate',
+      'atorie/review'
     ])
     for (const skill of skills) {
       expect(skill.description.length).toBeGreaterThan(20)
@@ -20,8 +20,14 @@ describe('bundled skills', () => {
 
   test('an agent gets the ones it lists that exist, as the CLI names them', async () => {
     const skills = await bundledSkills()
-    expect(cliSkillNames(['openfigma/review', 'openfigma/missing'], skills)).toEqual([
-      'openfigma:review'
+    expect(cliSkillNames(['atorie/review', 'atorie/missing'], skills)).toEqual(['atorie:review'])
+  })
+
+  test('an agent made before the rename still gets its skills under the new name', async () => {
+    const skills = await bundledSkills()
+    expect(cliSkillNames(['openfigma/review', 'openfigma/animate'], skills)).toEqual([
+      'atorie:review',
+      'atorie:animate'
     ])
   })
 
@@ -32,6 +38,6 @@ describe('bundled skills', () => {
       readOnly: null,
       remembered: new Set<string>()
     }
-    expect(decide('Skill', { skill: 'openfigma:review' }, context).behavior).toBe('allow')
+    expect(decide('Skill', { skill: 'atorie:review' }, context).behavior).toBe('allow')
   })
 })

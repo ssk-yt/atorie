@@ -114,7 +114,7 @@ export function settingsFor(
 /** What the agent is told about its thread before every turn (04 §3.4). */
 export function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
   return [
-    '# OpenFigma thread',
+    '# Atorie thread',
     `- Thread: ${record.id} (agent: ${agent.name})`,
     '- Document: the one open in OpenPencil; reach it with the openpencil tools (get_current_page, get_selection).',
     `- Anchor layer IDs: ${record.anchors.length > 0 ? record.anchors.join(', ') : 'none (the whole document)'}`,

@@ -3,4 +3,4 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 for pid in $(ss -ltnp 2>/dev/null | awk '$4 == "127.0.0.1:21736"' | grep -o 'pid=[0-9]*' | cut -d= -f2); do kill "$pid"; done
-docker compose --env-file "$HOME/.config/openfigma/clouddev.env" down
+docker compose --env-file "$HOME/.config/atorie/clouddev.env" down

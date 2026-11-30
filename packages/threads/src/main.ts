@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -16,17 +16,20 @@ import { randomHex } from '@open-pencil/std/random'
 import { DAY_MS } from '@open-pencil/std/timing'
 
 /** Printed once on stdout when the Companion listens; the app reads the port and token from it. */
-export const READY_PREFIX = 'openfigma-threads-ready'
+export const READY_PREFIX = 'atorie-threads-ready'
 
-const dataRoot =
-  process.env.OPENFIGMA_THREADS_DATA ||
-  join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'openfigma')
+const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')
+const dataRoot = process.env.ATORIE_THREADS_DATA || join(dataHome, 'atorie')
+// Before the rename, the data folder was `openfigma`: its token, records, and files move along.
+const renamedFrom = join(dataHome, 'openfigma')
+if (!process.env.ATORIE_THREADS_DATA && !existsSync(dataRoot) && existsSync(renamedFrom))
+  renameSync(renamedFrom, dataRoot)
 /**
- * The editor a Companion on a person's own machine serves (`openfigma-companion.exe`): set, it
+ * The editor a Companion on a person's own machine serves (`atorie-companion.exe`): set, it
  * listens on a fixed port with a token kept across starts, opens the editor to pair with it, and
  * takes the editor's MCP server from the app. Unset, the dev server started it and says all.
  */
-const editorURL = process.env.OPENFIGMA_EDITOR_URL
+const editorURL = process.env.ATORIE_EDITOR_URL
 /** The port a Companion on a person's own machine listens on, which the editor pairs with. */
 const OWN_MACHINE_PORT = 28491
 
@@ -43,28 +46,26 @@ function keptToken(): string {
   return made
 }
 
-const requestedPort = Number(
-  process.env.OPENFIGMA_THREADS_PORT ?? (editorURL ? OWN_MACHINE_PORT : 0)
-)
-const token = process.env.OPENFIGMA_THREADS_TOKEN || (editorURL ? keptToken() : randomHex(32))
-const mcpURL = process.env.OPENFIGMA_MCP_URL
+const requestedPort = Number(process.env.ATORIE_THREADS_PORT ?? (editorURL ? OWN_MACHINE_PORT : 0))
+const token = process.env.ATORIE_THREADS_TOKEN || (editorURL ? keptToken() : randomHex(32))
+const mcpURL = process.env.ATORIE_MCP_URL
 await preparePlugin(dataRoot)
 // This machine's own record (06 §3), cleaned on start and once a day.
 const store = openStore(join(dataRoot, 'threads.db'))
 store.sessions.settle()
 store.cleanup()
 const cleanup = setInterval(() => store.cleanup(), DAY_MS)
-const scripted = process.env.OPENFIGMA_THREADS_RUNNER === 'scripted'
+const scripted = process.env.ATORIE_THREADS_RUNNER === 'scripted'
 const companion = createCompanion({
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
   runner: scripted
     ? scriptedRunner(echoScript, {
-        startMs: Number(process.env.OPENFIGMA_THREADS_SCRIPT_START_MS ?? 0)
+        startMs: Number(process.env.ATORIE_THREADS_SCRIPT_START_MS ?? 0)
       })
     : claudeRunner({
         // A compiled Companion has no Claude Code of its own inside: it runs the one installed.
         executable:
-          process.env.OPENFIGMA_CLAUDE_PATH || (editorURL ? Bun.which('claude') : null) || undefined
+          process.env.ATORIE_CLAUDE_PATH || (editorURL ? Bun.which('claude') : null) || undefined
       }),
   // The stand-in is always there and logged in, wherever Claude Code is or is not.
   ...(scripted
@@ -77,7 +78,7 @@ const companion = createCompanion({
     : {}),
   workRoot: join(dataRoot, 'threads'),
   store,
-  mcp: mcpURL ? { url: mcpURL, token: process.env.OPENFIGMA_MCP_TOKEN || null } : null
+  mcp: mcpURL ? { url: mcpURL, token: process.env.ATORIE_MCP_TOKEN || null } : null
 })
 const server = startCompanionServer({
   token,
@@ -100,7 +101,7 @@ process.stderr.write(
 
 /** Opens the editor, which pairs with this Companion from what follows `#`, then forgets it. */
 function openEditor(url: string) {
-  const pairing = `${url.replace(/\/$/, '')}/#openfigma-companion=${server.port}.${token}`
+  const pairing = `${url.replace(/\/$/, '')}/#atorie-companion=${server.port}.${token}`
   const opener: Partial<Record<NodeJS.Platform, string[]>> = {
     win32: ['cmd', '/c', 'start', ''],
     darwin: ['open']

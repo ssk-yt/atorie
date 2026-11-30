@@ -154,7 +154,7 @@ const skillSwitches = computed(() =>
   ).map(({ id, hint }) => ({
     id,
     hint,
-    label: id.replace('openfigma/', ''),
+    label: id.replace('atorie/', ''),
     on: has('skills', id)
   }))
 )

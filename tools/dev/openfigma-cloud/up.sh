@@ -1,9 +1,9 @@
 #!/bin/bash
 # Starts this fork's Cloud (docs/07 §6, 3-1): the containers, and the two tailnet HTTPS ports.
-# The secrets live outside the repository, in ~/.config/openfigma/cloud.env; the first run writes them.
+# The secrets live outside the repository, in ~/.config/atorie/cloud.env; the first run writes them.
 set -euo pipefail
 cd "$(dirname "$0")"
-env_file="$HOME/.config/openfigma/cloud.env"
+env_file="$HOME/.config/atorie/cloud.env"
 if [ ! -f "$env_file" ]; then
   mkdir -p "$(dirname "$env_file")"
   umask 077

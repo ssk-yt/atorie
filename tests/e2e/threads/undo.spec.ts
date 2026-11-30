@@ -1,6 +1,6 @@
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
 
-// The scripted stand-in agent (`OPENFIGMA_THREADS_RUNNER`, playwright.config.ts) makes a box for
+// The scripted stand-in agent (`ATORIE_THREADS_RUNNER`, playwright.config.ts) makes a box for
 // real through the MCP server when asked to (四角を作って), and recalls a passphrase only a
 // conversation resumed from the shared transcript knows.
 const editor = useEditorSetup()

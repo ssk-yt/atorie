@@ -2,6 +2,7 @@
 # store, and mail, apart from the Cloud the work is shared on (../openfigma-cloud), whose data
 # stays untouched. The server itself runs from this checkout's source (up.sh), so a change to
 # packages/cloud takes effect on its restart. Ports are `portfor openfigma-clouddev`'s block.
+# The project keeps its name from before the rename: its volumes, and the data in them, go by it.
 name: openfigma-clouddev
 
 services:

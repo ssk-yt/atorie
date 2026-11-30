@@ -38,7 +38,7 @@ export function claudeInstallCommand(platform: string | undefined): string {
 /** What to do about it, for the panel's status lines: one short line, or null. */
 export function companionHint(): string | null {
   if (companionMissing())
-    return 'openfigma-companion を起動すると、エディタが開いて、この PC の Companion とつながります'
+    return 'atorie-companion を起動すると、エディタが開いて、この PC の Companion とつながります'
   const { status } = companionRuntime
   if (status === 'mismatch') return 'アプリを更新すると直ります'
   if (status === 'unavailable') return '自動でつなぎ直します'

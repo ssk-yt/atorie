@@ -61,6 +61,18 @@ describe('the bundled agents of a shared document (07 §10 7-7, C-8)', () => {
     }
   })
 
+  test('an agent made before the rename takes its skills under the new name', async () => {
+    const opened = await room()
+    settleAgents(opened)
+    const designer = opened.agents().find((agent) => agent.name === 'designer')
+    if (!designer) throw new Error('no designer')
+    opened.putAgent({ ...designer, skills: ['openfigma/review', 'openfigma/animate'] })
+    settleAgents(opened)
+    const renamed = opened.agent(designer.id)
+    expect(renamed?.skills).toEqual(['atorie/review', 'atorie/animate'])
+    expect(renamed?.updatedAt).toBe(designer.updatedAt)
+  })
+
   test('a file’s copy says which bundled agents it was given', async () => {
     const first = await room()
     settleAgents(first)

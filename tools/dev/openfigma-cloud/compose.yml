@@ -1,10 +1,11 @@
-# OpenFigma's Cloud on this machine, for sharing designs over the tailnet (docs/07 §6, 3-1).
+# Atorie's Cloud on this machine, for sharing designs over the tailnet (docs/07 §6, 3-1).
 # Upstream's published server, serving this fork's editor (site.sh). Pinned to the first release
 # with every route that editor calls: the fork's upstream base sits between beta.5 and beta.6. Start it with up.sh,
-# which reads the secrets from ~/.config/openfigma/cloud.env and publishes the two HTTPS ports.
+# which reads the secrets from ~/.config/atorie/cloud.env and publishes the two HTTPS ports.
 #
 # The server shares the host's network: it reaches the object store at the same tailnet address
 # browsers upload to (object_storage.endpoint), which only the host resolves.
+# The project keeps its name from before the rename: its volumes, and the data in them, go by it.
 name: openfigma-cloud
 
 services:

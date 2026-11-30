@@ -63,7 +63,7 @@ export default defineConfig(async ({ command, mode }) => {
         automation ? localAutomationToken(command) : null
       ),
       __OPENPENCIL_LOCAL_AUTOMATION_URL__: JSON.stringify(automationRoute.browserURL),
-      __OPENFIGMA_THREADS_TOKEN__: JSON.stringify(threadsDevToken(command)),
+      __ATORIE_THREADS_TOKEN__: JSON.stringify(threadsDevToken(command)),
       __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__: JSON.stringify(
         automationRoute.browserURL.replace(/^ws/, 'http')
       )

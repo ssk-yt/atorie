@@ -10,9 +10,9 @@ import review from './skills/review/SKILL.md' with { type: 'text' }
 
 /** The manifest, as `.claude-plugin/plugin.json` has it. */
 const MANIFEST = {
-  name: 'openfigma',
+  name: 'atorie',
   version: '0.0.0',
-  description: 'Skills OpenFigma gives the agents of its threads'
+  description: 'Skills Atorie gives the agents of its threads'
 }
 
 /** Each file of the plugin by its path inside the plugin folder. */

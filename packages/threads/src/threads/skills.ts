@@ -3,8 +3,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { PLUGIN_FILES } from '#threads/plugin/files'
+import { currentSkillId, SKILLS_PLUGIN } from '#threads/protocol/skills'
 
-/** The skills OpenFigma ships to its agents, as a Claude Code plugin (04 §3.3). */
+/** The skills Atorie ships to its agents, as a Claude Code plugin (04 §3.3). */
 export const BUNDLED_PLUGIN = fileURLToPath(new URL('../plugin', import.meta.url))
 
 /** Where the plugin is: beside the source, or where `preparePlugin` wrote it out. */
@@ -31,11 +32,11 @@ export async function preparePlugin(dataRoot: string): Promise<string> {
   pluginRoot = root
   return root
 }
-/** The plugin's name, which qualifies its skills for the CLI (`openfigma:review`). */
-const PLUGIN_NAME = 'openfigma'
+/** The plugin's name, which qualifies its skills for the CLI (`atorie:review`). */
+const PLUGIN_NAME = SKILLS_PLUGIN
 
 export interface SkillInfo {
-  /** As an agent definition lists it (`openfigma/review`). */
+  /** As an agent definition lists it (`atorie/review`). */
   id: string
   name: string
   description: string
@@ -53,7 +54,7 @@ export async function bundledSkills(root = pluginPath()): Promise<SkillInfo[]> {
   const folder = join(root, 'skills')
   const names = await readdir(folder).catch(() => [])
   const skills: SkillInfo[] = []
-  for (const name of names.toSorted()) {
+  for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
     const text = await readFile(join(folder, name, 'SKILL.md'), 'utf8').catch(() => null)
     if (text === null) continue
     skills.push({
@@ -72,5 +73,8 @@ export async function bundledSkills(root = pluginPath()): Promise<SkillInfo[]> {
  */
 export function cliSkillNames(ids: readonly string[], bundled: readonly SkillInfo[]): string[] {
   const known = new Set(bundled.map((skill) => skill.id))
-  return ids.filter((id) => known.has(id)).map((id) => id.replace('/', ':'))
+  return ids
+    .map(currentSkillId)
+    .filter((id) => known.has(id))
+    .map((id) => id.replace('/', ':'))
 }

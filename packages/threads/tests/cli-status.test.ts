@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { claudeStatus } from '#threads/clis/claude'
 
-const folder = mkdtempSync(join(tmpdir(), 'openfigma-claude-status-'))
+const folder = mkdtempSync(join(tmpdir(), 'atorie-claude-status-'))
 afterAll(() => rmSync(folder, { recursive: true, force: true }))
 
 /** A stand-in `claude` that prints `auth` for `auth status --json`. */

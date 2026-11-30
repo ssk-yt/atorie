@@ -1,5 +1,5 @@
 import { SECOND_MS, sleep } from '@open-pencil/std/timing'
-import type { AgentDef } from '@open-pencil/threads/protocol'
+import { currentSkillId, type AgentDef } from '@open-pencil/threads/protocol'
 
 import type { ThreadsRoom } from './room'
 import { AGENT_TEMPLATES_VERSION, templateAgentId, templateAgents } from './templates'
@@ -19,6 +19,7 @@ export function settleAgents(room: ThreadsRoom): void {
   room.doc.transact(() => {
     giveTemplates(room)
     mergeTwins(room)
+    renameSkills(room)
   })
   waiting(room).done()
 }
@@ -47,6 +48,18 @@ function waiting(room: ThreadsRoom) {
  */
 export function agentsSettled(room: ThreadsRoom): Promise<void> {
   return Promise.race([waiting(room).promise, sleep(SETTLE_WAIT_MS)])
+}
+
+/**
+ * Definitions made before the fork's rename list the bundled skills under the old name; they take
+ * the new one, and keep when they were last changed, which only a person's edit moves.
+ */
+function renameSkills(room: ThreadsRoom) {
+  for (const agent of room.agents()) {
+    const skills = agent.skills.map(currentSkillId)
+    if (skills.some((skill, index) => skill !== agent.skills[index]))
+      room.putAgent({ ...agent, skills })
+  }
 }
 
 function giveTemplates(room: ThreadsRoom) {

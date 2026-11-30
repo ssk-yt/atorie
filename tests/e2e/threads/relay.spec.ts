@@ -1,6 +1,6 @@
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
 
-// The scripted stand-in agent (`OPENFIGMA_THREADS_RUNNER`, playwright.config.ts) works with other
+// The scripted stand-in agent (`ATORIE_THREADS_RUNNER`, playwright.config.ts) works with other
 // threads for real through the MCP server: asked to get a review (見てもらって) it starts a thread,
 // which answers back; asked to play ping-pong (ピンポンして) both sides answer until the hop limit.
 const editor = useEditorSetup()

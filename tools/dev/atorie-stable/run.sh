@@ -4,12 +4,12 @@
 # (`portfor openfigma 2`) and the Companion's data folder the work has always had, so documents,
 # threads, and settings stay. With a commit, it moves the checkout there first:
 #
-#   tools/dev/openfigma-stable/run.sh [commit]
+#   tools/dev/atorie-stable/run.sh [commit]
 set -euo pipefail
-stable="${OPENFIGMA_STABLE:-$HOME/Dev/openfigma-stable}"
-host="${OPENFIGMA_STABLE_HOST:-host.example.ts.net}"
+stable="${ATORIE_STABLE:-$HOME/Dev/openfigma-stable}"
+host="${ATORIE_STABLE_HOST:-host.example.ts.net}"
 port="$(portfor openfigma 2)"
-log="${XDG_STATE_HOME:-$HOME/.local/state}/openfigma-stable.log"
+log="${XDG_STATE_HOME:-$HOME/.local/state}/atorie-stable.log"
 export PATH="$HOME/.bun/bin:$PATH"
 
 # Only this checkout's processes: the development checkout runs its own beside it.
@@ -28,7 +28,9 @@ fi
 
 mkdir -p "$(dirname "$log")"
 cd "$stable"
-OPENFIGMA_DEV_PUBLIC_ORIGIN="https://$host:$port" __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="$host" \
+# A commit from before the rename reads the old name of the origin.
+ATORIE_DEV_PUBLIC_ORIGIN="https://$host:$port" OPENFIGMA_DEV_PUBLIC_ORIGIN="https://$host:$port" \
+  __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="$host" \
   setsid nohup bunx vite --port "$port" --strictPort >"$log" 2>&1 </dev/null &
 for _ in $(seq 1 60); do
   code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$port/" || true)

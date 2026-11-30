@@ -1,18 +1,18 @@
 #!/bin/bash
 # Puts this fork's Cloud on the internet through a Cloudflare Tunnel, so people open share links
-# without Tailscale: figma.<domain> for the server and its editor, figma-files.<domain> for the
+# without Tailscale: design.<domain> for the server and its editor, design-files.<domain> for the
 # object store, which browsers upload to and read from directly. Nothing listens on a public
 # port: cloudflared dials out. Needs `cloudflared tunnel login` once (it writes ~/.cloudflared/cert.pem).
 #
 #   tools/dev/openfigma-cloud/public.sh [domain]
 set -euo pipefail
 domain="${1:-ssk.yt}"
-name=openfigma
-app="figma.$domain"
-files="figma-files.$domain"
+name=atorie
+app="design.$domain"
+files="design-files.$domain"
 dir="$HOME/.cloudflared"
 config="$dir/$name.yml"
-log="${XDG_STATE_HOME:-$HOME/.local/state}/openfigma-tunnel.log"
+log="${XDG_STATE_HOME:-$HOME/.local/state}/atorie-tunnel.log"
 
 [ -f "$dir/cert.pem" ] || { echo "Run 'cloudflared tunnel login' first." >&2; exit 1; }
 cloudflared tunnel info "$name" >/dev/null 2>&1 || cloudflared tunnel create "$name"

@@ -28,7 +28,7 @@ const TEMPLATES: Template[] = [
     model: 'opus',
     effort: 'medium',
     abilities: [...EDITS, 'codeLayers'],
-    skills: ['openfigma/review', 'openfigma/comment-triage', 'openfigma/animate'],
+    skills: ['atorie/review', 'atorie/comment-triage', 'atorie/animate'],
     instructions:
       'あなたはプロダクトデザイナーです。頼まれたレイヤーを、OpenPencil のツールで直接編集してください。既存のコンポーネントと変数を優先し、余白は 4px 刻みでそろえます。変更したら必ずスクリーンショットで確かめます。'
   },
@@ -39,7 +39,7 @@ const TEMPLATES: Template[] = [
     model: 'opus',
     effort: 'high',
     abilities: ['read', 'export', 'comment', 'threads'],
-    skills: ['openfigma/review'],
+    skills: ['atorie/review'],
     instructions:
       'あなたはデザインレビュアーです。編集はせず、根拠(コントラスト比、タップ領域、一貫性)を添えて指摘します。指摘はレイヤーへのコメントで残します。'
   },
@@ -50,7 +50,7 @@ const TEMPLATES: Template[] = [
     model: 'opus',
     effort: 'medium',
     abilities: ['read', 'edit', 'codeLayers', 'threads'],
-    skills: ['openfigma/animate'],
+    skills: ['atorie/animate'],
     instructions:
       'あなたはモーションデザイナーです。コードレイヤーで動きを作り、調整できる値は必ず項目にします。作ったら capture_code_layer で確かめます。'
   },
@@ -72,7 +72,7 @@ const TEMPLATES: Template[] = [
     model: 'sonnet',
     effort: 'medium',
     abilities: ['read', 'edit', 'comment', 'threads'],
-    skills: ['openfigma/comment-triage'],
+    skills: ['atorie/comment-triage'],
     instructions:
       'あなたは UX ライターです。画面の文言(見出し、ボタン、エラー、空の状態)を、短く、読む人の言葉で書き直します。テキストレイヤーを直接直し、変えた理由を一言添えます。'
   },
@@ -83,7 +83,7 @@ const TEMPLATES: Template[] = [
     model: 'opus',
     effort: 'medium',
     abilities: ['read', 'edit', 'export', 'codeLayers', 'threads'],
-    skills: ['openfigma/animate'],
+    skills: ['atorie/animate'],
     instructions:
       'あなたはフロントエンドエンジニアです。動く部品や試作をコードレイヤーで作り、デザインを実装に近い形で確かめられるようにします。'
   },
@@ -105,7 +105,7 @@ const TEMPLATES: Template[] = [
     model: 'haiku',
     effort: 'low',
     abilities: ['read', 'export', 'comment', 'threads'],
-    skills: ['openfigma/review'],
+    skills: ['atorie/review'],
     instructions:
       'あなたはアクセシビリティの検証担当です。コントラスト比、タップ領域(44px 以上)、文字の大きさ、状態の抜けを調べ、問題をレイヤーへのコメントで残します。編集はしません。'
   },
@@ -116,7 +116,7 @@ const TEMPLATES: Template[] = [
     model: 'opus',
     effort: 'medium',
     abilities: ['read', 'threads'],
-    skills: ['openfigma/delegate'],
+    skills: ['atorie/delegate'],
     orchestrates: true,
     instructions:
       '依頼を重ならない単位に分け、それぞれ適したエージェントにスレッドを立てて任せます。自分では編集しません。'
@@ -141,7 +141,7 @@ export function templateAgents(): AgentDef[] {
     orchestrates: false,
     replyPolicy: 'never',
     maxTurns: 40,
-    updatedBy: 'openfigma',
+    updatedBy: 'atorie',
     updatedAt: now,
     ...template
   }))

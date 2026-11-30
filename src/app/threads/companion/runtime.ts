@@ -80,7 +80,7 @@ function reconnectLater(identity: { peerId: string; userName: string }) {
 
 /** The dev server's Companion token; undefined where no build defines it, as in unit tests. */
 const DEV_TOKEN: string | null =
-  typeof __OPENFIGMA_THREADS_TOKEN__ === 'string' ? __OPENFIGMA_THREADS_TOKEN__ : null
+  typeof __ATORIE_THREADS_TOKEN__ === 'string' ? __ATORIE_THREADS_TOKEN__ : null
 
 /**
  * The Companion this page can reach, or null when none was started for it: one paired on this
@@ -134,7 +134,7 @@ export async function startCompanion(identity: {
         client = null
         companionRuntime.status = 'unavailable'
         companionRuntime.reason = endpoint.own
-          ? 'このパソコンの Companion との接続が切れました。openfigma-companion が動いているか確かめてください'
+          ? 'このパソコンの Companion との接続が切れました。atorie-companion が動いているか確かめてください'
           : 'Companion との接続が切れました'
         reconnectLater(identity)
       },
@@ -212,7 +212,7 @@ function watchFocus() {
 function failureReason(mismatch: boolean, own: boolean, detail: string): string {
   if (mismatch) return 'アプリと Companion の版が合いません'
   if (own)
-    return `このパソコンの Companion に繋がりません。openfigma-companion を起動してください(${detail})`
+    return `このパソコンの Companion に繋がりません。atorie-companion を起動してください(${detail})`
   return detail
 }
 

@@ -3,12 +3,13 @@ import * as v from 'valibot'
 
 /*
  * A Companion on this machine, paired with the editor (fork): the Companion a person runs on
- * their own computer (`openfigma-companion`) opens the editor with its port and token after `#`,
+ * their own computer (`atorie-companion`) opens the editor with its port and token after `#`,
  * which the editor keeps and takes out of the address. On that computer threads then run with
  * its own Claude Code, rather than the one beside the server the editor is opened from.
  */
 
-const PAIRING = /(?:^#|&)openfigma-companion=(\d{4,5})\.([0-9a-f]{64})(?:&|$)/
+// A Companion built before the rename opens the editor under its old name, `openfigma-companion`.
+const PAIRING = /(?:^#|&)(?:atorie|openfigma)-companion=(\d{4,5})\.([0-9a-f]{64})(?:&|$)/
 
 const pairedSchema = v.object({
   port: v.pipe(v.number(), v.integer(), v.minValue(1024), v.maxValue(65535)),
@@ -17,7 +18,7 @@ const pairedSchema = v.object({
 
 export type PairedCompanion = v.InferOutput<typeof pairedSchema>
 
-const stored = useLocalStorage<string | null>('openfigma:companion', null)
+const stored = useLocalStorage<string | null>('atorie:companion', null)
 
 /** Takes a pairing from the address, so the token does not stay in it; true when there was one. */
 function takePairing(): boolean {

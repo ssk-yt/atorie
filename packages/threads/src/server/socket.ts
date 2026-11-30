@@ -124,7 +124,7 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
     port: options.port ?? 0,
     fetch(request, server) {
       if (server.upgrade(request, { data: { id: nextId++, registered: false } })) return undefined
-      return new Response('OpenFigma threads Companion', { status: 426 })
+      return new Response('Atorie threads Companion', { status: 426 })
     },
     websocket: {
       maxPayloadLength: MAX_FRAME_BYTES,

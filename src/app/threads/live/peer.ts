@@ -7,4 +7,4 @@ import { randomHex } from '@open-pencil/std/random'
  * run's runner (03 §2.7), what this page streams of its runs carries it (03 §4.3), and so does its
  * presence. Kept for the tab, so a reload while a run goes on is still that run's page.
  */
-export const PEER_ID = useSessionStorage('openfigma:threads:peer', randomHex(8)).value
+export const PEER_ID = useSessionStorage('atorie:threads:peer', randomHex(8)).value

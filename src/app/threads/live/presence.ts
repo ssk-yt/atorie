@@ -42,11 +42,11 @@ function companionPresence(): CompanionPresence | undefined {
  */
 export function sharePresence(awareness: Awareness): () => void {
   const beat = () =>
-    awareness.setLocalStateField('openfigma', { peer: PEER_ID, companion: companionPresence() })
+    awareness.setLocalStateField('atorie', { peer: PEER_ID, companion: companionPresence() })
   beat()
   const { pause } = useIntervalFn(beat, PRESENCE_BEAT_MS)
   return () => {
     pause()
-    awareness.setLocalStateField('openfigma', null)
+    awareness.setLocalStateField('atorie', null)
   }
 }

@@ -13,7 +13,7 @@ const owners = new WeakMap<UndoEntry, string>()
 
 /**
  * The key a session's steps are kept under: the chat it works for, when it has one (an app chat,
- * or an OpenFigma thread, whose CLI may reconnect under a new session), else the session itself.
+ * or an Atorie thread, whose CLI may reconnect under a new session), else the session itself.
  */
 export function stepOwnerOf(session: Pick<AgentSession, 'session' | 'chat'>): string {
   return session.chat ? `chat:${session.chat}` : `session:${session.session}`

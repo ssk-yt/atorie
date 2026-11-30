@@ -13,7 +13,7 @@ export async function callOpenPencilTool(
   tool: string,
   input: Record<string, unknown>
 ): Promise<{ ok: boolean; text: string }> {
-  const client = new Client({ name: 'openfigma-scripted', version: '0.0.0' })
+  const client = new Client({ name: 'atorie-scripted', version: '0.0.0' })
   const transport = new StreamableHTTPClientTransport(new URL(mcp.url), {
     requestInit: { headers: mcp.headers }
   })

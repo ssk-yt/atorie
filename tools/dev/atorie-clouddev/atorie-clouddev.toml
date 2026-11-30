@@ -59,7 +59,7 @@ purge_grace_days = 7
 
 [email]
 transport = "smtp"
-from = "OpenFigma dev Cloud <cloud@localhost>"
+from = "Atorie dev Cloud <cloud@localhost>"
 
 [email.smtp]
 host = "127.0.0.1"

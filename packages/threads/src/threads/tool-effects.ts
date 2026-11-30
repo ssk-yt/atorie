@@ -9,7 +9,7 @@ export async function readOnlyTools(mcp: {
   url: string
   token: string | null
 }): Promise<Set<string> | null> {
-  const client = new Client({ name: 'openfigma-threads', version: '0.0.0' })
+  const client = new Client({ name: 'atorie-threads', version: '0.0.0' })
   const headers: Record<string, string> = {}
   if (mcp.token) headers.Authorization = `Bearer ${mcp.token}`
   const transport = new StreamableHTTPClientTransport(new URL(mcp.url), {

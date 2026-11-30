@@ -10,6 +10,9 @@ async function start(): Promise<void> {
       const { enterCloudSite } = await import('@/app/cloud-portal/site')
       if (!(await enterCloudSite())) return
     }
+    // What this browser kept under the fork's old name moves before anything opens it.
+    const { moveRenamedStorage } = await import('@/app/storage/renamed')
+    await moveRenamedStorage()
     const { boot } = await import('./boot')
     await boot()
   } catch (error) {

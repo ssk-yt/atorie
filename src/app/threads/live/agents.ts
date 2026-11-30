@@ -1,7 +1,7 @@
 import { watch } from 'vue'
 
 import { randomHex } from '@open-pencil/std/random'
-import type { AgentDef } from '@open-pencil/threads/protocol'
+import { currentSkillId, type AgentDef } from '@open-pencil/threads/protocol'
 
 import { useCollabIdentity } from '@/app/collab/identity'
 import { agentDefs, threadConfig, type AgentDef as EditorAgent } from '@/app/threads/mock/agents'
@@ -42,7 +42,8 @@ function forEditor(agent: AgentDef): EditorAgent {
     effort: agent.effort,
     mode: agent.mode,
     tools: agent.abilities.flatMap((ability) => GROUP_OF[ability] ?? []),
-    skills: agent.skills,
+    // Made before the rename, a definition lists its skills under the old name (`roster.ts`).
+    skills: agent.skills.map(currentSkillId),
     maxTurns: agent.maxTurns,
     replyPolicy: agent.replyPolicy,
     orchestrates: agent.orchestrates,

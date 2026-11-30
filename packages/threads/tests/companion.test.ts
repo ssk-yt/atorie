@@ -34,7 +34,7 @@ function companion(app: App, script = () => [{ say: 'one two three four five six
       codex: { found: false, loggedIn: false }
     }),
     runner: scriptedRunner(script, { stepMs: 5 }),
-    workRoot: '/tmp/openfigma-threads-test',
+    workRoot: '/tmp/atorie-threads-test',
     readOnlyTools: async () => new Set(),
     appGoneMs: 30
   })

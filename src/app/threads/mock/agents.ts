@@ -41,10 +41,10 @@ export const TOOL_GROUPS: { id: string; label: string; hint: string }[] = [
 ]
 
 export const SKILLS = [
-  'openfigma/review',
-  'openfigma/comment-triage',
-  'openfigma/animate',
-  'openfigma/delegate'
+  'atorie/review',
+  'atorie/comment-triage',
+  'atorie/animate',
+  'atorie/delegate'
 ]
 
 /**
@@ -77,7 +77,7 @@ function preset(name: string, overrides: Partial<AgentDef>): AgentDef {
     effort: 'medium',
     mode: 'auto',
     tools: ['read', 'edit', 'export', 'comment', 'threads'],
-    skills: ['openfigma/review'],
+    skills: ['atorie/review'],
     maxTurns: 40,
     replyPolicy: 'never',
     orchestrates: false,
@@ -99,7 +99,7 @@ export const agentDefs = reactive<AgentDef[]>([
   }),
   preset('animator', {
     tools: ['read', 'edit', 'code'],
-    skills: ['openfigma/animate'],
+    skills: ['atorie/animate'],
     prompt:
       'あなたはモーションデザイナーです。コードレイヤーで動きを作り、調整できる値は必ず項目にします。'
   }),
@@ -114,7 +114,7 @@ export const agentDefs = reactive<AgentDef[]>([
   preset('tester', { tools: ['read', 'export', 'comment'], model: 'Haiku 4.5', effort: 'low' }),
   preset('orchestrator', {
     tools: ['read', 'threads'],
-    skills: ['openfigma/delegate'],
+    skills: ['atorie/delegate'],
     orchestrates: true,
     prompt:
       '依頼を重ならない単位に分け、それぞれ適したエージェントにスレッドを立てて任せます。自分では編集しません。'

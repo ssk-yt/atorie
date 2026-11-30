@@ -234,7 +234,7 @@ export function setup(
     },
     channel: (documentId) => (documentId === DOC ? app.channel : null),
     broadcast: (notification) => notifications.push(notification),
-    workRoot: '/tmp/openfigma-threads-test',
+    workRoot: '/tmp/atorie-threads-test',
     mcp: { url: 'http://127.0.0.1:7600/mcp', token: 'secret' },
     peer: { peer: 'p1', user: 'sskyt' },
     readOnlyTools: async () => new Set(['get_selection']),

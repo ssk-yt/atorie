@@ -33,7 +33,7 @@ const given = ref(0)
  * (06 §2.5). The copy came with its source's ID; this one wins here even before the copy's own
  * file says it, so the two never share threads on this machine.
  */
-const copiedIds = useStorage<Record<string, string>>('openfigma:threads-copies', {}, undefined, {
+const copiedIds = useStorage<Record<string, string>>('atorie:threads-copies', {}, undefined, {
   serializer: {
     read: (raw) => {
       const parsed = v.safeParse(

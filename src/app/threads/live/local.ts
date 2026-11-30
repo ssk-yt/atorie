@@ -179,7 +179,7 @@ function snapshot(createdAt: Map<string, string>) {
 export function keepLocally(documentId: string, storage?: StorageLike): () => void {
   const scope = effectScope(true)
   scope.run(() => {
-    const prefix = `openfigma:${documentId}`
+    const prefix = `atorie:${documentId}`
     const kept = {
       unsent: stored<Unsent>(`${prefix}:unsent`, unsentSchema, [], storage),
       windows: stored<Windows>(
@@ -225,7 +225,7 @@ export function keepPrefsLocally() {
   if (prefsKept) return
   prefsKept = true
   effectScope(true).run(() => {
-    const prefs = stored<Prefs | null>('openfigma:prefs', v.nullable(prefsSchema), null, undefined)
+    const prefs = stored<Prefs | null>('atorie:prefs', v.nullable(prefsSchema), null, undefined)
     if (prefs.value) {
       mockUI.scaleBelowZoom = prefs.value.shrinkBelowZoom ?? 0
       mockUI.foldBelowZoom = prefs.value.foldBelowZoom ?? 0

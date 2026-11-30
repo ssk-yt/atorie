@@ -42,7 +42,7 @@ function textOf(entry: SessionEntry): string {
 }
 
 /**
- * The stand-in agent the browser tests run (`OPENFIGMA_THREADS_RUNNER=scripted`): it looks at the
+ * The stand-in agent the browser tests run (`ATORIE_THREADS_RUNNER=scripted`): it looks at the
  * selection, says what it got, and answers a passphrase given earlier in the thread, so a test can
  * tell that the conversation resumed through the shared transcript. A prompt that says `eval`
  * calls it, which asks for permission; one that asks for a box (四角を作って) makes one for real.

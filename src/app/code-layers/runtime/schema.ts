@@ -6,7 +6,7 @@
 import * as v from 'valibot'
 
 /** The message that hands the frame its port; nothing else arrives on the window. */
-export const CODE_LAYER_CONNECT = 'openfigma-code-layer-connect'
+export const CODE_LAYER_CONNECT = 'atorie-code-layer-connect'
 
 const paramValueSchema = v.union([v.number(), v.boolean(), v.string()])
 const sizeSchema = v.object({ width: v.number(), height: v.number() })

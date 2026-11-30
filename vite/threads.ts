@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 
 import { localAutomationRoute, localAutomationToken } from './automation'
 
-/** Where the development server reaches the threads Companion it starts (`portfor openfigma 1`). */
+/** Where the development server reaches the threads Companion it starts (`portfor openfigma 1`, the port key kept from before the rename). */
 const DEFAULT_COMPANION_PORT = 28491
 /** The page reaches the Companion through the development server here, so it works from any host. */
 export const THREADS_DEV_PATH = '/__threads'
@@ -20,11 +20,11 @@ export const MCP_DEV_PATH = '/__mcp'
  * the MCP server through the development server instead, at the same origin.
  */
 function publicDevOrigin(): string | null {
-  const origin = process.env.OPENFIGMA_DEV_PUBLIC_ORIGIN
+  const origin = process.env.ATORIE_DEV_PUBLIC_ORIGIN
   if (!origin) return null
   const url = new URL(origin)
   if (url.origin !== origin || !['http:', 'https:'].includes(url.protocol)) {
-    throw new Error('OPENFIGMA_DEV_PUBLIC_ORIGIN must be an HTTP(S) origin')
+    throw new Error('ATORIE_DEV_PUBLIC_ORIGIN must be an HTTP(S) origin')
   }
   return origin
 }
@@ -43,9 +43,9 @@ export function devAutomationRouteFor<T extends { browserURL: string; httpPort: 
 }
 
 function companionPort(): number {
-  const port = Number(process.env.OPENFIGMA_THREADS_PORT ?? DEFAULT_COMPANION_PORT)
+  const port = Number(process.env.ATORIE_THREADS_PORT ?? DEFAULT_COMPANION_PORT)
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error('OPENFIGMA_THREADS_PORT must be an integer between 1024 and 65535')
+    throw new Error('ATORIE_THREADS_PORT must be an integer between 1024 and 65535')
   }
   return port
 }
@@ -54,13 +54,13 @@ function companionPort(): number {
  * Development only: starts the threads Companion (`packages/threads`) beside the dev server and
  * forwards `/__threads` to it, so a page opened from another machine (over Tailscale) still
  * reaches it while the Companion listens on 127.0.0.1 only. The token goes into the page as a
- * build constant (`threadsDevToken`), as the automation bridge's does. `OPENFIGMA_THREADS=off` leaves it out.
+ * build constant (`threadsDevToken`), as the automation bridge's does. `ATORIE_THREADS=off` leaves it out.
  */
 const devToken = randomBytes(32).toString('hex')
 
-/** The token the page gets (`__OPENFIGMA_THREADS_TOKEN__`): the dev server's Companion's, or none. */
+/** The token the page gets (`__ATORIE_THREADS_TOKEN__`): the dev server's Companion's, or none. */
 export function threadsDevToken(command: string): string | null {
-  return command === 'serve' && process.env.OPENFIGMA_THREADS !== 'off' ? devToken : null
+  return command === 'serve' && process.env.ATORIE_THREADS !== 'off' ? devToken : null
 }
 
 /** The MCP server's bridge and HTTP routes behind the dev server, when the page is remote. */
@@ -86,7 +86,7 @@ export function threadsCompanionPlugin(
   const port = companionPort()
   let child: ChildProcess | null = null
   return {
-    name: 'openfigma:threads-companion',
+    name: 'atorie:threads-companion',
     config: () => ({
       server: {
         proxy: {
@@ -100,11 +100,11 @@ export function threadsCompanionPlugin(
         cwd: rootDir,
         env: {
           ...process.env,
-          OPENFIGMA_THREADS_PORT: String(port),
-          OPENFIGMA_THREADS_TOKEN: token,
+          ATORIE_THREADS_PORT: String(port),
+          ATORIE_THREADS_TOKEN: token,
           // The agents edit through the MCP server the dev server starts (vite/automation.ts).
-          OPENFIGMA_MCP_URL: `http://127.0.0.1:${localAutomationRoute(host).httpPort}/mcp`,
-          OPENFIGMA_MCP_TOKEN: localAutomationToken(command) ?? ''
+          ATORIE_MCP_URL: `http://127.0.0.1:${localAutomationRoute(host).httpPort}/mcp`,
+          ATORIE_MCP_TOKEN: localAutomationToken(command) ?? ''
         },
         stdio: ['ignore', 'ignore', 'inherit']
       })

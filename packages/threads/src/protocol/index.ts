@@ -96,3 +96,4 @@ export {
   threadsTakeoverParamsSchema,
   type ThreadsTakeoverParams
 } from './takeover/schema'
+export { currentSkillId, SKILLS_PLUGIN } from './skills'

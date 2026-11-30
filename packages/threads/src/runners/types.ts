@@ -35,7 +35,7 @@ export interface SessionOptions {
   /** Asked before any other tool call: the permission mode's answer, or the person's (03 §1.5). */
   canUseTool: CanUseTool
   maxTurns: number
-  /** The bundled skills the agent may use, as the CLI names them (`openfigma:review`). */
+  /** The bundled skills the agent may use, as the CLI names them (`atorie:review`). */
   skills: string[]
   transcript: SessionTranscript
   events: RunEvents

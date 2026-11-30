@@ -1,12 +1,12 @@
 #!/bin/bash
 # Starts the Cloud this fork develops against (docs/07 §10, 7-1): its services in Docker, and the
 # server from this checkout's source, which migrates its database on start. The secrets live in
-# ~/.config/openfigma/clouddev.env; the first run writes them.
+# ~/.config/atorie/clouddev.env; the first run writes them.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
-env_file="$HOME/.config/openfigma/clouddev.env"
-log="${XDG_STATE_HOME:-$HOME/.local/state}/openfigma-clouddev.log"
+env_file="$HOME/.config/atorie/clouddev.env"
+log="${XDG_STATE_HOME:-$HOME/.local/state}/atorie-clouddev.log"
 port=21736
 export PATH="$HOME/.bun/bin:$PATH"
 if [ ! -f "$env_file" ]; then
@@ -27,7 +27,7 @@ docker compose --env-file "$env_file" up -d --wait postgres seaweedfs mailpit
 docker compose --env-file "$env_file" run --rm bucket >/dev/null
 mkdir -p "$(dirname "$log")"
 cd "$root"
-OPENPENCIL_CLOUD_CONFIG="$here/openfigma-clouddev.toml" OPENPENCIL_CLOUD_SITE_DIR="$here/site" \
+OPENPENCIL_CLOUD_CONFIG="$here/atorie-clouddev.toml" OPENPENCIL_CLOUD_SITE_DIR="$here/site" \
   HOST=127.0.0.1 PORT=$port \
   DATABASE_URL="postgresql://openpencil:$POSTGRES_PASSWORD@127.0.0.1:21739/openpencil" \
   S3_ACCESS_KEY_ID=openpencil \

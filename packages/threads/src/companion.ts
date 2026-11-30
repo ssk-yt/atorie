@@ -182,7 +182,7 @@ export function createCompanion(options: CompanionOptions = {}) {
           const params = seq === undefined ? notification.params : { ...notification.params, seq }
           for (const connection of connections) connection.notify(notification.method, params)
         },
-        workRoot: options.workRoot ?? '/tmp/openfigma-threads',
+        workRoot: options.workRoot ?? '/tmp/atorie-threads',
         get mcp() {
           return mcp
         },

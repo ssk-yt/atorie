@@ -25,7 +25,7 @@ import { live } from './state'
 const LOOK_AGAIN_MS = 10 * SECOND_MS
 
 const presenceSchema = v.object({
-  openfigma: v.object({
+  atorie: v.object({
     peer: v.string(),
     companion: v.object({ beat: v.string() })
   })
@@ -47,7 +47,7 @@ export function watchPeers(awareness: Awareness, lookAgain: () => void): () => v
     const now = Date.now()
     for (const state of awareness.getStates().values()) {
       const parsed = v.safeParse(presenceSchema, state)
-      if (parsed.success) lastSeen.set(parsed.output.openfigma.peer, now)
+      if (parsed.success) lastSeen.set(parsed.output.atorie.peer, now)
     }
   }
   // Every page renews its presence on its own every few seconds, so a page that stops renewing

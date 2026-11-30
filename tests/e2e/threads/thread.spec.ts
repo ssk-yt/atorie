@@ -1,6 +1,6 @@
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
 
-// The dev server's Companion runs the scripted stand-in agent here (`OPENFIGMA_THREADS_RUNNER`,
+// The dev server's Companion runs the scripted stand-in agent here (`ATORIE_THREADS_RUNNER`,
 // playwright.config.ts): it calls one tool and echoes the message, and recalls a passphrase given
 // earlier in the thread, which only a conversation resumed from the shared transcript can.
 const editor = useEditorSetup()

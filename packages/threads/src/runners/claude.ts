@@ -228,7 +228,7 @@ function queryOptions(
     strictMcpConfig: true,
     settings: { disableClaudeAiConnectors: true },
     includePartialMessages: true,
-    // OpenFigma's own skills, and only those the agent turns on (04 §3.3).
+    // Atorie's own skills, and only those the agent turns on (04 §3.3).
     plugins: [{ type: 'local', path: pluginPath(), skipMcpDiscovery: true }],
     skills: input.skills,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },

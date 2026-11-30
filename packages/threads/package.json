@@ -18,7 +18,7 @@
     }
   },
   "bin": {
-    "openfigma-threads": "./src/main.ts"
+    "atorie-threads": "./src/main.ts"
   },
   "scripts": {
     "start": "bun src/main.ts",

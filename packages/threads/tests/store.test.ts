@@ -11,7 +11,7 @@ const DAY = 24 * 60 * 60 * 1000
 
 describe("the Companion's own record", () => {
   test('applies each migration once, and keeps what it holds across a restart', () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'openfigma-store-')), 'threads.db')
+    const path = join(mkdtempSync(join(tmpdir(), 'atorie-store-')), 'threads.db')
     const first = openStore(path)
     first.settings.set('maxParallel', 4)
     first.remembered.add('t_1', 'mcp__openpencil__eval')

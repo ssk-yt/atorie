@@ -2,7 +2,7 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
 
-// The scripted stand-in agent (`OPENFIGMA_THREADS_RUNNER`, playwright.config.ts) makes a box for
+// The scripted stand-in agent (`ATORIE_THREADS_RUNNER`, playwright.config.ts) makes a box for
 // real when asked to (四角を作って), here by a comment that names it.
 const editor = useEditorSetup()
 

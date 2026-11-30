@@ -30,7 +30,7 @@ function machine(
     runner: scriptedRunner(script, { stepMs: 5 }),
     channel: (documentId) => (documentId === DOC ? app.channel : null),
     broadcast: (notification) => notifications.push(notification),
-    workRoot: '/tmp/openfigma-threads-test',
+    workRoot: '/tmp/atorie-threads-test',
     mcp: null,
     peer: who,
     readOnlyTools: async () => new Set(['get_selection']),

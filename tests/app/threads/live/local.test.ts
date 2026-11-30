@@ -38,7 +38,7 @@ afterEach(() => {
 describe('what this device keeps of a document’s threads', () => {
   test('puts back a thread not sent yet, its window and its draft', () => {
     const { storage } = memory({
-      [`openfigma:${DOC}:unsent`]: [
+      [`atorie:${DOC}:unsent`]: [
         {
           id: UNSENT,
           agentName: 'designer',
@@ -46,8 +46,8 @@ describe('what this device keeps of a document’s threads', () => {
           createdAt: '2026-11-20T00:00:00Z'
         }
       ],
-      [`openfigma:${DOC}:windows`]: { open: [UNSENT, 't_gone'], collapsed: [], offsets: {} },
-      [`openfigma:${DOC}:drafts`]: {
+      [`atorie:${DOC}:windows`]: { open: [UNSENT, 't_gone'], collapsed: [], offsets: {} },
+      [`atorie:${DOC}:drafts`]: {
         [UNSENT]: { text: '余白を広げて', comments: [], excludedLayers: [] }
       }
     })
@@ -64,7 +64,7 @@ describe('what this device keeps of a document’s threads', () => {
   test('writes a change once it settles, without the files', async () => {
     jest.useFakeTimers()
     const { map, storage } = memory({
-      [`openfigma:${DOC}:unsent`]: [
+      [`atorie:${DOC}:unsent`]: [
         { id: UNSENT, agentName: 'designer', title: 'x', createdAt: '2026-11-20T00:00:00Z' }
       ]
     })
@@ -77,15 +77,15 @@ describe('what this device keeps of a document’s threads', () => {
     })
     await Promise.resolve()
     jest.advanceTimersByTime(1000)
-    expect(JSON.parse(map.get(`openfigma:${DOC}:drafts`) ?? '{}')).toEqual({
+    expect(JSON.parse(map.get(`atorie:${DOC}:drafts`) ?? '{}')).toEqual({
       [UNSENT]: { text: 'もう少し', comments: [], excludedLayers: [] }
     })
   })
 
   test('ignores what it cannot read', () => {
     const { map, storage } = memory()
-    map.set(`openfigma:${DOC}:unsent`, '{not json')
-    map.set(`openfigma:${DOC}:windows`, JSON.stringify({ open: 'everything' }))
+    map.set(`atorie:${DOC}:unsent`, '{not json')
+    map.set(`atorie:${DOC}:windows`, JSON.stringify({ open: 'everything' }))
     const before = MOCK_THREADS.length
     stop = keepLocally(DOC, storage)
     expect(MOCK_THREADS.length).toBe(before)

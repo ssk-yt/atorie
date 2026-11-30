@@ -1,6 +1,6 @@
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
 
-// The scripted stand-in agent (`OPENFIGMA_THREADS_RUNNER`, playwright.config.ts) makes code
+// The scripted stand-in agent (`ATORIE_THREADS_RUNNER`, playwright.config.ts) makes code
 // layers for real through the MCP server: asked to lift something on hover (浮かせて) it makes
 // one; asked for a broken one (壊れたアニメ) its code throws and the runtime contract refuses it.
 const editor = useEditorSetup()

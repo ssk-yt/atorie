@@ -48,7 +48,7 @@ describe('whether this machine can send now (03 §2.1, §2.3)', () => {
   test('with no Companion paired, threads stay readable and say how to connect one', () => {
     companionRuntime.status = 'none'
     expect(sendBlockedReason()).toContain('Companion とつないでいない')
-    expect(companionHint()).toContain('openfigma-companion を起動すると')
+    expect(companionHint()).toContain('atorie-companion を起動すると')
   })
 })
 

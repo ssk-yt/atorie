@@ -5,7 +5,7 @@ apart from the one the work is shared on (`../openfigma-cloud`), whose data it n
 server runs from this checkout's source, so a change to `packages/cloud` takes effect on restart.
 
 - `./up.sh` starts its services in Docker and the server from source, which migrates the database
-  on start. The first run writes the secrets to `~/.config/openfigma/clouddev.env` and builds
+  on start. The first run writes the secrets to `~/.config/atorie/clouddev.env` and builds
   `./site`.
 - `./site.sh` builds the sign-in and portal pages (`bun run build:cloud`) into `./site`.
 - `./down.sh` stops the server and the services; the data stays in Docker volumes.

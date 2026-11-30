@@ -11,7 +11,7 @@ import { runnerHealth, silentFor, watchPeers } from '@/app/threads/live/liveness
 function otherPage(here: Awareness, peer: string) {
   const there = new Awareness(new Y.Doc())
   const say = (companion: boolean) => {
-    there.setLocalStateField('openfigma', {
+    there.setLocalStateField('atorie', {
       peer,
       companion: companion ? { beat: new Date().toISOString(), clis: [], running: [] } : undefined
     })

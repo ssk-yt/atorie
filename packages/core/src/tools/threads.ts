@@ -3,10 +3,10 @@ import * as v from 'valibot'
 import { defineTool, toolFailure } from '#core/tools/schema'
 
 /**
- * Tools an OpenFigma thread's agent uses on its own thread (fork, 03 §1.2). The app answers them
+ * Tools an Atorie thread's agent uses on its own thread (fork, 03 §1.2). The app answers them
  * for a thread's MCP session; anywhere else there is no thread to act on.
  */
-const NOT_IN_A_THREAD = 'This tool works only inside an OpenFigma thread.'
+const NOT_IN_A_THREAD = 'This tool works only inside an Atorie thread.'
 
 export const setThreadSummary = defineTool({
   name: 'set_thread_summary',
