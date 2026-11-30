@@ -46,7 +46,7 @@ function accountEntry(store: Pick<EditorStore, 'getStorageBinding'>): Entry | nu
   const next = () => client.getThreadsTicket(documentId)
   return {
     // A new document's threads room opens once its first upload has created it on the server.
-    first: () => onceOnServer(documentId, next),
+    first: () => firstThreadsTicket(documentId, next),
     next,
     blobs: (canStore) => cloudThreadBlobs(client, documentId, canStore),
     account: target.accountId,
@@ -60,6 +60,25 @@ function accountEntry(store: Pick<EditorStore, 'getStorageBinding'>): Entry | nu
     },
     people: async () =>
       (await client.commentPeople(documentId)).map(({ id, name }) => ({ id, name }))
+  }
+}
+
+/**
+ * The document's first threads ticket. Its room opens once the first upload has created the
+ * document on the server; a Cloud with no threads rooms at all, as an upstream server is, knows
+ * no such request, and answers so at once, without the `not_found` of a document it lacks.
+ */
+async function firstThreadsTicket(
+  documentId: string,
+  next: () => Promise<CollaborationTicket>
+): Promise<CollaborationTicket> {
+  try {
+    return await next()
+  } catch (error) {
+    const noRooms =
+      error instanceof CloudAPIError && error.status === 404 && error.code !== 'not_found'
+    if (noRooms) throw error
+    return onceOnServer(documentId, next)
   }
 }
 
