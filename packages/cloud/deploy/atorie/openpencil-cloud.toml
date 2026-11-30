@@ -1,0 +1,43 @@
+# Atorie's Cloud at atorie.ssk.yt (fork, docs/07 §9.1). Secrets come from the Worker's secrets:
+# BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, S3_ACCESS_KEY_ID, and
+# S3_SECRET_ACCESS_KEY; DATABASE_URL is Hyperdrive's.
+schema_version = 2
+
+[deployment]
+mode = "self-hosted"
+public_url = "https://atorie.ssk.yt"
+indexing = "deny"
+local_editor = true
+
+[deployment.branding]
+name = "Atorie"
+
+[database]
+
+# Anyone may sign up; while Google's consent screen is in testing, only its test users can.
+[authentication.enrollment]
+mode = "open"
+
+# Sign-in is Google's alone: email and password would need email sending (docs/07 §9.1).
+[authentication.email_password]
+enabled = false
+
+[authentication.trusted_proxies]
+headers = ["cf-connecting-ip"]
+addresses = []
+
+[authentication.providers.google]
+client_id = { from_env = "GOOGLE_CLIENT_ID" }
+
+# The R2 bucket `atorie-cloud`, in Asia-Pacific; its CORS rule allows GET, PUT, and HEAD from
+# public_url. S3_* are an R2 API token's keys for this bucket alone.
+[object_storage]
+endpoint = "https://bc9cb60e2eb972c1aa1fbe7c33891028.r2.cloudflarestorage.com"
+region = "auto"
+bucket = "atorie-cloud"
+force_path_style = false
+checksum_verification = "metadata"
+
+[documents]
+retention_days = 30
+purge_grace_days = 7
