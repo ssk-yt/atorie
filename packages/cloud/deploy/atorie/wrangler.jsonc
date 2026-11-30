@@ -10,14 +10,22 @@
   "rules": [{ "type": "Text", "globs": ["**/*.toml"], "fallthrough": false }],
   "observability": { "enabled": true },
   // The editor and the portal from `bun run build:cloud`, which `--assets` names. Pages and the
-  // API go through the Worker; the built files under /assets/, named by their content, come
+  // API go through the Worker; the built files under /assets/, named by their content, and the
+  // icons and the web app manifest, which the service worker fetches on each new version, come
   // straight from Cloudflare with the headers `_headers` gives them (deploy.sh copies it in), as
   // the Worker would: each file through the Worker built the whole app, past the free plan's
   // 10 ms of CPU, and opening the editor fetches a hundred of them.
   "assets": {
     "binding": "ASSETS",
     "html_handling": "none",
-    "run_worker_first": ["/*", "!/assets/*"]
+    "run_worker_first": [
+      "/*",
+      "!/assets/*",
+      "!/brand/*",
+      "!/favicon.ico",
+      "!/apple-touch-icon.png",
+      "!/manifest.webmanifest"
+    ]
   },
   "routes": [{ "pattern": "atorie.ssk.yt", "custom_domain": true }],
   "workers_dev": false,
