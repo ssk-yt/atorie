@@ -68,6 +68,31 @@ describe('thread service', () => {
     expect(history?.length).toBeGreaterThanOrEqual(2)
   })
 
+  test('starts over in a new session once every exchange was taken back', async () => {
+    const { app, notifications, inputs, service } = setup()
+    await service.create({
+      documentId: DOC,
+      id: ID,
+      agent: AGENT.id,
+      anchors: [],
+      origin: { kind: 'user', by: 'sskyt' },
+      title: 'Button',
+      author: 'sskyt',
+      firstMessage: { text: 'first' }
+    })
+    await settle(notifications)
+    // The app took the only exchange back: the transcript is empty again.
+    app.lines.set(ID, [])
+    await service.rewind(ID)
+    await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'again' } })
+    await settle(notifications, 2)
+
+    expect(inputs[1]?.resume).toBe(false)
+    expect(inputs[1]?.sessionId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(inputs[1]?.sessionId).not.toBe(inputs[0]?.sessionId)
+    expect(app.threads.get(ID)?.sessions.claude?.id).toBe(inputs[1]?.sessionId)
+  })
+
   test('refuses a thread another machine is running', async () => {
     const { app, service } = setup()
     app.threads.set(ID, {

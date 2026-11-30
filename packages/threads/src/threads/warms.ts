@@ -77,7 +77,6 @@ export function createWarms(deps: {
     settings: RunSettings | undefined
   ): Promise<Warm> {
     const channel = deps.channel(documentId)
-    const sessionId = record.sessions.claude?.id ?? (await claudeSessionId(record.id))
     const cwd = join(options.workRoot, documentId.replaceAll(/[^\w-]/g, '_'), record.id)
     await mkdir(cwd, { recursive: true })
     const loaded = v.safeParse(
@@ -86,6 +85,12 @@ export function createWarms(deps: {
     )
     // What the CLI wrote before; the Companion's notices are not part of its session.
     const history = (loaded.success ? loaded.output.lines : []).filter((line) => !line.notice)
+    // A thread whose every exchange was taken back starts over: its old session is still the
+    // CLI's, which refuses to start a new one under the same ID.
+    const sessionId =
+      history.length === 0 && record.sessions.claude
+        ? crypto.randomUUID()
+        : (record.sessions.claude?.id ?? (await claudeSessionId(record.id)))
     const wanted = settingsFor(settings, record, agent)
     const { model, effort } = await deps.runModel(wanted.model, wanted.effort)
     const readOnly = (await options.readOnlyTools?.()) ?? null
