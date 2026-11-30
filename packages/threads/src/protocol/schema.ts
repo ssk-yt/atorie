@@ -66,7 +66,18 @@ export const helloResultSchema = v.object({
   /** The name of the computer the Companion runs on; Companions built before it leave it out. */
   machine: v.optional(v.string()),
   /** Its operating system as Node names it (`win32`, `darwin`, `linux`), for install steps. */
-  platform: v.optional(v.string())
+  platform: v.optional(v.string()),
+  /**
+   * The MCP server a Companion on a person's own machine serves, for an editor that has none of
+   * its own (one opened from the web): where the editor joins it, and the token it registers
+   * with. The editor says it joined with `companion.useBridge`.
+   */
+  bridge: v.optional(
+    v.object({
+      url: v.pipe(v.string(), v.regex(/^ws:\/\/127\.0\.0\.1:\d{2,5}$/)),
+      token: v.pipe(v.string(), v.regex(/^[0-9a-f]{32,128}$/))
+    })
+  )
 })
 export type HelloResult = v.InferOutput<typeof helloResultSchema>
 

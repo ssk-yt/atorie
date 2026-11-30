@@ -1,6 +1,8 @@
 import { isClient, useEventListener, useLocalStorage } from '@vueuse/core'
 import * as v from 'valibot'
 
+import { isTauri } from '@/app/tauri/env'
+
 /*
  * A Companion on this machine, paired with the editor (fork): the Companion a person runs on
  * their own computer (`atorie-companion`) opens the editor with its port and token after `#`,
@@ -47,6 +49,15 @@ export function pairedCompanion(): PairedCompanion | null {
 /** Forgets the paired Companion, so this browser uses the server's again. */
 export function forgetPairedCompanion() {
   stored.value = null
+}
+
+/**
+ * Whether this editor has an MCP server of its own, as `localMCPAvailable` says it
+ * (`automation/mcp/runtime.ts`): the desktop app's, or the development server's. One opened from
+ * the web has none, and joins the one its Companion serves.
+ */
+export function editorStartsMCP(): boolean {
+  return import.meta.env.DEV || isTauri()
 }
 
 /** The editor's MCP server as an agent on this machine reaches it over HTTP. */

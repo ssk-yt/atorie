@@ -49,6 +49,7 @@ import {
 import { syncTabAddress } from '@/app/tabs/address'
 import { isTauri } from '@/app/tauri/env'
 import { offerUsageStatsPrompt, startSharing, usageStatsPrompt } from '@/app/telemetry'
+import { joinCompanionBridge } from '@/app/threads/companion/bridge'
 import ColorSpaceBanner from '@/components/canvas/ColorSpaceBanner.vue'
 import {
   CloudCreditsBanner,
@@ -261,9 +262,11 @@ async function bindAssociatedFileOpen(): Promise<void> {
 }
 
 let stopWebMCP: (() => void) | undefined
+let leaveCompanionBridge: (() => void) | undefined
 
 onMounted(async () => {
   stopWebMCP = startWebMCP(getActiveStore)
+  leaveCompanionBridge = joinCompanionBridge(getActiveStore)
   await startMCPRuntime(getActiveStore)
 
   try {
@@ -296,6 +299,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   stopWebMCP?.()
+  leaveCompanionBridge?.()
   void stopMCPRuntime()
   fileAssociationCleanup.value?.()
   roomLinksCleanup.value?.()

@@ -15,7 +15,7 @@ import {
 import { DATA_HANDLERS } from '@/app/threads/live/data-handlers'
 
 import { connectCompanion, type CompanionClient } from './client'
-import { editorMCP, pairedCompanion } from './pairing'
+import { editorMCP, editorStartsMCP, pairedCompanion } from './pairing'
 
 /** Where the dev server forwards to the Companion it started (`vite/threads.ts`). */
 const DEV_COMPANION_PATH = '/__threads'
@@ -41,6 +41,12 @@ export interface CompanionRuntime {
    * server the editor is opened from. Null until a Companion answers.
    */
   place: 'own' | 'server' | null
+  /**
+   * The MCP server the Companion serves, which this editor joins for its agents to edit through
+   * (`bridge.ts`): an editor opened from the web has none of its own. Null when it has, or the
+   * Companion serves none.
+   */
+  bridge: NonNullable<HelloResult['bridge']> | null
 }
 
 /** The connection to this machine's Companion, which the threads UI reads. */
@@ -49,7 +55,8 @@ export const companionRuntime = reactive<CompanionRuntime>({
   hello: null,
   reason: null,
   connections: 0,
-  place: null
+  place: null,
+  bridge: null
 })
 
 let client: CompanionClient | null = null
@@ -132,6 +139,7 @@ export async function startCompanion(identity: {
       endpoint.token,
       () => {
         client = null
+        companionRuntime.bridge = null
         companionRuntime.status = 'unavailable'
         companionRuntime.reason = endpoint.own
           ? 'このパソコンの Companion との接続が切れました。atorie-companion が動いているか確かめてください'
@@ -143,9 +151,14 @@ export async function startCompanion(identity: {
     const answer = await connected.request('companion.hello', helloParams(identity))
     companionRuntime.hello = v.parse(helloResultSchema, answer)
     helloIdentity = identity
-    // A Companion on this machine edits through the editor's own MCP server, wherever it is.
-    const mcp = endpoint.own ? editorMCP() : null
-    if (mcp) await connected.request('companion.useEditor', mcp)
+    // A Companion on this machine edits through the editor's own MCP server, wherever it is; an
+    // editor without one, opened from the web, joins the one the Companion serves.
+    const bridge =
+      endpoint.own && !editorStartsMCP() ? (companionRuntime.hello.bridge ?? null) : null
+    const mcp = endpoint.own && !bridge ? editorMCP() : null
+    if (bridge) await connected.request('companion.useBridge', {})
+    else if (mcp) await connected.request('companion.useEditor', mcp)
+    companionRuntime.bridge = bridge
     companionRuntime.status = 'connected'
     companionRuntime.reason = null
     companionRuntime.place = endpoint.own ? 'own' : 'server'

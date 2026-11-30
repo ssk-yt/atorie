@@ -19,6 +19,9 @@ if [ "${1:-}" != "--skip-build" ]; then
 fi
 # The headers of the files Cloudflare serves without the Worker (wrangler.jsonc).
 cp "$deploy/_headers" "$root/dist-cloud/_headers"
+# The Companion's executables (tools/dev/atorie-companion/build.sh cloud) sit in public/ for the
+# development server; the build copies them along, and each is past what a Worker's file may be.
+rm -rf "$root/dist-cloud/downloads"
 
 # The Worker never migrates: the database takes the new migrations before the code that needs them.
 (

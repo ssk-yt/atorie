@@ -5,6 +5,9 @@ import { reportBootFailure, runSupportGate } from '@/app/shell/support/gate'
 async function start(): Promise<void> {
   if (!(await runSupportGate())) return
   try {
+    // A Companion on this machine opens the editor with its pairing after `#`, which the editor
+    // keeps before a visitor who is not signed in is sent on to another page, without it.
+    await import('@/app/threads/companion/pairing')
     // A Cloud server's root welcomes visitors who are not signed in before loading the editor.
     if (__OPENPENCIL_CLOUD_SITE__) {
       const { enterCloudSite } = await import('@/app/cloud-portal/site')

@@ -2,8 +2,9 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { hostname } from 'node:os'
 
 import { createCompanion } from '#threads/companion'
-import { PROTOCOL_VERSION } from '#threads/protocol/schema'
+import { helloResultSchema, PROTOCOL_VERSION } from '#threads/protocol/schema'
 import { startCompanionServer, type CompanionServer } from '#threads/server/socket'
+import * as v from 'valibot'
 
 const TOKEN = 'test-token'
 const NO_CLI = { found: false, loggedIn: false }
@@ -161,5 +162,55 @@ describe('companion.useEditor', () => {
 
   test('an address that is not a URL is refused', () => {
     expect(() => call({}, { mcpUrl: 'not a url', mcpToken: null })).toThrow('Invalid params')
+  })
+})
+
+describe('a Companion that serves the editor’s MCP tools itself', () => {
+  const served = {
+    mcp: { url: 'http://127.0.0.1:40123/mcp', token: 'a'.repeat(64) },
+    bridge: { url: 'ws://127.0.0.1:40123', token: 'a'.repeat(64) }
+  }
+  const HELLO = {
+    protocol: PROTOCOL_VERSION,
+    appVersion: '0',
+    peerId: 'p',
+    userName: 'u',
+    documentIds: []
+  }
+  const EDITOR = { mcpUrl: 'https://editor.example:28492/__mcp/mcp', mcpToken: 'token' }
+  const methods = (options: Parameters<typeof createCompanion>[0]) => {
+    const { methods: all } = createCompanion({
+      detectCLIs: async () => ({
+        claude: { found: true, loggedIn: true },
+        codex: { found: false, loggedIn: false }
+      }),
+      ...options
+    })
+    return (name: string, params: unknown) => {
+      const method = all.get(name)
+      if (!method) throw new Error(`no ${name}`)
+      return method(params, { id: 1 } as never)
+    }
+  }
+
+  test('says where an editor joins it, and an editor that does edits through it', async () => {
+    const call = methods({ served })
+    expect(v.parse(helloResultSchema, await call('companion.hello', HELLO)).bridge).toEqual(
+      served.bridge
+    )
+    expect(await call('companion.useBridge', {})).toEqual({ using: 'bridge' })
+  })
+
+  test('an editor with an MCP server of its own still names it', async () => {
+    const call = methods({ served })
+    expect(await call('companion.useEditor', EDITOR)).toEqual({ using: 'editor' })
+    // Another editor, opened from the web, takes the Companion's back.
+    expect(await call('companion.useBridge', {})).toEqual({ using: 'bridge' })
+  })
+
+  test('one that serves none has no bridge to use', async () => {
+    const call = methods({})
+    expect(v.parse(helloResultSchema, await call('companion.hello', HELLO)).bridge).toBeUndefined()
+    expect(() => call('companion.useBridge', {})).toThrow('No bridge to use')
   })
 })

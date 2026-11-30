@@ -1,0 +1,66 @@
+#!/usr/bin/env bun
+// Compiles the Companion into one executable that opens `editor` and pairs with it (docs/07 §9.1).
+// It carries the editor's MCP server inside (`packages/threads/src/server/editor-bridge.ts`),
+// whose sources take two things a plain `bun build --compile` leaves out, handled below.
+//
+//   bun tools/dev/atorie-companion/build.ts <editor URL> <bun target> <out file>
+import { dirname, resolve } from 'node:path'
+
+const [editor, target, outfile] = process.argv.slice(2)
+if (!editor || !target || !outfile) {
+  console.error('usage: build.ts <editor URL> <bun target> <out file>')
+  process.exit(2)
+}
+const repo = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], { cwd: import.meta.dir })
+  .stdout.toString()
+  .trim()
+
+const result = await Bun.build({
+  entrypoints: [resolve(repo, 'packages/threads/src/main.ts')],
+  target: 'bun',
+  define: { 'process.env.ATORIE_EDITOR_URL': JSON.stringify(new URL(editor).origin) },
+  plugins: [
+    {
+      name: 'atorie-companion',
+      setup(build) {
+        // Vite's `?raw` imports, as the packages' sources read their schemas: the file's text.
+        build.onResolve({ filter: /\?raw$/ }, (args) => ({
+          path: resolve(dirname(args.importer), args.path.replace(/\?raw$/, '')),
+          namespace: 'raw'
+        }))
+        build.onLoad({ filter: /.*/, namespace: 'raw' }, async (args) => ({
+          contents: await Bun.file(args.path).text(),
+          loader: 'text'
+        }))
+        // css-tree reads its data with `require` at run time, which an executable has no files
+        // for; its own builds for browsers carry the data inside (its package.json `browser`).
+        build.onLoad({ filter: /css-tree[\\/]lib[\\/](data|version)\.js$/ }, async (args) => ({
+          contents: await Bun.file(
+            args.path.replace(/lib([\\/](?:data|version)\.js)$/, 'dist$1')
+          ).text(),
+          loader: 'js'
+        }))
+        // The layout engine reads its WebAssembly from beside its own file, which the executable
+        // carries as an embedded file instead.
+        build.onLoad({ filter: /taffy[\\/]dist[\\/]taffy\.js$/ }, async (args) => {
+          const source = await Bun.file(args.path).text()
+          const beside = 'var MODULE_URL = new URL("./taffy.wasm", import.meta.url);'
+          const read = 'await readFile(MODULE_URL)'
+          if (!source.includes(beside) || !source.includes(read))
+            throw new Error('taffy.js no longer loads its wasm this way')
+          return {
+            contents:
+              'import taffyWasm from "./taffy.wasm" with { type: "file" };\n' +
+              source
+                .replace(beside, 'var MODULE_URL = { protocol: "file:" };')
+                .replace(read, 'await Bun.file(taffyWasm).arrayBuffer()'),
+            loader: 'js'
+          }
+        })
+      }
+    }
+  ],
+  compile: { target, outfile }
+})
+for (const log of result.logs) console.error(String(log))
+if (!result.success) process.exit(1)

@@ -22,6 +22,7 @@ import {
 } from '#threads/protocol/schema'
 import { threadsTakeoverParamsSchema } from '#threads/protocol/takeover/schema'
 import type { Runner } from '#threads/runners/types'
+import type { EditorBridge } from '#threads/server/editor-bridge'
 import type { Connection, MethodHandler } from '#threads/server/socket'
 import type { ThreadsStore } from '#threads/store/db'
 import type { DocumentChannel } from '#threads/threads/context'
@@ -47,6 +48,12 @@ export interface CompanionOptions {
   runner?: Runner
   workRoot?: string
   mcp?: ThreadServiceOptions['mcp']
+  /**
+   * An MCP server this Companion serves itself, and where an editor joins it
+   * (`server/editor-bridge.ts`): what the agents edit through for an editor that has no MCP
+   * server of its own, until an editor that has one says so (`companion.useEditor`).
+   */
+  served?: { mcp: NonNullable<ThreadServiceOptions['mcp']>; bridge: EditorBridge } | null
   /** Which OpenPencil tools only read; asked of the MCP server unless a test says. */
   readOnlyTools?: ThreadServiceOptions['readOnlyTools']
   permissionTimeoutMs?: number
@@ -86,7 +93,8 @@ export function createCompanion(options: CompanionOptions = {}) {
   // The MCP server the agents edit through: the one the Companion was started with, or else the
   // one the app says its editor uses (`companion.useEditor`), as on a person's own machine.
   const ownMCP = options.mcp ?? null
-  let mcp = ownMCP
+  const served = options.served ?? null
+  let mcp = ownMCP ?? served?.mcp ?? null
   const connections = new Set<Connection>()
   const writers = new Map<string, Connection>()
   const subscribers = new Map<string, Set<Connection>>()
@@ -234,8 +242,18 @@ export function createCompanion(options: CompanionOptions = {}) {
           clis: await currentCLIs(),
           limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL },
           machine: hostname(),
-          platform: process.platform
+          platform: process.platform,
+          bridge: served && !ownMCP ? served.bridge : undefined
         }
+      }
+    ],
+    [
+      'companion.useBridge',
+      () => {
+        // An editor without an MCP server of its own joins this Companion's (`hello.bridge`).
+        if (!served || ownMCP) throw new RPCError(RPC_ERROR.invalidInput, 'No bridge to use')
+        mcp = served.mcp
+        return { using: 'bridge' }
       }
     ],
     [

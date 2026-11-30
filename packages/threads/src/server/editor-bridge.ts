@@ -1,0 +1,55 @@
+import { join } from 'node:path'
+
+import { startServer } from '@open-pencil/mcp'
+import { randomHex } from '@open-pencil/std/random'
+
+/*
+ * The editor's MCP server inside the Companion (fork, docs/07 §9.1): a Companion on a person's
+ * own machine serves the MCP tools its agents call, since an editor opened from the web starts
+ * none. The agents reach it over HTTP, and the editor in the browser joins its socket on the same
+ * port to carry the calls out on the open document, as it does with the desktop app's server.
+ */
+
+/** Where the editor in the browser joins the server, and the token it registers with. */
+export type EditorBridge = { url: string; token: string }
+
+export type EditorMCP = {
+  /** What the agents call. */
+  mcp: { url: string; token: string }
+  /** What the editor joins. */
+  bridge: EditorBridge
+  close: () => Promise<void>
+}
+
+/**
+ * Starts the MCP server on a port of its own on 127.0.0.1, with a token made for this start. Only
+ * the editor at `editorOrigin` reads its HTTP routes from a page; its files and discovery record
+ * stay in the Companion's data folder, apart from a desktop app's own server.
+ */
+export async function startEditorMCP(options: {
+  editorOrigin: string
+  dataRoot: string
+  /** The folder the agents' file tools may read and write. */
+  root: string
+}): Promise<EditorMCP> {
+  const token = randomHex(32)
+  // The server reads where it records itself from the environment only.
+  process.env.OPENPENCIL_MCP_DISCOVERY_PATH = join(options.dataRoot, 'mcp', 'mcp.json')
+  const server = await startServer({
+    httpPort: 0,
+    withTcp: true,
+    socketPath: join(options.dataRoot, 'mcp', 'mcp.sock'),
+    authToken: token,
+    corsOrigin: [options.editorOrigin],
+    mcpRoot: options.root
+  })
+  if (!server.httpPort) {
+    await server.close()
+    throw new Error('The MCP server did not get a port')
+  }
+  return {
+    mcp: { url: `http://127.0.0.1:${server.httpPort}/mcp`, token },
+    bridge: { url: `ws://127.0.0.1:${server.httpPort}`, token },
+    close: server.close
+  }
+}

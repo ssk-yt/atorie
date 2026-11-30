@@ -7,6 +7,7 @@ import { createCompanion } from '#threads/companion'
 import { claudeRunner } from '#threads/runners/claude'
 import { echoScript } from '#threads/runners/echo-script'
 import { scriptedRunner } from '#threads/runners/scripted'
+import { startEditorMCP } from '#threads/server/editor-bridge'
 import { startCompanionServer } from '#threads/server/socket'
 import { openStore } from '#threads/store/db'
 import { preparePlugin } from '#threads/threads/skills'
@@ -49,6 +50,13 @@ function keptToken(): string {
 const requestedPort = Number(process.env.ATORIE_THREADS_PORT ?? (editorURL ? OWN_MACHINE_PORT : 0))
 const token = process.env.ATORIE_THREADS_TOKEN || (editorURL ? keptToken() : randomHex(32))
 const mcpURL = process.env.ATORIE_MCP_URL
+const workRoot = join(dataRoot, 'threads')
+// On a person's own machine the Companion serves the MCP tools itself: the editor it opens, from
+// the web, starts no MCP server, and joins this one (docs/07 §9.1).
+const served =
+  editorURL && !mcpURL
+    ? await startEditorMCP({ editorOrigin: new URL(editorURL).origin, dataRoot, root: workRoot })
+    : null
 await preparePlugin(dataRoot)
 // This machine's own record (06 §3), cleaned on start and once a day.
 const store = openStore(join(dataRoot, 'threads.db'))
@@ -76,9 +84,10 @@ const companion = createCompanion({
         })
       }
     : {}),
-  workRoot: join(dataRoot, 'threads'),
+  workRoot,
   store,
-  mcp: mcpURL ? { url: mcpURL, token: process.env.ATORIE_MCP_TOKEN || null } : null
+  mcp: mcpURL ? { url: mcpURL, token: process.env.ATORIE_MCP_TOKEN || null } : null,
+  served
 })
 const server = startCompanionServer({
   token,
@@ -96,7 +105,7 @@ const server = startCompanionServer({
 
 process.stdout.write(`${JSON.stringify({ ready: READY_PREFIX, port: server.port, token })}\n`)
 process.stderr.write(
-  `[threads] listening on ws://127.0.0.1:${server.port}${mcpURL ? `, agents edit through ${mcpURL}` : ''}\n`
+  `[threads] listening on ws://127.0.0.1:${server.port}${mcpURL ? `, agents edit through ${mcpURL}` : ''}${served ? `, serving the editor's tools at ${served.mcp.url}` : ''}\n`
 )
 
 /** Opens the editor, which pairs with this Companion from what follows `#`, then forgets it. */
@@ -125,6 +134,7 @@ const shutdown = async () => {
   clearInterval(cleanup)
   await companion.close()
   await server.stop()
+  await served?.close()
   store.close()
   process.exit(0)
 }
