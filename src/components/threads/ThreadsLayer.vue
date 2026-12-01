@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
 import { useComments } from '@/app/comments/use'
@@ -41,18 +42,15 @@ import ThreadWindow from './ThreadWindow.vue'
 const folded = computed(
   () => mockUI.foldBelowZoom > 0 && placement.value.zoom < mockUI.foldBelowZoom
 )
-/** A tag opens its window where it can be read: the camera glides to the layer at full zoom. */
-function unfold(threadId: string, nodeId: string | null) {
+/**
+ * A tag opens its window where it can be read, focused: the camera glides to the window's place
+ * at full zoom, whether it stands beside a layer, by a comment's pin, or on its own (fork: one on
+ * its own only came to the front, and stayed a tag), and where it was dragged to.
+ */
+function unfold(threadId: string, at: Vector) {
   mockUI.focused = threadId
   bringToFront(threadId)
-  if (!nodeId) return
-  const b = store.graph.getAbsoluteBounds(nodeId)
-  // Around the layer's top-right, where the window sits, close enough that it is not shrunk;
-  // a window dragged away is where it was dragged to (fork).
-  const offset = mockUI.offsets.get(threadId) ?? { dx: 24, dy: 0 }
-  const right = b.x + b.width + offset.dx - 24
-  const top = b.y + offset.dy
-  void flyToBounds(store, right - 360, top - 60, right + 480, top + 520, { maxZoom: 1 })
+  void flyToBounds(store, at.x - 384, at.y - 60, at.x + 456, at.y + 520, { maxZoom: 1 })
 }
 
 /** `scale(…)` for overlays that follow the canvas below the chosen zoom, or none. */
@@ -214,12 +212,14 @@ const windows = computed(() =>
       const base = group
         ? { x: group.bounds.x + group.bounds.width, y: group.bounds.y }
         : (originPin(thread) ?? { x: 0, y: 0 })
-      const at = toLayer(base.x + offset.dx, base.y + offset.dy)
+      const place = { x: base.x + offset.dx, y: base.y + offset.dy }
+      const at = toLayer(place.x, place.y)
       // Where it opens from, relative to its own corner: the badge, or the comment pin.
       const from = toLayer(base.x, base.y)
       return {
         thread,
         ...at,
+        place,
         nodeId: group?.nodeId ?? null,
         fromX: from.left - at.left,
         fromY: from.top - at.top
@@ -487,10 +487,9 @@ function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
                 class="pointer-events-auto absolute top-0 inset-s-0 flex w-max max-w-56 origin-top-left touch-none items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 ps-0.5 pe-2 text-2xs text-surface shadow-lg select-none hover:bg-hover"
                 data-canvas-obstacle
                 @pointerdown.stop="
-                  (e: PointerEvent) =>
-                    startDrag(e, w.thread.id, () => unfold(w.thread.id, w.nodeId))
+                  (e: PointerEvent) => startDrag(e, w.thread.id, () => unfold(w.thread.id, w.place))
                 "
-                @click="(e: MouseEvent) => e.detail === 0 && unfold(w.thread.id, w.nodeId)"
+                @click="(e: MouseEvent) => e.detail === 0 && unfold(w.thread.id, w.place)"
               >
                 <Avatar :name="w.thread.agent.name" :color="w.thread.agent.color" ai size="sm" />
                 <span class="truncate">{{ w.thread.title }}</span>
