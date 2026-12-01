@@ -222,26 +222,31 @@ const workspaceNote = computed(() => {
     : null
 })
 
+/** While the agent is being saved: the button says so, and takes no second press. */
+const saving = ref(false)
+
+/** Saves the agent and closes the dialog; a failure keeps it open, with what was typed. */
 async function save() {
-  if (nameError.value) return
+  if (nameError.value || saving.value) return
   // The form is reactive, which structuredClone cannot copy: copy its fields instead.
   const def = { ...form.value, tools: [...form.value.tools], skills: [...form.value.skills] }
-  // Live, everyone who edits the document gets it; the list follows from the document.
-  const to = await target()
-  if (!to) {
-    saveAgent(def, agentEditor.name)
-    agentEditor.name = def.name
-    return
-  }
+  saving.value = true
   try {
-    await saveAgentLive(to, def)
-    if ('workspace' in to) await reshowWorkspaceAgents()
+    // Live, everyone who edits the document gets it; the list follows from the document.
+    const to = await target()
+    if (to) {
+      await saveAgentLive(to, def)
+      if ('workspace' in to) await reshowWorkspaceAgents()
+    } else saveAgent(def, agentEditor.name)
     agentEditor.name = def.name
+    agentEditor.open = false
   } catch (error) {
     console.warn('[threads] could not save the agent:', error)
     toast.error(
       'エージェントを保存できませんでした。名前がほかのエージェントと重なっていないか確かめてください'
     )
+  } finally {
+    saving.value = false
   }
 }
 
@@ -502,10 +507,8 @@ async function remove() {
               削除
             </AppButton>
           </template>
+          <!-- Saving closes the dialog; the × in its header closes it without saving. -->
           <template #footer>
-            <AppButton variant="ghost" size="sm" @click="agentEditor.open = false"
-              >閉じる</AppButton
-            >
             <AppButton
               color="primary"
               variant="solid"
@@ -513,7 +516,8 @@ async function remove() {
               type="submit"
               form="agent-form"
               :disabled="!!nameError"
-              >保存</AppButton
+              :loading="saving"
+              >{{ saving ? '保存中…' : '保存' }}</AppButton
             >
           </template>
         </SettingsPage>
