@@ -6,11 +6,12 @@ import { isValid, toUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
 import { errorMessage } from '@open-pencil/std/errors'
-import { HOUR_MS, SECOND_MS, sleep } from '@open-pencil/std/timing'
+import { MINUTE_MS, SECOND_MS, sleep } from '@open-pencil/std/timing'
 
 /*
  * The Companion on a person's own machine keeps itself up to date (fork, docs/07 §9.1): it asks
- * the editor's server for the newest build, and when one is newer than itself, it fetches it,
+ * the editor's server every half minute which build is current, and when that is not itself, it
+ * fetches it,
  * checks it was signed with Atorie's key, and once no thread is running stops, puts the new
  * build in its own place, and starts it. The editor connects again on its own.
  */
@@ -26,9 +27,12 @@ MCowBQYDK2VwAyEAtKBdeF+px2Rq7BAZt/A48MfC+sB0F+xhws2tZQ/cbuE=
 /** Where the server keeps the newest build's manifest. */
 export const MANIFEST_PATH = '/downloads/companion.json'
 
-const FIRST_CHECK_MS = 30 * SECOND_MS
-const CHECK_EVERY_MS = 6 * HOUR_MS
+/** How soon after starting, and how often after, it asks which build is current. */
+const FIRST_CHECK_MS = 5 * SECOND_MS
+const CHECK_EVERY_MS = 30 * SECOND_MS
 const BUSY_RETRY_MS = 30 * SECOND_MS
+/** After a build failed to fetch or check, how long before it is fetched again: it is large. */
+const FAILED_RETRY_MS = 10 * MINUTE_MS
 
 const manifestSchema = v.object({
   /** The signed part, as the text that was signed. */
@@ -65,9 +69,12 @@ export function verifiedPayload(text: string, key = RELEASE_KEY): ReleasePayload
   return parsed.success ? parsed.output : null
 }
 
-/** Whether `build` is newer than this one; a Companion not built for release never is behind. */
-export function isNewer(build: string, current = COMPANION_BUILD): boolean {
-  return current !== '' && Date.parse(build) > Date.parse(current)
+/**
+ * Whether `build`, the current one, is not this one: newer, or older as when a release is taken
+ * back. A Companion not built for release keeps itself.
+ */
+export function isOtherBuild(build: string, current = COMPANION_BUILD): boolean {
+  return current !== '' && build !== current
 }
 
 export type SelfUpdateOptions = {
@@ -81,8 +88,8 @@ export type SelfUpdateOptions = {
 }
 
 /**
- * Checks for a newer build soon after starting and every few hours, and puts it in place. Only
- * for an executable built for release; returns how to stop checking.
+ * Asks which build is current soon after starting and every half minute, and puts another in
+ * place. Only for an executable built for release; returns how to stop checking.
  */
 export function startSelfUpdate(options: SelfUpdateOptions): () => void {
   if (!COMPANION_BUILD) return () => undefined
@@ -95,18 +102,25 @@ export function startSelfUpdate(options: SelfUpdateOptions): () => void {
     if (!stopped) timer = setTimeout(() => void check(), ms)
   }
   const check = async () => {
+    let payload: ReleasePayload | null = null
     try {
-      const ready = await fetchNewer(options.origin, exe)
-      if (ready && !stopped) {
-        options.log(`[update] a newer Companion (${ready}) is ready; it starts once no thread runs`)
-        while (options.busy()) await sleep(BUSY_RETRY_MS)
-        await swap(exe, options)
-        return
-      }
+      payload = await currentRelease(options.origin)
     } catch (error) {
-      options.log(`[update] could not update: ${errorMessage(error)}`)
+      // The server did not answer, as when offline: ask again as usual.
+      options.log(`[update] could not ask which Companion is current: ${errorMessage(error)}`)
     }
-    later(CHECK_EVERY_MS)
+    const file = payload?.files[BUILD_TARGET]
+    if (!payload || !file || !isOtherBuild(payload.build)) return later(CHECK_EVERY_MS)
+    try {
+      await fetchBuild(options.origin, file, exe)
+    } catch (error) {
+      options.log(`[update] could not fetch Companion ${payload.build}: ${errorMessage(error)}`)
+      return later(FAILED_RETRY_MS)
+    }
+    if (stopped) return
+    options.log(`[update] Companion ${payload.build} is ready; it starts once no thread runs`)
+    while (options.busy()) await sleep(BUSY_RETRY_MS)
+    await swap(exe, options)
   }
   later(FIRST_CHECK_MS)
   return () => {
@@ -115,14 +129,21 @@ export function startSelfUpdate(options: SelfUpdateOptions): () => void {
   }
 }
 
-/** Fetches a newer build beside this executable (`.new`), checked; its build, or null. */
-async function fetchNewer(origin: string, exe: string): Promise<string | null> {
+/** The current build's payload, if the server names one signed with Atorie's key. */
+async function currentRelease(origin: string): Promise<ReleasePayload | null> {
   const response = await fetch(new URL(MANIFEST_PATH, origin), { cache: 'no-store' })
   if (!response.ok) return null
   const payload = verifiedPayload(await response.text())
   if (!payload) throw new Error('the manifest is not signed with Atorie’s key')
-  const file = payload.files[BUILD_TARGET]
-  if (!file || !isNewer(payload.build)) return null
+  return payload
+}
+
+/** Fetches a build beside this executable (`.new`), checked against what the manifest says. */
+async function fetchBuild(
+  origin: string,
+  file: ReleasePayload['files'][string],
+  exe: string
+): Promise<void> {
   const download = await fetch(new URL(file.path, origin))
   if (!download.ok) throw new Error(`the build answered ${download.status}`)
   const bytes = new Uint8Array(await download.arrayBuffer())
@@ -130,7 +151,6 @@ async function fetchNewer(origin: string, exe: string): Promise<string | null> {
   if (bytes.length !== file.size || sha256 !== file.sha256)
     throw new Error('the build is not the one the manifest names')
   await writeFile(`${exe}.new`, bytes, { mode: 0o755 })
-  return payload.build
 }
 
 /** Stops, puts the new build in this executable's place, starts it, and exits. */

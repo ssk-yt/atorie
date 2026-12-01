@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { generateKeyPairSync, sign } from 'node:crypto'
 
-import { isNewer, verifiedPayload } from '#threads/server/self-update'
+import { isOtherBuild, verifiedPayload } from '#threads/server/self-update'
 import { fromUint8Array } from 'js-base64'
 
 /* A Companion updating itself (fork): only a manifest signed with Atorie's key is believed. */
@@ -40,13 +40,13 @@ describe('the newest build’s manifest', () => {
 })
 
 describe('whether to update', () => {
-  test('a later build is newer; the same or an earlier is not', () => {
-    expect(isNewer('2026-12-02T00:00:00Z', '2026-12-01T16:00:00Z')).toBe(true)
-    expect(isNewer('2026-12-01T16:00:00Z', '2026-12-01T16:00:00Z')).toBe(false)
-    expect(isNewer('2026-11-30T00:00:00Z', '2026-12-01T16:00:00Z')).toBe(false)
+  test('another build than this one is put in place, a later one or one taken back to', () => {
+    expect(isOtherBuild('2026-12-02T00:00:00Z', '2026-12-01T16:00:00Z')).toBe(true)
+    expect(isOtherBuild('2026-11-30T00:00:00Z', '2026-12-01T16:00:00Z')).toBe(true)
+    expect(isOtherBuild('2026-12-01T16:00:00Z', '2026-12-01T16:00:00Z')).toBe(false)
   })
 
   test('a Companion not built for release never updates itself', () => {
-    expect(isNewer('2026-12-02T00:00:00Z', '')).toBe(false)
+    expect(isOtherBuild('2026-12-02T00:00:00Z', '')).toBe(false)
   })
 })
