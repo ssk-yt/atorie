@@ -7,7 +7,7 @@ import { threadsLive } from '@/app/threads/enabled'
 import { threadsRunIn } from '@/app/threads/live/access'
 import { editAgentHere } from '@/app/threads/live/agents'
 import { startThreadsForOpenComments } from '@/app/threads/live/mentions'
-import { liveRoom, useLiveThreads } from '@/app/threads/live/session'
+import { interruptAllLive, liveRoom, useLiveThreads } from '@/app/threads/live/session'
 import { liveMe } from '@/app/threads/live/undo'
 import { agentDefs, editAgent, threadConfig } from '@/app/threads/mock/agents'
 import { archiveWithUndo, restoreArchived } from '@/app/threads/mock/archive'
@@ -29,6 +29,8 @@ import {
   type MockLine,
   type MockThread
 } from '@/app/threads/mock/store'
+import IconButton from '@/components/ui/button/IconButton.vue'
+import AppConfirmationDialog from '@/components/ui/dialog/AppConfirmationDialog.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
@@ -151,6 +153,25 @@ function startThread() {
 
 /** Every open comment without a thread gets one with the default agent (FR-D06). */
 const startingForComments = ref(false)
+
+/** Stopping every run of this machine asks first: what they were doing stops half way. */
+const confirmingStopAll = ref(false)
+const stoppingAll = ref(false)
+
+async function stopAll() {
+  stoppingAll.value = true
+  try {
+    const stopped = await interruptAllLive()
+    toast.info(
+      stopped > 0 ? `${stopped} 本のスレッドを止めました` : '動いているスレッドはありませんでした'
+    )
+  } catch (error) {
+    console.warn('[threads] could not stop the runs:', error)
+    toast.error('スレッドを止められませんでした。Companion が動いているか確かめてください')
+  } finally {
+    stoppingAll.value = false
+  }
+}
 async function startForOpenComments() {
   if (!threadsLive || startingForComments.value) return
   startingForComments.value = true
@@ -219,14 +240,27 @@ function open(thread: MockThread) {
       v-if="!readsOnly"
       class="flex flex-col gap-2 border-b border-border px-3 py-2 text-2xs text-muted"
     >
-      <Tip label="同時に動いているスレッドと上限"
-        ><div class="flex justify-between">
-          <span>実行中</span>
-          <span class="tabular-nums text-surface"
-            >{{ SCHEDULER.running }} / {{ SCHEDULER.ceiling }}</span
-          >
-        </div></Tip
-      >
+      <div class="flex items-center gap-1">
+        <Tip label="同時に動いているスレッドと上限"
+          ><div class="flex flex-1 justify-between">
+            <span>実行中</span>
+            <span class="tabular-nums text-surface"
+              >{{ SCHEDULER.running }} / {{ SCHEDULER.ceiling }}</span
+            >
+          </div></Tip
+        >
+        <!-- Fork: stops every run of this machine at once -->
+        <IconButton
+          v-if="threadsLive"
+          class="size-5"
+          label="動いているエージェントを全部止める"
+          :disabled="SCHEDULER.running === 0 || stoppingAll"
+          data-test-id="threads-stop-all"
+          @click="confirmingStopAll = true"
+        >
+          <icon-lucide-square class="size-3" aria-hidden="true" />
+        </IconButton>
+      </div>
       <div v-for="provider in providers" :key="provider.id" class="flex flex-col gap-1">
         <div class="text-[0.6rem] font-semibold tracking-wide">{{ provider.name }}</div>
         <Tip
@@ -501,6 +535,15 @@ function open(thread: MockThread) {
       @enter="keepCard"
       @leave="leaveAgent"
       @start="startWith"
+    />
+    <AppConfirmationDialog
+      v-model:open="confirmingStopAll"
+      heading="動いているエージェントを全部止めますか"
+      description="このマシンで動いているスレッドと、順番待ちのスレッドを止めます。続きの指示も取り消します。ほかの人のマシンで動いているものは止まりません"
+      cancel-label="キャンセル"
+      confirm-label="全部止める"
+      tone="danger"
+      @confirm="stopAll"
     />
   </div>
 </template>

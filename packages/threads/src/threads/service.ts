@@ -386,6 +386,13 @@ export function createThreadService(options: ThreadServiceOptions) {
     return { runId }
   }
 
+  /** Stops a thread's run, or takes it out of the line when its turn has not come. */
+  async function interruptRun(id: string) {
+    requests.cancel(id)
+    const active = runs.get(id)
+    if (active?.handle) await active.handle.interrupt()
+    else active?.cancel()
+  }
   return {
     async create(params: ThreadsCreateParams, who: Peer = options.peer) {
       requireEditor(params.permission)
@@ -480,11 +487,19 @@ export function createThreadService(options: ThreadServiceOptions) {
     },
 
     async interrupt(id: string) {
-      requests.cancel(id)
-      const active = runs.get(id)
-      if (active?.handle) await active.handle.interrupt()
-      else active?.cancel()
+      await interruptRun(id)
       return { ok: true }
+    },
+
+    /**
+     * Stops every run on this machine, those waiting for their turn too, and drops the messages
+     * queued after them (fork, `threads.interruptAll`): nothing starts again on its own.
+     */
+    async interruptAll() {
+      queued.clear()
+      const ids = [...runs.keys()]
+      await Promise.all(ids.map(interruptRun))
+      return { stopped: ids.length }
     },
 
     /** The person's answer to a permission box (03 §2.4 `permission.respond`). */

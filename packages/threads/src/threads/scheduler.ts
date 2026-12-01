@@ -4,7 +4,7 @@ import type { RateLimitReport } from '#threads/runners/types'
 
 /** How many threads may run at once until the person says otherwise (C-07), and the most. */
 export const DEFAULT_MAX_PARALLEL = 3
-export const MAX_PARALLEL = 6
+export const MAX_PARALLEL = 10
 /** Below this much free memory a new run waits, even under the ceiling (02 §2.2). */
 export const MEMORY_FLOOR_BYTES = 512 * 1024 * 1024
 /** How often a waiting run looks again at memory and usage limits. */
@@ -154,6 +154,10 @@ export function createMessageQueue() {
       const send = line?.shift()
       if (line?.length === 0) waiting.delete(threadId)
       return send
+    },
+    /** Drops every message waiting, as stopping all runs does (fork, `threads.interruptAll`). */
+    clear() {
+      waiting.clear()
     }
   }
 }

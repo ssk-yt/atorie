@@ -137,6 +137,37 @@ describe('thread service', () => {
     const ended = notifications.find((n) => n.method === 'run.ended')
     expect(ended?.method === 'run.ended' && ended.params.result).toBe('interrupted')
   })
+
+  test('stops every run at once, and none starts again after (fork)', async () => {
+    const { notifications, service } = setup(() => [
+      { say: 'one two three four five six seven eight nine ten' }
+    ])
+    const ids = ['0123456789abcde1', '0123456789abcde2'].map((hex) => `t_${hex}`)
+    for (const id of ids)
+      await service.create({
+        documentId: DOC,
+        id,
+        agent: AGENT.id,
+        anchors: [],
+        origin: { kind: 'user', by: 'sskyt' },
+        title: 'Long',
+        author: 'sskyt',
+        firstMessage: { text: 'talk' }
+      })
+    // A message queued after the first run would otherwise start once it stops.
+    await service.send({
+      documentId: DOC,
+      id: ids[0] ?? '',
+      author: 'sskyt',
+      message: { text: 'and then' },
+      mode: 'queue'
+    })
+    expect(await service.interruptAll()).toEqual({ stopped: 2 })
+    await settle(notifications)
+    const ended = notifications.flatMap((n) => (n.method === 'run.ended' ? [n.params] : []))
+    expect(ended.map((params) => params.result)).toEqual(['interrupted', 'interrupted'])
+    expect(notifications.filter((n) => n.method === 'run.started')).toHaveLength(2)
+  })
 })
 
 const EDITS: Script = () => [

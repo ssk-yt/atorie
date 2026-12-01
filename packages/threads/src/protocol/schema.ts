@@ -446,7 +446,7 @@ export const uiFocusParamsSchema = v.object({
 
 /** This machine's settings the app may change (03 §2.4 `settings.set`). */
 export const settingsSetParamsSchema = v.object({
-  maxParallel: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(6)))
+  maxParallel: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10)))
 })
 
 /** The person's answer to a permission box (03 §2.4 `permission.respond`). */

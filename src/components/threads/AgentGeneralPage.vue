@@ -3,7 +3,7 @@ import { computed } from 'vue'
 
 import { threadsLive } from '@/app/threads/enabled'
 import { workspaceEditing } from '@/app/threads/live/agents'
-import { setMaxParallel } from '@/app/threads/live/hints'
+import { MAX_PARALLEL, setMaxParallel } from '@/app/threads/live/hints'
 import { agentDefs, agentEditor, threadConfig } from '@/app/threads/mock/agents'
 import { mockUI, SCHEDULER } from '@/app/threads/mock/store'
 import SettingsGroup from '@/components/settings/layout/SettingsGroup.vue'
@@ -45,7 +45,7 @@ const ceiling = bounded(
     else SCHEDULER.ceiling = n
   },
   1,
-  6
+  MAX_PARALLEL
 )
 
 const agentOptions = computed(() => agentDefs.map((d) => ({ value: d.name, label: d.name })))
@@ -158,7 +158,7 @@ const fold = zoomPref('foldBelowZoom', DEFAULT_FOLD)
               v-model="ceiling"
               type="number"
               :min="1"
-              :max="6"
+              :max="MAX_PARALLEL"
               class="w-20"
               aria-label="同時に動かすスレッド"
             />

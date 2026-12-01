@@ -313,6 +313,7 @@ export function createCompanion(options: CompanionOptions = {}) {
       'threads.interrupt',
       (params) => threads().interrupt(parse(threadsInterruptParamsSchema, params).id)
     ],
+    ['threads.interruptAll', () => threads().interruptAll()],
     ['threads.rewind', (params) => threads().rewind(parse(threadsRewindParamsSchema, params).id)],
     ['skills.list', () => threads().skills()],
     ['threads.typing', (params) => threads().typing(parse(threadsTypingParamsSchema, params))],

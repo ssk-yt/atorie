@@ -3,7 +3,9 @@ import { ref } from 'vue'
 
 import { claudeReady, companionRuntime, recheckCompanion } from '@/app/threads/companion/runtime'
 import { companionHint } from '@/app/threads/live/availability'
+import { MAX_PARALLEL, setMaxParallel } from '@/app/threads/live/hints'
 import ClaudeSetupSteps from '@/components/threads/ClaudeSetupSteps.vue'
+import IconButton from '@/components/ui/button/IconButton.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 /**
@@ -27,6 +29,23 @@ const PLACE_LABEL = {
 } as const
 
 const checking = ref(false)
+
+/** While the Companion takes a new limit: the buttons wait for its answer. */
+const ceilingBusy = ref(false)
+
+/** Raises or lowers how many threads this machine runs at once, by one. */
+async function stepCeiling(by: 1 | -1) {
+  const now = companionRuntime.hello?.limits.maxParallel
+  if (now === undefined) return
+  ceilingBusy.value = true
+  try {
+    await setMaxParallel(Math.min(MAX_PARALLEL, Math.max(1, now + by)))
+  } catch (error) {
+    console.warn('[threads] could not change how many threads run at once:', error)
+  } finally {
+    ceilingBusy.value = false
+  }
+}
 
 async function recheck() {
   checking.value = true
@@ -74,11 +93,28 @@ async function recheck() {
           >
         </span>
       </div>
-      <div class="flex items-center gap-2">
+      <!-- Fork: the limit changes here, as in 全般, a step at a time -->
+      <div class="flex items-center gap-1" data-test-id="companion-ceiling">
         <span class="shrink-0 text-muted">同時に動かす上限</span>
-        <span class="ms-auto text-surface tabular-nums">{{
+        <IconButton
+          class="ms-auto size-5"
+          label="上限を 1 減らす"
+          :disabled="ceilingBusy || companionRuntime.hello.limits.maxParallel <= 1"
+          @click="stepCeiling(-1)"
+        >
+          <icon-lucide-minus class="size-3" aria-hidden="true" />
+        </IconButton>
+        <span class="w-5 text-center text-surface tabular-nums">{{
           companionRuntime.hello.limits.maxParallel
         }}</span>
+        <IconButton
+          class="size-5"
+          label="上限を 1 増やす"
+          :disabled="ceilingBusy || companionRuntime.hello.limits.maxParallel >= MAX_PARALLEL"
+          @click="stepCeiling(1)"
+        >
+          <icon-lucide-plus class="size-3" aria-hidden="true" />
+        </IconButton>
       </div>
       <ClaudeSetupSteps
         v-if="!claudeReady()"

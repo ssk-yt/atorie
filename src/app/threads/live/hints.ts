@@ -14,6 +14,9 @@ import { companion, liveDocumentId } from './session'
  * someone is typing, and where each thread's window is.
  */
 
+/** The most threads one machine may run at once, as the Companion allows (05 §11.1). */
+export const MAX_PARALLEL = 10
+
 /** How many threads this machine runs at once (05 §11.1 全般). */
 export async function setMaxParallel(maxParallel: number) {
   const client = await companion()

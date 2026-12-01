@@ -539,6 +539,20 @@ export async function interruptLive(thread: MockThread) {
     await client.request('threads.interrupt', { documentId: live.documentId, id: thread.id })
 }
 
+/**
+ * Stops every run on this machine, in any document, and those waiting for their turn (fork,
+ * `threads.interruptAll`); how many it stopped.
+ */
+export async function interruptAllLive(): Promise<number> {
+  const client = await companion()
+  if (!client) return 0
+  const answer = v.safeParse(
+    v.object({ stopped: v.number() }),
+    await client.request('threads.interruptAll', {})
+  )
+  return answer.success ? answer.output.stopped : 0
+}
+
 export { liveModels, liveSkills, menuModels, modelLabel } from './models'
 
 /**
