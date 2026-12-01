@@ -3,7 +3,6 @@ import { computed } from 'vue'
 
 import { useCloudMessages, useCommonMessages, useFileMessages } from '@open-pencil/vue/i18n'
 
-import { agentsEntry } from '@/app/cloud/workspaces/agents-entry'
 import { formatStorageBytes } from '@/app/storage/format-bytes'
 import { threadsLive } from '@/app/threads/enabled'
 import DocumentEntry from '@/components/home/document/DocumentEntry.vue'
@@ -106,9 +105,9 @@ const metadata = (document: CloudDocumentRow) =>
         </div>
       </div>
       <div class="flex items-center gap-1">
-        <!-- Fork: the workspace's agents, from its header (`agents-entry.ts`) -->
+        <!-- Fork: the workspace's agents, from its header (`edit-agents.ts`) -->
         <AppButton
-          v-if="role && threadsLive && agentsEntry === 'a'"
+          v-if="role && threadsLive"
           size="sm"
           variant="ghost"
           data-test-id="workspace-agents"

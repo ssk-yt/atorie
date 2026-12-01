@@ -98,9 +98,6 @@ export const lastInvitation = ref<SentInvitation | null>(null)
 /** The invitation last sent again and its new link, so its row can say so and offer the link. */
 export const lastResent = ref<SentInvitation | null>(null)
 
-/** Which workspace, on which server, the dialog manages (fork: for its agents' tab). */
-export const membersOf = computed(() => membersTarget.value)
-
 /** The workspace the dialog manages, as the server last listed it to this person. */
 export const membersWorkspace = computed(() => {
   const target = membersTarget.value

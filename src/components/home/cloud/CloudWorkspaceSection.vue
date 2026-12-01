@@ -10,7 +10,7 @@ import { refreshHomeCloud } from '@/app/cloud/home'
 import { findCloudServer } from '@/app/cloud/servers/store'
 import { cloudAPIClient, cloudConnection } from '@/app/cloud/sessions/connection'
 import { CLOUD_STORAGE_PROVIDER_ID } from '@/app/cloud/sessions/token'
-import { openWorkspaceAgents } from '@/app/cloud/workspaces/agents-entry'
+import { openWorkspaceAgents } from '@/app/cloud/workspaces/edit-agents'
 import { openWorkspaceMembers } from '@/app/cloud/workspaces/manage'
 import { useDateFormat } from '@/app/i18n/date'
 import {

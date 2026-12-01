@@ -211,8 +211,6 @@ function invite() {
               </template>
             </AppTabsTrigger>
             <AppTabsTrigger value="settings">{{ t.settingsTab }}</AppTabsTrigger>
-            <!-- Fork: the workspace's agents (issue #5), when the host gives them -->
-            <AppTabsTrigger v-if="$slots.agents" value="agents">エージェント</AppTabsTrigger>
           </AppTabsList>
 
           <AppTabsContent value="members" :class="[ui.stack(), 'pt-4']">
@@ -355,10 +353,6 @@ function invite() {
             >
               <template #icon><icon-lucide-mail class="size-5" /></template>
             </AppPlaceholder>
-          </AppTabsContent>
-
-          <AppTabsContent v-if="$slots.agents" value="agents" :class="[ui.stack(), 'pt-4']">
-            <slot name="agents" />
           </AppTabsContent>
 
           <AppTabsContent value="settings" :class="[ui.stack(), 'pt-4']">

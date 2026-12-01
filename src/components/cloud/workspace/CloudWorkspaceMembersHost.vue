@@ -3,7 +3,6 @@ import { computed, watch } from 'vue'
 
 import { useCloudMessages } from '@open-pencil/vue/i18n'
 
-import { agentsEntry } from '@/app/cloud/workspaces/agents-entry'
 import {
   changeWorkspaceRole,
   deleteWorkspace,
@@ -14,7 +13,6 @@ import {
   membersBusy,
   membersFailure,
   membersLoading,
-  membersOf,
   membersOpen,
   membersSelf,
   membersWorkspace,
@@ -25,11 +23,9 @@ import {
   workspaceMembers,
   type WorkspaceFailure
 } from '@/app/cloud/workspaces/manage'
-import { threadsLive } from '@/app/threads/enabled'
 import { useHeldContent } from '@/components/ui/overlay/held'
 
 import CloudWorkspaceMembersDialog from './CloudWorkspaceMembersDialog.vue'
-import WorkspaceAgentsTab from './WorkspaceAgentsTab.vue'
 
 /** The one Members dialog, for whichever workspace Home opened it from. */
 const t = useCloudMessages()
@@ -75,15 +71,5 @@ const failure = computed(() => {
     @remove="removeWorkspaceMember"
     @leave="leaveWorkspace"
     @delete="deleteWorkspace"
-  >
-    <!-- Fork: the workspace's agents, in its settings (`agents-entry.ts`) -->
-    <template v-if="threadsLive && agentsEntry === 'b' && membersOf" #agents>
-      <WorkspaceAgentsTab
-        :server-id="membersOf.serverId"
-        :workspace-id="membersOf.workspaceId"
-        :workspace-name="workspace.name"
-        @edit="membersOpen = false"
-      />
-    </template>
-  </CloudWorkspaceMembersDialog>
+  />
 </template>
