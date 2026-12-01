@@ -3,9 +3,8 @@ import * as v from 'valibot'
 import type { ToolDef } from '@open-pencil/core/tools'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
-import { chatThread } from './documents'
+import { chatThread, threadAgentIdentity } from './documents'
 import { answerRelayTool, RELAY_TOOLS } from './relay'
-import { threadAgentIdentity } from './session'
 
 /** The tools a thread's agent uses on threads (03 §1.2), answered here, not by Core. */
 export const THREAD_TOOLS: ReadonlySet<string> = new Set(['set_thread_summary', ...RELAY_TOOLS])

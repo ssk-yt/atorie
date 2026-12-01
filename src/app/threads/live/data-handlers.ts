@@ -19,7 +19,6 @@ import { getBlobBase64, putBlobBase64 } from './blobs'
 import { threadsDocumentStore } from './documents'
 import { silentFor } from './liveness'
 import { openThreadsRoom } from './room'
-import { live } from './state'
 import { requireInStep } from './step'
 
 /** The longest edge of the anchor picture the first message carries (02 §2.11). */
@@ -34,8 +33,13 @@ const exportedSchema = v.object({ mimeType: v.string(), base64: v.string() })
 
 const documentSchema = v.object({ documentId: v.string() })
 const sha256Schema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/))
-const blobPutSchema = v.object({ sha256: sha256Schema, mediaType: v.string(), data: v.string() })
-const blobGetSchema = v.object({ sha256: sha256Schema })
+const blobPutSchema = v.object({
+  documentId: v.optional(v.string()),
+  sha256: sha256Schema,
+  mediaType: v.string(),
+  data: v.string()
+})
+const blobGetSchema = v.object({ documentId: v.optional(v.string()), sha256: sha256Schema })
 const layersSchema = v.object({
   documentId: v.string(),
   nodeIds: v.pipe(v.array(v.string()), v.maxLength(256))
@@ -107,7 +111,7 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   /** How long a page has been silent in the document's threads room (03 §2.7, takeover). */
   async 'data.peer.silence'(params) {
     const { documentId, peer } = v.parse(peerSchema, params)
-    return { silentMs: live.documentId === documentId ? silentFor(peer) : 0 }
+    return { silentMs: silentFor(peer, documentId) }
   },
   async 'data.lines.load'(params) {
     const { threadId } = v.parse(threadLinesSchema, params)
@@ -153,14 +157,14 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   },
   /** Bytes a message attached or the Companion moved out of a transcript (06 §1.4). */
   async 'data.blob.put'(params) {
-    const { sha256, mediaType, data } = v.parse(blobPutSchema, params)
-    await putBlobBase64(sha256, mediaType, data)
+    const { documentId, sha256, mediaType, data } = v.parse(blobPutSchema, params)
+    await putBlobBase64(sha256, mediaType, data, documentId)
     // Kept on this device; Cloud documents will upload them (`uploaded`).
     return { ok: true, uploaded: false }
   },
   async 'data.blob.get'(params) {
-    const { sha256 } = v.parse(blobGetSchema, params)
-    return (await getBlobBase64(sha256)) ?? { missing: true }
+    const { documentId, sha256 } = v.parse(blobGetSchema, params)
+    return (await getBlobBase64(sha256, documentId)) ?? { missing: true }
   },
   /** The layers a message is about, for the table the agent gets (03 §2.4). */
   async 'canvas.layers.read'(params) {

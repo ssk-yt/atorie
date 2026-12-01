@@ -16,7 +16,7 @@ import type { ThreadsRoom } from './room'
 import { live } from './state'
 
 /*
- * Whether the machines in the open document's threads room still answer (03 §2.7, §4.2): a page
+ * Whether the machines in a document's threads room still answer (03 §2.7, §4.2): a page
  * counts as alive while its presence carries a Companion. Times are this page's own, so another
  * machine's clock does not matter.
  */
@@ -31,23 +31,32 @@ const presenceSchema = v.object({
   })
 })
 
-/** When each page was last seen with its Companion alive. */
-const lastSeen = new Map<string, number>()
-/** When this page joined the room; a page never seen since counts as silent from then. */
-let joinedAt: number | null = null
+/**
+ * Each threads room this page is in, by document (fork: a document behind another tab stays in
+ * its room): when each page was last seen there with its Companion alive, and when this page
+ * joined, from which a page never seen since counts as silent.
+ */
+const rooms = new Map<string, { lastSeen: Map<string, number>; joinedAt: number }>()
+
+/** The document a lookup is about unless it names one: the one in front. */
+const front = () => live.documentId ?? ''
 
 /**
  * Follows who is alive in a threads room's `awareness` until the returned function stops it;
  * `lookAgain` runs every few seconds, for the windows to show a runner going silent.
  */
-export function watchPeers(awareness: Awareness, lookAgain: () => void): () => void {
-  lastSeen.clear()
-  joinedAt = Date.now()
+export function watchPeers(
+  awareness: Awareness,
+  lookAgain: () => void,
+  documentId = front()
+): () => void {
+  const watched = { lastSeen: new Map<string, number>(), joinedAt: Date.now() }
+  rooms.set(documentId, watched)
   const note = () => {
     const now = Date.now()
     for (const state of awareness.getStates().values()) {
       const parsed = v.safeParse(presenceSchema, state)
-      if (parsed.success) lastSeen.set(parsed.output.atorie.peer, now)
+      if (parsed.success) watched.lastSeen.set(parsed.output.atorie.peer, now)
     }
   }
   // Every page renews its presence on its own every few seconds, so a page that stops renewing
@@ -58,23 +67,26 @@ export function watchPeers(awareness: Awareness, lookAgain: () => void): () => v
   return () => {
     awareness.off('update', note)
     pause()
-    joinedAt = null
-    lastSeen.clear()
+    if (rooms.get(documentId) === watched) rooms.delete(documentId)
   }
 }
 
-/** How long a page has been silent in the room; nothing outside a room is. */
-export function silentFor(peer: string): number {
-  if (joinedAt === null) return 0
-  return Math.max(0, Date.now() - Math.max(lastSeen.get(peer) ?? 0, joinedAt))
+/** How long a page has been silent in a document's room; nothing outside a room is. */
+export function silentFor(peer: string, documentId = front()): number {
+  const watched = rooms.get(documentId)
+  if (!watched) return 0
+  return Math.max(0, Date.now() - Math.max(watched.lastSeen.get(peer) ?? 0, watched.joinedAt))
 }
 
 /**
  * How a runner on another machine is doing (05 §9.3): `unresponsive` after a minute of silence,
  * `silent` once its thread may be taken over; undefined while it answers.
  */
-export function runnerHealth(peer: string): 'unresponsive' | 'silent' | undefined {
-  const silent = silentFor(peer)
+export function runnerHealth(
+  peer: string,
+  documentId = front()
+): 'unresponsive' | 'silent' | undefined {
+  const silent = silentFor(peer, documentId)
   if (silent >= TAKEOVER_AFTER_MS) return 'silent'
   if (silent >= UNRESPONSIVE_AFTER_MS) return 'unresponsive'
   return undefined

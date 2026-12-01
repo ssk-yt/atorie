@@ -83,29 +83,33 @@ export function decodeThreadStream(data: Uint8Array): ThreadStreamEvent | null {
   return result.success ? result.output : null
 }
 
-/** The open document's threads room's stream, while this page is in one. */
-let stream: CollabAction | null = null
+/** Each threads room's stream this page is in, by document (a document behind another tab too). */
+const streams = new Map<string, CollabAction>()
 
 /**
- * Sends and hears runs over `next`, the threads room's stream, or stops with null. What arrives
- * goes to `hear`, which decides whose it is to show.
+ * Sends and hears runs over `action`, a document's threads room's stream, until the returned
+ * function stops it. What arrives goes to `hear`, which decides whose it is to show.
  */
-export function useThreadStream(
-  next: CollabAction | null,
+export function joinThreadStream(
+  documentId: string,
+  action: CollabAction,
   hear: (event: ThreadStreamEvent) => void
-): void {
-  stream = next
-  if (!next) return
-  next[1]((data) => {
+): () => void {
+  streams.set(documentId, action)
+  action[1]((data) => {
     // A message after the room was left, or for another room, is not this one's.
-    if (stream !== next) return
+    if (streams.get(documentId) !== action) return
     const event = decodeThreadStream(data)
     if (event) hear(event)
   })
+  return () => {
+    if (streams.get(documentId) === action) streams.delete(documentId)
+  }
 }
 
-/** Streams what this machine's run does to the other machines in the room, if it is in one. */
-export function publishThreadStream(event: OutgoingThreadStreamEvent): void {
+/** Streams what this machine's run does to the other machines in the document's room, if any. */
+export function publishThreadStream(documentId: string, event: OutgoingThreadStreamEvent): void {
+  const stream = streams.get(documentId)
   if (!stream) return
   for (const message of encodeThreadStream({ ...event, peer: PEER_ID })) stream[0](message)
 }

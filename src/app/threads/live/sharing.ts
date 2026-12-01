@@ -9,7 +9,7 @@ import { sharePresence } from './presence'
 import type { ThreadsRoom } from './room'
 import { settleAgents } from './roster'
 import { awaitStep, followStep, forgetStep } from './step'
-import { useThreadStream } from './stream'
+import { joinThreadStream } from './stream'
 
 /**
  * Joins a Cloud document's threads to its threads room, where everyone who may read them syncs
@@ -24,7 +24,6 @@ export async function shareThreads(
     stillOpen: () => boolean
     refresh: () => void
     lookAgain: () => void
-    room: () => ThreadsRoom | null
     backInStep: () => void
   }
 ): Promise<(() => void) | null> {
@@ -48,10 +47,12 @@ export async function shareThreads(
     return null
   }
   // Runs other machines write stream in here, as this machine's go out (03 §4.3).
-  useThreadStream(link.stream, (event) => hearThreadStream(event, hooks.refresh, hooks.room))
+  const stopStream = joinThreadStream(documentId, link.stream, (event) =>
+    hearThreadStream(event, hooks.refresh, () => opened)
+  )
   // The others tell from this machine's beat whether its runs still answer (03 §4.2).
   const stopPresence = sharePresence(opened.awareness)
-  const stopWatching = watchPeers(opened.awareness, hooks.lookAgain)
+  const stopWatching = watchPeers(opened.awareness, hooks.lookAgain, documentId)
   const stopStepping = followStep(documentId, link, hooks.backInStep)
   // Its agents settle once, when this page first has the room's: never over what others did.
   let settled = !threadsRunIn(store)
@@ -61,21 +62,21 @@ export async function shareThreads(
     settleAgents(opened)
   })
   // Its images and files go to the workspace with it, and come back from there (docs/06 §1.3).
-  useThreadBlobStore(link.blobs)
+  const stopBlobs = useThreadBlobStore(documentId, link.blobs)
   // Its inbox notices go through the room's Cloud (03 §5.3).
-  useNoticeLink(link)
+  const stopNotices = useNoticeLink(documentId, link)
   const named = opened.threads().flatMap((record) => blobsNamed(opened.lines(record.id)))
   void shareKeptBlobs(named, link.blobs).catch((error: unknown) =>
     console.warn('[threads] could not keep the threads’ images in Cloud:', error)
   )
   return () => {
-    useThreadBlobStore(null)
-    useNoticeLink(null)
+    stopBlobs()
+    stopNotices()
     stopPresence()
     stopWatching()
     stopStepping()
     stopSettling()
-    useThreadStream(null, () => undefined)
+    stopStream()
     link.leave()
   }
 }

@@ -30,7 +30,7 @@ import {
 } from '@/app/automation/bridge/target'
 import { createAutomationToolHandler } from '@/app/automation/bridge/tool-handlers'
 import type { EditorStore } from '@/app/editor/active-store'
-import { threadChatStore } from '@/app/threads/live/session'
+import { threadChatStore } from '@/app/threads/live/documents'
 
 type FigmaFactory = (store: EditorStore, pageId?: string, signal?: AbortSignal) => FigmaAPI
 

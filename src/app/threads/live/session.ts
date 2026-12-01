@@ -1,8 +1,6 @@
 import * as v from 'valibot'
 import { effectScope, watch } from 'vue'
 
-import { parseColor } from '@open-pencil/scene-graph/color'
-import type { Color } from '@open-pencil/scene-graph/primitives'
 import {
   permissionModeSchema,
   threadIdSchema,
@@ -15,6 +13,7 @@ import {
 
 import { useCollabIdentity } from '@/app/collab/identity'
 import { useActiveEditorStoreRef, type EditorStore } from '@/app/editor/active-store'
+import { getTabsSnapshot } from '@/app/tabs/state'
 import type { CompanionClient } from '@/app/threads/companion/client'
 import { companionClient, companionRuntime, startCompanion } from '@/app/threads/companion/runtime'
 import {
@@ -30,10 +29,11 @@ import { isCloudDocument, threadsAllowedIn, threadsRunIn } from './access'
 import { keepConfig, showAgents } from './agents'
 import { whenBlobsChange } from './blobs'
 import { toolName } from './display'
-import { chatThread } from './documents'
+import { threadsDocumentStore } from './documents'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { claimThreads, homeOf } from './home'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
+import { keepRoom, keptRoom, leaveClosedRooms, leaveKeptRoom } from './kept-rooms'
 import { ageLabel, costLabel, permissionCode, stateDetail } from './labels'
 import { dropStaleStreams, runnerHealth, runnerOf } from './liveness'
 import { keepLocally, keepPrefsLocally } from './local'
@@ -207,6 +207,13 @@ function refresh() {
 /** The open room, when this person only reads it: this device keeps none of it once left. */
 let readOnlyRoom: string | null = null
 
+/** What tells the Companion a document's threads are back in step, so it sends what waited. */
+const toldBackInStep = (documentId: string) => () => {
+  void companionFor(documentId).catch((error: unknown) =>
+    console.warn('[threads] could not tell the Companion the threads are in step:', error)
+  )
+}
+
 function openRoom(documentId: string | null) {
   stopObserving?.()
   stopObserving = null
@@ -224,8 +231,9 @@ function openRoom(documentId: string | null) {
   }
   const opened = openThreadsRoom(documentId)
   room = opened
-  // A Cloud document's copy is not in step with its room until the room joins (`shareThreads`).
-  if (showing && isCloudDocument(showing)) awaitStep(documentId)
+  // A Cloud document's copy is not in step with its room until the room joins (`shareThreads`),
+  // unless this page stayed in it while the document was behind another tab.
+  if (showing && isCloudDocument(showing) && !keptRoom(documentId)) awaitStep(documentId)
   const stopRefreshing = opened.observe(refresh)
   const stopBlobs = whenBlobsChange(refresh)
   let stopMirroring: (() => void) | null = null
@@ -233,7 +241,7 @@ function openRoom(documentId: string | null) {
   let stopConfig: (() => void) | null = null
   let stopSharing: (() => void) | null = null
   stopObserving = () => {
-    forgetStep(documentId)
+    if (!keptRoom(documentId)) forgetStep(documentId)
     stopRefreshing()
     stopBlobs()
     stopMirroring?.()
@@ -262,18 +270,13 @@ function openRoom(documentId: string | null) {
       stopKeeping = keepLocally(documentId)
       stopConfig = keepConfig(opened)
     }
-    if (store && live.documentId === documentId) {
+    const hooks = { refresh, lookAgain: refreshRunners, backInStep: toldBackInStep(documentId) }
+    if (store && live.documentId === documentId && threadsRunIn(store)) {
+      keepRoom(store, opened, hooks)
+    } else if (store && live.documentId === documentId) {
       stopSharing = await shareThreads(store, opened, {
-        stillOpen: () => live.documentId === documentId,
-        refresh,
-        lookAgain: refreshRunners,
-        room: () => room,
-        // Back in step: the Companion hears the tab again, and sends what waited.
-        backInStep: () => {
-          void companionFor(documentId).catch((error: unknown) =>
-            console.warn('[threads] could not tell the Companion the threads are in step:', error)
-          )
-        }
+        ...hooks,
+        stillOpen: () => live.documentId === documentId
       })
     }
   })()
@@ -298,7 +301,7 @@ function wire(client: CompanionClient) {
   if (wired === client) return
   const again = wired !== null
   wired = client
-  listen(client, refresh, () => room)
+  listen(client, refresh)
   followScheduler(client)
   void loadModels(client)
   void loadSkills(client)
@@ -313,10 +316,12 @@ function wire(client: CompanionClient) {
 
 const subscribedSchema = v.object({ cursor: v.optional(v.number()) })
 
-/** Whether the open document is `documentId` and this person directs its agents, not only reads. */
+/**
+ * Whether a tab of this page has `documentId` open, in front or behind another, and this person
+ * directs its agents, not only reads.
+ */
 function directs(documentId: string): boolean {
-  const store = useActiveEditorStoreRef().value
-  return threadsRunIn(store) && threadsDocumentId(store) === documentId
+  return threadsDocumentStore(documentId) !== undefined
 }
 
 /**
@@ -361,10 +366,20 @@ export function useLiveThreads() {
           : null
       },
       (next, before) => {
+        // A document that moved, as from Cloud to a file, leaves the room it was in.
+        if (next?.id && next.id === before?.id && next.home !== before.home) leaveKeptRoom(next.id)
         if ((next?.id ?? null) !== live.documentId || next?.home !== before?.home)
           openRoom(next?.id ?? null)
       },
       { immediate: true }
+    )
+    // A tab that closes, or whose document moves, takes its document out of the rooms kept.
+    watch(
+      () =>
+        getTabsSnapshot()
+          .map((tab) => `${tab.id}:${threadsDocumentId(tab.store) ?? ''}:${homeOf(tab.store)}`)
+          .join('|'),
+      leaveClosedRooms
     )
     void (async () => {
       const client = await companion()
@@ -524,20 +539,6 @@ export async function interruptLive(thread: MockThread) {
     await client.request('threads.interrupt', { documentId: live.documentId, id: thread.id })
 }
 
-/**
- * The agent a thread's MCP session belongs to, by the chat ID the Companion gives it (the
- * thread's hex), so it shows at work under its own name and color rather than a callsign.
- */
-export function threadAgentIdentity(chat: string): { name: string; color: Color } | null {
-  const thread = MOCK_THREADS.find((candidate) => candidate.id === `t_${chat}`)
-  if (thread) return { name: thread.agent.name, color: parseColor(thread.agent.color) }
-  // A thread of a document in another of this page's tabs, not the one in front.
-  const found = chatThread(chat)
-  const record = found?.room.thread(found.threadId)
-  const agent = record ? found?.room.agent(record.agent) : undefined
-  return agent ? { name: agent.name, color: parseColor(agent.color) } : null
-}
-
 export { liveModels, liveSkills, menuModels, modelLabel } from './models'
 
 /**
@@ -574,15 +575,6 @@ export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
   await opened.ready
   await agentsSettled(opened)
   return opened
-}
-
-/**
- * The editor a thread's MCP session works in, by its chat (the thread's hex): the open document
- * the thread is one of, in front or in another of this page's tabs. Its calls go there without
- * naming a document.
- */
-export function threadChatStore(chat: string | undefined): EditorStore | undefined {
-  return chatThread(chat)?.store
 }
 
 /** The document whose threads are open, if any. */

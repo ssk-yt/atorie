@@ -15,6 +15,7 @@ import {
 } from '@/app/storage/idb'
 
 import { ThreadStorageFullError, type ThreadBlob, type ThreadBlobStore } from './access'
+import { live } from './state'
 
 /** The largest file a message takes; a larger one is refused before it is read. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -42,9 +43,17 @@ async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return hex
 }
 
-/** The open Cloud document's store for its threads' blobs, while this page is in its room. */
-let cloud: ThreadBlobStore | null = null
+/**
+ * Each Cloud document's store for its threads' blobs, while this page is in its threads room, by
+ * document (fork: a document behind another tab stays in its room).
+ */
+const clouds = new Map<string, ThreadBlobStore>()
 let toldFull = false
+
+/** A document's store, the one in front unless the call names one. */
+function cloudOf(documentId: string | null = live.documentId): ThreadBlobStore | null {
+  return documentId ? (clouds.get(documentId) ?? null) : null
+}
 
 /** What shows blobs, told when one can be shown now, or may be found where it was not before. */
 const listeners = new Set<() => void>()
@@ -59,19 +68,25 @@ function blobsChanged() {
   for (const listener of listeners) listener()
 }
 
-/** Keeps the threads' blobs in Cloud too while the document's threads room is joined, or not. */
-export function useThreadBlobStore(next: ThreadBlobStore | null): void {
-  cloud = next
+/**
+ * Keeps a document's threads' blobs in Cloud too while its threads room is joined, until the
+ * returned function stops it.
+ */
+export function useThreadBlobStore(documentId: string, store: ThreadBlobStore): () => void {
+  clouds.set(documentId, store)
   toldFull = false
   // What was not on this device may be in Cloud now: the windows look again.
-  if (next) blobsChanged()
+  blobsChanged()
+  return () => {
+    if (clouds.get(documentId) === store) clouds.delete(documentId)
+  }
 }
 
 /**
  * Keeps blobs in the open Cloud document's workspace too (docs/06 §1.3). With its storage full they
  * stay on this device, and the conversation shows them as left out elsewhere.
  */
-export async function shareBlobs(blobs: readonly ThreadBlob[], store = cloud): Promise<void> {
+export async function shareBlobs(blobs: readonly ThreadBlob[], store = cloudOf()): Promise<void> {
   if (!store?.canStore || blobs.length === 0) return
   try {
     await store.store(blobs)
@@ -119,13 +134,18 @@ export async function putBlob(
   return sha256
 }
 
-/** A blob kept on this device, else read back from the open Cloud document's workspace. */
+/**
+ * A blob kept on this device, else read back from a Cloud document's workspace: the one in front
+ * unless the call names one.
+ */
 export async function getBlob(
-  sha256: string
+  sha256: string,
+  documentId?: string
 ): Promise<{ mediaType: string; bytes: Uint8Array } | null> {
   const row = await (await database.open()).get('blobs', sha256)
   const bytes = await readStoredBinary(row?.data)
   if (row && bytes) return { mediaType: row.mediaType, bytes }
+  const cloud = cloudOf(documentId)
   const loaded = (await cloud?.load([sha256]).catch(() => null))?.get(sha256)
   if (!loaded) return null
   const copy = Uint8Array.from(loaded)
@@ -135,10 +155,18 @@ export async function getBlob(
 }
 
 /** A blob as the Companion sends and takes it: base64 over the socket. */
-export async function putBlobBase64(sha256: string, mediaType: string, data: string) {
+export async function putBlobBase64(
+  sha256: string,
+  mediaType: string,
+  data: string,
+  documentId?: string
+) {
   const bytes = Uint8Array.from(toUint8Array(data))
   await keepHere(sha256, mediaType, bytes)
-  void shareBlobs([{ sha256, mediaType, bytes, kind: kindOf(mediaType, 'tool-result') }])
+  void shareBlobs(
+    [{ sha256, mediaType, bytes, kind: kindOf(mediaType, 'tool-result') }],
+    cloudOf(documentId)
+  )
 }
 
 /** Whether this device keeps the blob. */
@@ -146,8 +174,8 @@ export async function hasBlob(sha256: string): Promise<boolean> {
   return (await (await database.open()).getKey('blobs', sha256)) !== undefined
 }
 
-export async function getBlobBase64(sha256: string) {
-  const blob = await getBlob(sha256)
+export async function getBlobBase64(sha256: string, documentId?: string) {
+  const blob = await getBlob(sha256, documentId)
   return blob ? { mediaType: blob.mediaType, data: fromUint8Array(blob.bytes) } : null
 }
 

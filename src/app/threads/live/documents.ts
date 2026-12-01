@@ -1,5 +1,9 @@
+import { parseColor } from '@open-pencil/scene-graph/color'
+import type { Color } from '@open-pencil/scene-graph/primitives'
+
 import type { EditorStore } from '@/app/editor/active-store'
 import { getTabsSnapshot } from '@/app/tabs/state'
+import { MOCK_THREADS } from '@/app/threads/mock/store'
 
 import { threadsRunIn } from './access'
 import { threadsDocumentId } from './identity'
@@ -36,4 +40,27 @@ export function chatThread(
     if (room?.thread(threadId)) return { room, store: tab.store, threadId }
   }
   return undefined
+}
+
+/**
+ * The editor a thread's MCP session works in, by its chat (the thread's hex): the open document
+ * the thread is one of, in front or in another of this page's tabs. Its calls go there without
+ * naming a document.
+ */
+export function threadChatStore(chat: string | undefined): EditorStore | undefined {
+  return chatThread(chat)?.store
+}
+
+/**
+ * The agent a thread's MCP session belongs to, by the chat ID the Companion gives it (the
+ * thread's hex), so it shows at work under its own name and color rather than a callsign.
+ */
+export function threadAgentIdentity(chat: string): { name: string; color: Color } | null {
+  const thread = MOCK_THREADS.find((candidate) => candidate.id === `t_${chat}`)
+  if (thread) return { name: thread.agent.name, color: parseColor(thread.agent.color) }
+  // A thread of a document in another of this page's tabs, not the one in front.
+  const found = chatThread(chat)
+  const record = found?.room.thread(found.threadId)
+  const agent = record ? found?.room.agent(record.agent) : undefined
+  return agent ? { name: agent.name, color: parseColor(agent.color) } : null
 }

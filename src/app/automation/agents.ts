@@ -12,8 +12,8 @@ import {
   type AgentHandle
 } from '@/app/presence/registry'
 import { MAX_NAME_LENGTH } from '@/app/presence/schema'
+import { threadAgentIdentity } from '@/app/threads/live/documents'
 import { onThreadAgentRest } from '@/app/threads/live/resting'
-import { threadAgentIdentity } from '@/app/threads/live/session'
 
 /** After this long without a tool call, a session's agent rests and leaves the canvas. */
 export const MCP_AGENT_IDLE_MS = 20_000

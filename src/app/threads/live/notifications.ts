@@ -10,7 +10,7 @@ import { toolDetail, toolName } from './display'
 import { noticeRunEnded, roomAccountName } from './notices'
 import { PEER_ID } from './peer'
 import { restThreadAgentNow } from './resting'
-import type { ThreadsRoom } from './room'
+import { openedThreadsRoom, type ThreadsRoom } from './room'
 import { beginRun, endRun } from './runs'
 import { setRunning } from './scheduler'
 import { live, type LiveRun } from './state'
@@ -25,7 +25,11 @@ import {
  * the windows to show until the transcript has it.
  */
 
-const notificationSchema = v.object({ threadId: threadIdSchema, runId: v.optional(v.string()) })
+const notificationSchema = v.object({
+  documentId: v.string(),
+  threadId: threadIdSchema,
+  runId: v.optional(v.string())
+})
 
 /** Notifications the Companion keeps in its event log, numbered (`seq`). */
 const NUMBERED = [
@@ -77,8 +81,8 @@ const localRuns = new Set<string>()
  */
 const streamedRuns = new Set<string>()
 
-function publish(event: OutgoingThreadStreamEvent) {
-  if (streamedRuns.has(event.runId)) publishThreadStream(event)
+function publish(documentId: string, event: OutgoingThreadStreamEvent) {
+  if (streamedRuns.has(event.runId)) publishThreadStream(documentId, event)
 }
 
 /** The threads running on this machine now, as its presence in a threads room says (03 §4.2). */
@@ -138,14 +142,11 @@ export function hearThreadStream(
 }
 
 /**
- * Listens to what the Companion streams; `room` is the open document's threads, where a run that
- * ended here leaves its record (04 §1.4).
+ * Listens to what the Companion streams; a run leaves its record in its own document's threads
+ * (04 §1.4), which this page has open whether its tab is in front or behind another (fork).
  */
-export function listen(
-  client: CompanionClient,
-  refresh: () => void,
-  room: () => ThreadsRoom | null
-) {
+export function listen(client: CompanionClient, refresh: () => void) {
+  const room = (documentId: string): ThreadsRoom | null => openedThreadsRoom(documentId) ?? null
   followCursors(client)
   const runOf = (params: unknown) => {
     const parsed = v.safeParse(notificationSchema, params)
@@ -155,7 +156,7 @@ export function listen(
     const at = runOf(params)
     if (!at?.runId) return
     const started = v.parse(runStartedSchema, params)
-    beginRun(room(), at.threadId, {
+    beginRun(room(at.documentId), at.threadId, {
       runId: at.runId,
       trigger: started.trigger,
       startedBy: started.startedBy
@@ -163,7 +164,7 @@ export function listen(
     if ((started.peer ?? PEER_ID) === PEER_ID) streamedRuns.add(at.runId)
     localRuns.add(at.threadId)
     showRun(at.threadId, at.runId)
-    publish({ type: 'run', threadId: at.threadId, runId: at.runId })
+    publish(at.documentId, { type: 'run', threadId: at.threadId, runId: at.runId })
     refresh()
   })
   client.on('message.delta', (params) => {
@@ -171,7 +172,7 @@ export function listen(
     const delta = v.safeParse(v.object({ kind: v.string(), text: v.string() }), params)
     if (!at?.run || !delta.success || delta.output.kind !== 'text') return
     at.run.text += delta.output.text
-    publish({
+    publish(at.documentId, {
       type: 'delta',
       threadId: at.threadId,
       runId: at.run.runId,
@@ -192,7 +193,7 @@ export function listen(
       detail: toolDetail(call.output.input)
     }
     showToolCalled(at.run, { ...tool, input: JSON.stringify(call.output.input, null, 2) })
-    publish({
+    publish(at.documentId, {
       type: 'tool',
       threadId: at.threadId,
       runId: at.run.runId,
@@ -213,7 +214,7 @@ export function listen(
     if (!call || !result.success || !at?.run) return
     call.status = result.output.ok ? 'ok' : 'error'
     call.output = result.output.summary
-    publish({
+    publish(at.documentId, {
       type: 'tool',
       threadId: at.threadId,
       runId: at.run.runId,
@@ -230,16 +231,16 @@ export function listen(
     const ended = v.safeParse(runEndedSchema, params)
     if (!at?.runId) return
     restThreadAgentNow(at.threadId)
-    const threads = room()
+    const threads = room(at.documentId)
     if (ended.success) {
       if (threads) {
-        const keptBy = roomAccountName() ?? useCollabIdentity().name.value
+        const keptBy = roomAccountName(at.documentId) ?? useCollabIdentity().name.value
         const { runId, threadId } = at
         void endRun(threads, threadId, { runId, result: ended.output.result, keptBy })
           .then(refresh)
           .catch((error: unknown) => console.warn('[threads] run record', error))
       }
-      publish({
+      publish(at.documentId, {
         type: 'end',
         threadId: at.threadId,
         runId: at.runId,
@@ -258,8 +259,10 @@ export function listen(
   // This machine's run stopped (03 §2.7): someone took the thread over, or no tab was open.
   client.on('thread.lockLost', (params) => {
     const lost = v.safeParse(lockLostSchema, params)
-    if (!lost.success || lost.output.documentId !== live.documentId) return
-    const title = room()?.thread(lost.output.threadId)?.title ?? 'スレッド'
+    if (!lost.success) return
+    const threads = room(lost.output.documentId)
+    if (!threads) return
+    const title = threads.thread(lost.output.threadId)?.title ?? 'スレッド'
     const by = lost.output.by
     toast.info(
       by
