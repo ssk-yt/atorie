@@ -10,6 +10,7 @@ describe('bundled skills', () => {
       'atorie/animate',
       'atorie/comment-triage',
       'atorie/delegate',
+      'atorie/geometric-logo',
       'atorie/review'
     ])
     for (const skill of skills) {

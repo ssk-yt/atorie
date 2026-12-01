@@ -6,6 +6,7 @@
 import animate from './skills/animate/SKILL.md' with { type: 'text' }
 import commentTriage from './skills/comment-triage/SKILL.md' with { type: 'text' }
 import delegate from './skills/delegate/SKILL.md' with { type: 'text' }
+import geometricLogo from './skills/geometric-logo/SKILL.md' with { type: 'text' }
 import review from './skills/review/SKILL.md' with { type: 'text' }
 
 /** The manifest, as `.claude-plugin/plugin.json` has it. */
@@ -21,5 +22,6 @@ export const PLUGIN_FILES: Readonly<Record<string, string>> = {
   'skills/animate/SKILL.md': animate,
   'skills/comment-triage/SKILL.md': commentTriage,
   'skills/delegate/SKILL.md': delegate,
+  'skills/geometric-logo/SKILL.md': geometricLogo,
   'skills/review/SKILL.md': review
 }
