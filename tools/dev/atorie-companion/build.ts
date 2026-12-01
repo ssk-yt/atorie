@@ -3,10 +3,13 @@
 // It carries the editor's MCP server inside (`packages/threads/src/server/editor-bridge.ts`),
 // whose sources take two things a plain `bun build --compile` leaves out, handled below.
 //
-//   bun tools/dev/atorie-companion/build.ts <editor URL> <bun target> <out file>
+//   bun tools/dev/atorie-companion/build.ts <editor URL> <bun target> <out file> [build time]
+//
+// The build time (an ISO timestamp, `release.sh` gives one) is what the Companion compares with
+// the newest build's to update itself (`packages/threads/src/server/self-update.ts`).
 import { dirname, resolve } from 'node:path'
 
-const [editor, target, outfile] = process.argv.slice(2)
+const [editor, target, outfile, build = ''] = process.argv.slice(2)
 if (!editor || !target || !outfile) {
   console.error('usage: build.ts <editor URL> <bun target> <out file>')
   process.exit(2)
@@ -18,7 +21,10 @@ const repo = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], { cwd: impor
 const result = await Bun.build({
   entrypoints: [resolve(repo, 'packages/threads/src/main.ts')],
   target: 'bun',
-  define: { 'process.env.ATORIE_EDITOR_URL': JSON.stringify(new URL(editor).origin) },
+  define: {
+    'process.env.ATORIE_EDITOR_URL': JSON.stringify(new URL(editor).origin),
+    'process.env.ATORIE_COMPANION_BUILD': JSON.stringify(build)
+  },
   plugins: [
     {
       name: 'atorie-companion',

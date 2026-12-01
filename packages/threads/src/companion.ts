@@ -23,6 +23,7 @@ import {
 import { threadsTakeoverParamsSchema } from '#threads/protocol/takeover/schema'
 import type { Runner } from '#threads/runners/types'
 import type { EditorBridge } from '#threads/server/editor-bridge'
+import { COMPANION_BUILD } from '#threads/server/self-update'
 import type { Connection, MethodHandler } from '#threads/server/socket'
 import type { ThreadsStore } from '#threads/store/db'
 import type { DocumentChannel } from '#threads/threads/context'
@@ -33,7 +34,8 @@ import { cachedReadOnlyTools } from '#threads/threads/tool-effects'
 import * as v from 'valibot'
 
 /** The Companion's own version, which `companion.hello` reports. */
-export const COMPANION_VERSION = '0.0.0'
+/** The build of a Companion made for release, when it was made (fork, `self-update.ts`). */
+export const COMPANION_VERSION = COMPANION_BUILD || '0.0.0'
 
 const subscribeParamsSchema = v.object({
   documentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
@@ -344,6 +346,8 @@ export function createCompanion(options: CompanionOptions = {}) {
 
   return {
     methods,
+    /** Whether a thread runs or waits now, which an update waits for (fork, `self-update.ts`). */
+    busy: () => service?.busy() ?? false,
     /** Ends every thread's CLI, as the Companion stops. */
     close: () => {
       for (const timer of goneTimers.values()) clearTimeout(timer)

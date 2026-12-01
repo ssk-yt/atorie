@@ -8,6 +8,7 @@ import { claudeRunner } from '#threads/runners/claude'
 import { echoScript } from '#threads/runners/echo-script'
 import { scriptedRunner } from '#threads/runners/scripted'
 import { startEditorMCP } from '#threads/server/editor-bridge'
+import { COMPANION_BUILD, startSelfUpdate } from '#threads/server/self-update'
 import { startCompanionServer } from '#threads/server/socket'
 import { openStore } from '#threads/store/db'
 import { preparePlugin } from '#threads/threads/skills'
@@ -128,14 +129,31 @@ function openEditor(url: string) {
     process.stderr.write(`[threads] could not open a browser: ${errorMessage(error)}\n`)
   }
 }
-if (editorURL) openEditor(editorURL)
+// A Companion that started itself after an update keeps the pairing: the editor reconnects.
+if (editorURL && process.env.ATORIE_COMPANION_RESTARTED !== '1') openEditor(editorURL)
 
-const shutdown = async () => {
+/** Stops everything but the process, as quitting and updating both do. */
+const stopAll = async () => {
+  stopUpdating()
   clearInterval(cleanup)
   await companion.close()
   await server.stop()
   await served?.close()
   store.close()
+}
+// On a person's own machine it keeps itself up to date from the editor's server (fork).
+const stopUpdating = editorURL
+  ? startSelfUpdate({
+      origin: new URL(editorURL).origin,
+      busy: companion.busy,
+      stop: stopAll,
+      log: (line) => process.stderr.write(`${line}\n`)
+    })
+  : () => undefined
+if (COMPANION_BUILD) process.stderr.write(`[threads] Companion build ${COMPANION_BUILD}\n`)
+
+const shutdown = async () => {
+  await stopAll()
   process.exit(0)
 }
 process.on('SIGINT', () => void shutdown())

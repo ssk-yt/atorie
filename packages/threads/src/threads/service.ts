@@ -491,6 +491,11 @@ export function createThreadService(options: ThreadServiceOptions) {
       return { ok: true }
     },
 
+    /** Whether a thread runs or waits for its turn on this machine now (fork, self-update). */
+    busy() {
+      return runs.size > 0
+    },
+
     /**
      * Stops every run on this machine, those waiting for their turn too, and drops the messages
      * queued after them (fork, `threads.interruptAll`): nothing starts again on its own.

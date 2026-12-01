@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { createScheduler, type WaitReason } from '#threads/threads/scheduler'
+import { createScheduler, MAX_PARALLEL, type WaitReason } from '#threads/threads/scheduler'
 
 function line(scheduler: ReturnType<typeof createScheduler>, id: string) {
   const reasons: WaitReason[] = []
@@ -80,6 +80,6 @@ describe('the scheduler', () => {
     expect(c.reasons.at(-1)).toEqual({ kind: 'queue', position: 1 })
     expect(scheduler.ceiling).toBe(1)
     scheduler.setCeiling(99)
-    expect(scheduler.ceiling).toBe(6)
+    expect(scheduler.ceiling).toBe(MAX_PARALLEL)
   })
 })
