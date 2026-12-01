@@ -95,6 +95,7 @@ export function createWarms(deps: {
     const { model, effort } = await deps.runModel(wanted.model, wanted.effort)
     const readOnly = (await options.readOnlyTools?.()) ?? null
     const io = documentIO(channel, documentId)
+    const skills = cliSkillNames(agent.skills, await deps.skills())
     const warm: Warm = {
       threadId: record.id,
       documentId,
@@ -103,6 +104,7 @@ export function createWarms(deps: {
       model,
       effort,
       mode: wanted.mode,
+      skills,
       sessionId,
       cwd,
       history,
@@ -128,7 +130,7 @@ export function createWarms(deps: {
           .map((tool) => OPENPENCIL_PREFIX + tool),
         canUseTool: (toolName, input, { signal }) => deps.io.permit(warm, toolName, input, signal),
         maxTurns: agent.maxTurns,
-        skills: cliSkillNames(agent.skills, await deps.skills()),
+        skills,
         transcript: {
           load: async () =>
             history.length > 0
@@ -185,7 +187,9 @@ export function createWarms(deps: {
 
   /**
    * The thread's CLI for this message: the one already up, brought in line with the settings, or
-   * a new one. Effort is fixed when a process starts, so a new effort starts a new one.
+   * a new one. Effort and skills are fixed when a process starts, so a new effort, or a skill
+   * turned on or off for the agent, starts a new one, which resumes the same conversation (fork:
+   * a thread already up kept the skills it started with).
    */
   async function warmFor(
     documentId: string,
@@ -197,7 +201,14 @@ export function createWarms(deps: {
     const { model, effort, fallbackFrom } = await deps.runModel(wanted.model, wanted.effort)
     // One starting as someone typed is the one to use, once it is up.
     let warm = warms.get(record.id) ?? (await opening.get(record.id)?.catch(() => undefined))
-    if (warm && (warm.closed || warm.documentId !== documentId || warm.effort !== effort)) {
+    const skills = cliSkillNames(agent.skills, await deps.skills())
+    if (
+      warm &&
+      (warm.closed ||
+        warm.documentId !== documentId ||
+        warm.effort !== effort ||
+        !sameSkills(warm.skills, skills))
+    ) {
       await closeWarm(warm)
       warm = undefined
     }
@@ -222,4 +233,10 @@ export function createWarms(deps: {
   }
 
   return { warms, focus, openWarm, closeWarm, scheduleGrace, warmFor, anchorsFor }
+}
+
+/** Whether two lists name the same skills, in any order. */
+function sameSkills(a: readonly string[], b: readonly string[]): boolean {
+  const had = new Set(a)
+  return a.length === b.length && b.every((name) => had.has(name))
 }

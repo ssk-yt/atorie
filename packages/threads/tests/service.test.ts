@@ -438,6 +438,43 @@ describe('attachments', () => {
 })
 
 describe('one CLI per thread', () => {
+  test('a skill turned on while the thread is up reaches its next message (fork)', async () => {
+    const minute = 60_000
+    const { notifications, inputs, opened, service } = setup(undefined, {
+      grace: { visible: minute, hidden: minute, closed: minute }
+    })
+    const skills = AGENT.skills
+    try {
+      await service.create({
+        documentId: DOC,
+        id: ID,
+        agent: AGENT.id,
+        anchors: [],
+        origin: { kind: 'user', by: 'sskyt' },
+        title: 'Logo',
+        author: 'sskyt',
+        firstMessage: { text: 'first' }
+      })
+      await settle(notifications)
+      await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'same' } })
+      await settle(notifications, 2)
+      // Kept up while nothing changed.
+      expect(opened).toHaveLength(1)
+
+      AGENT.skills = ['atorie/geometric-logo']
+      await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'logo' } })
+      await settle(notifications, 3)
+      expect(opened).toHaveLength(2)
+      expect(inputs[2]?.skills).toEqual(['atorie:geometric-logo'])
+      // The same conversation, resumed.
+      expect(inputs[2]?.resume).toBe(true)
+      expect(inputs[2]?.sessionId).toBe(inputs[0]?.sessionId)
+    } finally {
+      AGENT.skills = skills
+      await service.closeAll()
+    }
+  })
+
   test('typing and sending at once start one process, not two', async () => {
     const minute = 60_000
     const { notifications, opened, service } = setup(undefined, {

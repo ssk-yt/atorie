@@ -57,6 +57,8 @@ export interface Warm {
   model: string
   effort: string | undefined
   mode: PermissionMode
+  /** The skills it was started with, as the CLI names them; fixed for the process's life. */
+  skills: string[]
   sessionId: string
   cwd: string
   /** The transcript when it started; empty means no turn has run yet. */
