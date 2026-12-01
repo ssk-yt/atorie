@@ -30,6 +30,21 @@ const PLACE_LABEL = {
 
 const checking = ref(false)
 
+/**
+ * A Companion's build as the panel says it: when a build for release was made, in this machine's
+ * time; one that is not, as a development one, which does not update itself.
+ */
+function buildLabel(version: string): string {
+  const made = Date.parse(version)
+  if (Number.isNaN(made)) return '開発版(自動で更新しません)'
+  return new Date(made).toLocaleString('ja-JP', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
 /** While the Companion takes a new limit: the buttons wait for its answer. */
 const ceilingBusy = ref(false)
 
@@ -69,6 +84,13 @@ async function recheck() {
       </Tip>
     </div>
     <template v-if="companionRuntime.hello">
+      <!-- Fork: the build a Companion made for release is, which updates itself -->
+      <div class="flex items-center gap-2" data-test-id="companion-build">
+        <span class="shrink-0 text-muted">Companion の版</span>
+        <span class="ms-auto truncate text-surface tabular-nums">{{
+          buildLabel(companionRuntime.hello.companionVersion)
+        }}</span>
+      </div>
       <div class="flex items-center gap-2" data-test-id="companion-place">
         <span class="shrink-0 text-muted">実行する場所</span>
         <span class="ms-auto truncate text-surface">
