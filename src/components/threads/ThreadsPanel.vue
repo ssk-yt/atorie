@@ -208,19 +208,25 @@ function start(agent: string) {
   mockUI.focusComposer = thread.id
 }
 
-/** Shows a thread: the view flies to its layer, or a thread with none comes into the view. */
-function open(thread: MockThread) {
+/**
+ * Shows a thread: the view flies to its layer, or a thread with none comes into the view; either
+ * way it ends readable, never a folded tag (fork: one with no layer stayed a tag when zoomed out).
+ */
+async function open(thread: MockThread) {
   const nodeId = threadAnchorId(store, thread)
   if (!nodeId) {
     openInView(thread.id)
+    mockUI.reveal = thread.id
     return
   }
   openThread(thread.id)
   store.select(threadAnchorIds(store, thread))
   const b = store.graph.getAbsoluteBounds(nodeId)
-  void flyToBounds(store, b.x - 80, b.y - 80, b.x + b.width + 900, b.y + b.height + 80, {
+  await flyToBounds(store, b.x - 80, b.y - 80, b.x + b.width + 900, b.y + b.height + 80, {
     maxZoom: 1
   })
+  // A large layer leaves the view far out.
+  mockUI.reveal = thread.id
 }
 </script>
 

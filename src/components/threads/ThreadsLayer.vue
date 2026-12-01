@@ -262,13 +262,16 @@ function keepWindowElement(id: string, target: Element | ComponentPublicInstance
 }
 
 // A window picked from a list may stand where the view is not: the view glides to it, at the
-// same zoom when it fits, so picking a thread always shows it.
+// same zoom when it fits, so picking a thread always shows it; below the fold zoom it would be a
+// tag, so the view comes close enough to read it, as a pressed tag does (fork).
 watch(
   () => mockUI.reveal,
   async (id) => {
     if (!id) return
     mockUI.reveal = null
     await nextTick()
+    const picked = folded.value ? windows.value.find((w) => w.thread.id === id) : undefined
+    if (picked) return unfold(id, picked.place)
     const element = windowElements.get(id)
     if (!element || !canvasEl) return
     const area = canvasEl.getBoundingClientRect()
