@@ -20,8 +20,9 @@ import {
   MOCK_THREADS,
   mockUI,
   newThread,
-  openInView,
+  dockedThreadIds,
   openThread,
+  showThread,
   threadAnchorId,
   threadAnchorIds,
   roots,
@@ -209,17 +210,15 @@ function start(agent: string) {
 }
 
 /**
- * Shows a thread: the view flies to its layer, or a thread with none comes into the view; either
- * way it ends readable, never a folded tag (fork: one with no layer stayed a tag when zoomed out).
+ * Shows a thread where it stands: the view flies to its layer, or glides to its window, which
+ * keeps its place on the canvas (fork: one with no layer was pulled to the middle of the view);
+ * either way it ends readable, never a folded tag, and a docked one shows as its pane's tab.
  */
 async function open(thread: MockThread) {
   const nodeId = threadAnchorId(store, thread)
-  if (!nodeId) {
-    openInView(thread.id)
-    mockUI.reveal = thread.id
-    return
-  }
-  openThread(thread.id)
+  if (!nodeId) return showThread(thread.id)
+  if (dockedThreadIds().includes(thread.id)) showThread(thread.id)
+  else openThread(thread.id)
   store.select(threadAnchorIds(store, thread))
   const b = store.graph.getAbsoluteBounds(nodeId)
   await flyToBounds(store, b.x - 80, b.y - 80, b.x + b.width + 900, b.y + b.height + 80, {

@@ -899,10 +899,18 @@ export function openBeside(id: string, fromId: string) {
  * floating one the view moves to when it is off screen, as it may be where it was last placed.
  */
 export function showThread(id: string) {
-  openThread(id)
   const pane = mockUI.dock.panes.find((p) => p.tabs.includes(id))
-  if (pane) pane.active = id
-  else mockUI.reveal = id
+  if (!pane) {
+    openThread(id)
+    mockUI.reveal = id
+    return
+  }
+  // Docked, it is not a floating window as well (fork: it opened as both).
+  pane.active = id
+  mockUI.focused = id
+  mockUI.listFor = null
+  // The dock sits in the side panel's chat tab, which another tab may cover (fork).
+  propertiesTab.value = 'ai'
 }
 
 /**
@@ -913,7 +921,7 @@ export function showThread(id: string) {
 export function openInView(id: string) {
   const area = document.querySelector('[data-canvas-overlay="threads"]')
   if (!area || dockedThreadIds().includes(id)) {
-    openThread(id)
+    showThread(id)
     return
   }
   const a = area.getBoundingClientRect()
