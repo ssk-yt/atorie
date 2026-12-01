@@ -47,9 +47,12 @@ function unfold(threadId: string, nodeId: string | null) {
   bringToFront(threadId)
   if (!nodeId) return
   const b = store.graph.getAbsoluteBounds(nodeId)
-  // Around the layer's top-right, where the window sits, close enough that it is not shrunk.
-  const right = b.x + b.width
-  void flyToBounds(store, right - 360, b.y - 60, right + 480, b.y + 520, { maxZoom: 1 })
+  // Around the layer's top-right, where the window sits, close enough that it is not shrunk;
+  // a window dragged away is where it was dragged to (fork).
+  const offset = mockUI.offsets.get(threadId) ?? { dx: 24, dy: 0 }
+  const right = b.x + b.width + offset.dx - 24
+  const top = b.y + offset.dy
+  void flyToBounds(store, right - 360, top - 60, right + 480, top + 520, { maxZoom: 1 })
 }
 
 /** `scale(…)` for overlays that follow the canvas below the chosen zoom, or none. */
@@ -340,13 +343,23 @@ function forwardWheel(event: WheelEvent) {
   canvasEl.dispatchEvent(new WheelEvent('wheel', event))
 }
 
-/** Dragging a window moves it in canvas units, so it keeps its place relative to the layer. */
-function startDrag(event: PointerEvent, threadId: string) {
+/** How far a press on a folded tag moves before it drags the tag rather than opens it. */
+const TAG_DRAG_PX = 4
+
+/**
+ * Dragging a window moves it in canvas units, so it keeps its place relative to the layer. A
+ * folded tag drags the same way (fork); `onTap` runs instead when the press barely moved.
+ */
+function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
+  if (event.button !== 0) return
   const start = { x: event.clientX, y: event.clientY }
   const from = mockUI.offsets.get(threadId) ?? { dx: 24, dy: 0 }
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
+  let moved = !onTap
   const move = (e: PointerEvent) => {
+    if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < TAG_DRAG_PX) return
+    moved = true
     const zoom = placement.value.zoom
     mockUI.offsets.set(threadId, {
       dx: from.dx + (e.clientX - start.x) / zoom,
@@ -357,6 +370,10 @@ function startDrag(event: PointerEvent, threadId: string) {
   const up = () => {
     target.removeEventListener('pointermove', move)
     target.removeEventListener('pointerup', up)
+    if (!moved) {
+      onTap?.()
+      return
+    }
     const zone = mockUI.dockDropZone
     mockUI.windowDrag = null
     mockUI.dockDropZone = null
@@ -467,9 +484,13 @@ function startDrag(event: PointerEvent, threadId: string) {
               ><button
                 type="button"
                 data-fold-tag
-                class="pointer-events-auto absolute top-0 inset-s-0 flex w-max max-w-56 origin-top-left items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 ps-0.5 pe-2 text-2xs text-surface shadow-lg hover:bg-hover"
+                class="pointer-events-auto absolute top-0 inset-s-0 flex w-max max-w-56 origin-top-left touch-none items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 ps-0.5 pe-2 text-2xs text-surface shadow-lg select-none hover:bg-hover"
                 data-canvas-obstacle
-                @click="unfold(w.thread.id, w.nodeId)"
+                @pointerdown.stop="
+                  (e: PointerEvent) =>
+                    startDrag(e, w.thread.id, () => unfold(w.thread.id, w.nodeId))
+                "
+                @click="(e: MouseEvent) => e.detail === 0 && unfold(w.thread.id, w.nodeId)"
               >
                 <Avatar :name="w.thread.agent.name" :color="w.thread.agent.color" ai size="sm" />
                 <span class="truncate">{{ w.thread.title }}</span>
