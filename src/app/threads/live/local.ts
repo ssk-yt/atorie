@@ -12,12 +12,15 @@ import {
   type MockThread
 } from '@/app/threads/mock/store'
 
+import { sharePlaces } from './places'
+import { openedThreadsRoom } from './room'
 import { markUnsent, unsentThreads } from './unsent'
 
 /*
  * What this device keeps of a document's threads that nobody else sees (04 §2.2): threads not
- * sent yet, drafts, where each window is, and the dock. Everything is read back through a schema,
- * so a value from an older version or another app is dropped rather than trusted.
+ * sent yet, drafts, where each window is (a sent thread's place is shared, `places.ts`), and the
+ * dock. Everything is read back through a schema, so a value from an older version or another
+ * app is dropped rather than trusted.
  */
 
 const unsentSchema = v.array(
@@ -198,6 +201,9 @@ export function keepLocally(documentId: string, storage?: StorageLike): () => vo
       dock: kept.dock.value,
       drafts: kept.drafts.value
     })
+    // A sent thread's place is the room's, which wins over what this device kept (`places.ts`).
+    const room = openedThreadsRoom(documentId)
+    if (room) sharePlaces(room)
     let timer: ReturnType<typeof setTimeout> | null = null
     watch(
       () => snapshot(createdAt),

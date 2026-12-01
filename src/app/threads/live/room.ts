@@ -81,9 +81,23 @@ export interface ThreadsRoom {
   /** The design's restores to a version, oldest first (06 §2.4). */
   restores(): DocRestore[]
   addRestore(restore: DocRestore): void
+  /**
+   * Where each thread's window stands, by thread (fork): its offset from what it stands beside,
+   * as `mockUI.offsets` holds it, the same for everyone who opens the document.
+   */
+  places(): Map<string, WindowPlace>
+  setPlaces(places: ReadonlyMap<string, WindowPlace>): void
+  /** Calls `listener` with the threads whose place another machine moved; returns how to stop. */
+  observePlaces(listener: (ids: string[]) => void): () => void
   /** Calls `listener` after any change to the threads, lines, or agents; returns how to stop. */
   observe(listener: () => void): () => void
 }
+
+const windowPlaceSchema = v.object({
+  dx: v.pipe(v.number(), v.finite()),
+  dy: v.pipe(v.number(), v.finite())
+})
+export type WindowPlace = v.InferOutput<typeof windowPlaceSchema>
 
 /** Agents kept elsewhere than in the document: its workspace's (issue #5). */
 export interface AgentSource {
@@ -140,6 +154,7 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
   const runs = doc.getMap<unknown>('threadRuns')
   const removed = doc.getMap<true>('threadLinesRemoved')
   const restores = doc.getArray<unknown>('docRestores')
+  const places = doc.getMap<unknown>('threadPlaces')
   const lineArray = (threadId: string) => doc.getArray<unknown>(`threadLines:${threadId}`)
 
   // The bundled agents wait for the document's own threads to come in (`roster.ts`).
@@ -280,6 +295,25 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
         .flatMap((value) => readDocRestore(value) ?? [])
         .toSorted((a, b) => a.at.localeCompare(b.at)),
     addRestore: (restore) => restores.push([restore]),
+    places: () =>
+      new Map(
+        [...places.entries()].flatMap(([id, value]) => {
+          const place = valid(windowPlaceSchema, value)
+          return place ? [[id, place] as const] : []
+        })
+      ),
+    setPlaces(next) {
+      doc.transact(() => {
+        for (const [id, place] of next) places.set(id, { dx: place.dx, dy: place.dy })
+      })
+    },
+    observePlaces(listener) {
+      const hear = (event: Y.YMapEvent<unknown>) => {
+        if (!event.transaction.local) listener([...event.keysChanged])
+      }
+      places.observe(hear)
+      return () => places.unobserve(hear)
+    },
     observe(listener) {
       doc.on('update', listener)
       listeners.add(listener)

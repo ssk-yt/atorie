@@ -16,6 +16,7 @@ import { MEMBERS } from '@/app/threads/mock/mentions'
 import { mostUrgent } from '@/app/threads/mock/order'
 import {
   bringToFront,
+  childrenOf,
   dockThreadAt,
   mockUI,
   openThread,
@@ -185,17 +186,55 @@ function windowGroup(thread: MockThread) {
   )
 }
 
-// A window with neither a layer nor a pin to stand beside opens in the middle of the view and
-// keeps that place on the canvas, as anchored windows do, rather than the middle of whatever the
-// view shows later, which would slide it across the canvas on every zoom and pan.
+/** What a window stands beside on the canvas: its layer's top-right, its comment's pin, or 0,0. */
+function windowBase(thread: MockThread): Vector {
+  const group = windowGroup(thread)
+  return group
+    ? { x: group.bounds.x + group.bounds.width, y: group.bounds.y }
+    : (originPin(thread) ?? { x: 0, y: 0 })
+}
+
+/** Where a window's top-left stands on the canvas, or null while it has no place yet. */
+function windowPlace(thread: MockThread): Vector | null {
+  const offset = mockUI.offsets.get(thread.id)
+  if (!offset && !windowGroup(thread) && !originPin(thread)) return null
+  const base = windowBase(thread)
+  const { dx, dy } = offset ?? { dx: 24, dy: 0 }
+  return { x: base.x + dx, y: base.y + dy }
+}
+
+/** A thread's window width, and the gap and step between a parent's window and its children's. */
+const WINDOW_WIDTH = 384
+const CHILD_GAP = 24
+const CHILD_STEP = 48
+
+/**
+ * Where a thread one started stands at first: right of its parent's window, each next one a step
+ * lower (fork: an orchestrator's threads opened wherever the view was).
+ */
+function besideParent(thread: MockThread): Vector | null {
+  const parent = thread.parent ? threadById(thread.parent) : undefined
+  const at = parent ? windowPlace(parent) : null
+  if (!parent || !at) return null
+  const index = Math.max(
+    0,
+    childrenOf(parent.id).findIndex((child) => child.id === thread.id)
+  )
+  return { x: at.x + WINDOW_WIDTH + CHILD_GAP, y: at.y + index * CHILD_STEP }
+}
+
+// A window with neither a layer nor a pin to stand beside takes a place on the canvas the first
+// time it opens, beside its parent's or in the middle of the view, and keeps it, as anchored
+// windows do (the room shares it, `places.ts`), rather than the middle of whatever the view shows
+// later, which would slide it across the canvas on every zoom and pan.
 watch(
   () => [...mockUI.openWindows],
   (ids) => {
     for (const id of ids) {
       const thread = threadById(id)
       if (!thread || mockUI.offsets.has(id) || windowGroup(thread) || originPin(thread)) continue
-      const center = viewCenter()
-      mockUI.offsets.set(id, { dx: center.x, dy: center.y })
+      const at = besideParent(thread) ?? viewCenter()
+      mockUI.offsets.set(id, { dx: at.x, dy: at.y })
     }
   },
   { immediate: true }
@@ -209,9 +248,7 @@ const windows = computed(() =>
       const group = windowGroup(thread)
       const offset = mockUI.offsets.get(thread.id) ?? { dx: 24, dy: 0 }
       // Without a layer or a pin, the offset is the window's own place on the canvas.
-      const base = group
-        ? { x: group.bounds.x + group.bounds.width, y: group.bounds.y }
-        : (originPin(thread) ?? { x: 0, y: 0 })
+      const base = windowBase(thread)
       const place = { x: base.x + offset.dx, y: base.y + offset.dy }
       const at = toLayer(place.x, place.y)
       // Where it opens from, relative to its own corner: the badge, or the comment pin.
