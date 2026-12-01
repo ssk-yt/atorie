@@ -30,6 +30,7 @@ import { isCloudDocument, threadsAllowedIn, threadsRunIn } from './access'
 import { keepConfig, showAgents } from './agents'
 import { whenBlobsChange } from './blobs'
 import { toolName } from './display'
+import { chatThread } from './documents'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { claimThreads, homeOf } from './home'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
@@ -529,8 +530,12 @@ export async function interruptLive(thread: MockThread) {
  */
 export function threadAgentIdentity(chat: string): { name: string; color: Color } | null {
   const thread = MOCK_THREADS.find((candidate) => candidate.id === `t_${chat}`)
-  if (!thread) return null
-  return { name: thread.agent.name, color: parseColor(thread.agent.color) }
+  if (thread) return { name: thread.agent.name, color: parseColor(thread.agent.color) }
+  // A thread of a document in another of this page's tabs, not the one in front.
+  const found = chatThread(chat)
+  const record = found?.room.thread(found.threadId)
+  const agent = record ? found?.room.agent(record.agent) : undefined
+  return agent ? { name: agent.name, color: parseColor(agent.color) } : null
 }
 
 export { liveModels, liveSkills, menuModels, modelLabel } from './models'
@@ -572,13 +577,12 @@ export async function ensureLiveRoom(): Promise<ThreadsRoom | null> {
 }
 
 /**
- * The editor a thread's MCP session works in, by its chat (the thread's hex): the open document,
- * when the thread is one of its threads. Its calls go there without naming a document.
+ * The editor a thread's MCP session works in, by its chat (the thread's hex): the open document
+ * the thread is one of, in front or in another of this page's tabs. Its calls go there without
+ * naming a document.
  */
 export function threadChatStore(chat: string | undefined): EditorStore | undefined {
-  if (!chat || !room?.thread(`t_${chat}`)) return undefined
-  const store = useActiveEditorStoreRef().value
-  return threadsRunIn(store) && threadsDocumentId(store) === room.documentId ? store : undefined
+  return chatThread(chat)?.store
 }
 
 /** The document whose threads are open, if any. */

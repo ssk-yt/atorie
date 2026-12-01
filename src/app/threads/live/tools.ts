@@ -3,8 +3,9 @@ import * as v from 'valibot'
 import type { ToolDef } from '@open-pencil/core/tools'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
+import { chatThread } from './documents'
 import { answerRelayTool, RELAY_TOOLS } from './relay'
-import { liveRoom, threadAgentIdentity } from './session'
+import { threadAgentIdentity } from './session'
 
 /** The tools a thread's agent uses on threads (03 §1.2), answered here, not by Core. */
 export const THREAD_TOOLS: ReadonlySet<string> = new Set(['set_thread_summary', ...RELAY_TOOLS])
@@ -24,7 +25,9 @@ export async function answerThreadTool(
   def: ToolDef,
   args: unknown
 ): Promise<unknown> {
-  const room = liveRoom()
+  // The thread's own document, in front or in another of this page's tabs.
+  const found = chatThread(chat)
+  const room = found?.room
   const record = room?.thread(`t_${chat}`)
   if (!room || !record) return { error: 'This thread is not open in OpenPencil.' }
   const parsed = v.safeParse(def.input, args)
@@ -62,6 +65,5 @@ export function withThreadAuthor(
 /** The thread a session's chat is, when it is one of the document's threads. */
 export function threadOfChat(chat: string | undefined): string | undefined {
   if (!chat) return undefined
-  const id = `t_${chat}`
-  return liveRoom()?.thread(id) ? id : undefined
+  return chatThread(chat)?.threadId
 }

@@ -117,6 +117,11 @@ export function openThreadsRoom(documentId: string): ThreadsRoom {
   return room
 }
 
+/** A document's threads if this page has opened them, without opening them. */
+export function openedThreadsRoom(documentId: string): ThreadsRoom | undefined {
+  return rooms.get(documentId)
+}
+
 /**
  * Drops a document's threads from this device, as a reader leaves them (06 §2.0): what they read
  * stays with the people who may read it, and comes again from the room next time.

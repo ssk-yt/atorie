@@ -14,11 +14,9 @@ import {
 } from '@open-pencil/threads/protocol'
 
 import { makeFigmaFromStore } from '@/app/automation/bridge/figma-factory'
-import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 
-import { threadsRunIn } from './access'
 import { getBlobBase64, putBlobBase64 } from './blobs'
-import { threadsDocumentId } from './identity'
+import { threadsDocumentStore } from './documents'
 import { silentFor } from './liveness'
 import { openThreadsRoom } from './room'
 import { live } from './state'
@@ -49,10 +47,9 @@ const commentsSchema = v.object({
 /** Comment text without its mention links, as a quote reads it. */
 const plainComment = (body: string) => body.replace(/\[(@[^\]]+)\]\([^)]*\)/g, '$1')
 
-/** The open document's editor, if it is the one the Companion asks about. */
+/** The editor of the document the Companion asks about, in front or in another tab. */
 function storeFor(documentId: string) {
-  const store = getActiveEditorStoreOrNull()
-  return threadsRunIn(store) && threadsDocumentId(store) === documentId ? store : null
+  return threadsDocumentStore(documentId) ?? null
 }
 const idSchema = v.object({ documentId: v.string(), id: v.string() })
 const peerSchema = v.object({ documentId: v.string(), peer: v.string() })
