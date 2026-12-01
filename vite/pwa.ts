@@ -45,8 +45,9 @@ export function openPencilPwaPlugin() {
       ]
     },
     manifest: {
-      name: 'OpenPencil',
-      short_name: 'OpenPencil',
+      // Fork: the product's name (docs/07 §9.1).
+      name: 'Atorie',
+      short_name: 'Atorie',
       description: 'Open-source design editor',
       display: 'standalone',
       orientation: 'any',

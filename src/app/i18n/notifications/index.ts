@@ -3,6 +3,7 @@ import type { ComponentsJSON } from '@nanostores/i18n'
 import { useStore } from '@nanostores/vue'
 
 import {
+  brandTranslations,
   directedTranslations,
   locale,
   type Locale,
@@ -77,6 +78,8 @@ const localeLoaders = {
 
 const appI18n = createI18n<Locale, 'en'>(locale, {
   baseLocale: 'en',
+  // Fork: the product's name, Atorie, in every message.
+  preprocessors: [brandTranslations],
   async get(code): Promise<ComponentsJSON> {
     if (code === 'en') return {}
     const loaded = await localeLoaders[code]()

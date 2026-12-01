@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from '@open-pencil/vue/i18n'
+
 import { createCloudStorageAdapter } from '@/app/integrations/storage/cloud/adapter'
 import { defineStorageProvider } from '@/app/integrations/storage/registry'
 import type { StorageProviderRegistration } from '@/app/integrations/storage/types'
@@ -12,8 +14,8 @@ import { CLOUD_SESSION_FIELD, CLOUD_STORAGE_PROVIDER_ID } from '../sessions/toke
 export const CLOUD_STORAGE_PROVIDERS: readonly StorageProviderRegistration[] = [
   defineStorageProvider({
     id: CLOUD_STORAGE_PROVIDER_ID,
-    label: 'OpenPencil Cloud',
-    description: 'Workspaces on OpenPencil Cloud or your team’s own server',
+    label: `${PRODUCT_NAME} Cloud`,
+    description: `Workspaces on ${PRODUCT_NAME} Cloud or your team’s own server`,
     preferenceFields: [],
     credentialFields: [{ id: CLOUD_SESSION_FIELD, label: 'Session' }],
     keepsComments: true,

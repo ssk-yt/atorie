@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 
-import { useCloudPortalMessages } from '@open-pencil/vue/i18n'
+import { PRODUCT_NAME, useCloudPortalMessages } from '@open-pencil/vue/i18n'
 
 import { DOCS_URL } from '@/constants'
 
@@ -34,7 +34,7 @@ export function useSiteIdentity() {
 
   return {
     official,
-    name: official ? 'OpenPencil' : (branding?.name ?? portal.host),
+    name: official ? PRODUCT_NAME : (branding?.name ?? portal.host),
     logoURL: official ? undefined : branding?.logoURL,
     /** Where help is: the operator's page, or OpenPencil's documentation. */
     helpURL: (official ? undefined : branding?.helpURL) ?? DOCS_URL,

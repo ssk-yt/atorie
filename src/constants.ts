@@ -83,12 +83,12 @@ export const PRIVACY_URL = 'https://openpencil.dev/overview/privacy'
 /** The OpenPencil Cloud section of the website, with its waitlist form. */
 export const CLOUD_WAITLIST_URL = 'https://openpencil.dev/#cloud'
 /**
- * The hosted OpenPencil Cloud server, offered first when connecting. An official deployment's own
- * editor build names that deployment, such as staging.
+ * The hosted Cloud server, offered first when connecting: Atorie's (fork, docs/07 §9.1). An
+ * official deployment's own editor build names that deployment, such as staging.
  */
 export const OFFICIAL_CLOUD_URL =
   (typeof __OPENPENCIL_OFFICIAL_CLOUD_URL__ === 'string' && __OPENPENCIL_OFFICIAL_CLOUD_URL__) ||
-  'https://cloud.openpencil.dev'
+  'https://atorie.ssk.yt'
 /** Whether this is the editor a Cloud server serves on its own address (`bun run build:cloud`). */
 export const IS_CLOUD_SITE =
   typeof __OPENPENCIL_CLOUD_SITE__ === 'boolean' && __OPENPENCIL_CLOUD_SITE__

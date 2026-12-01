@@ -7,7 +7,7 @@ import { computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { provideEditor } from '@open-pencil/vue'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { PRODUCT_NAME, useI18n } from '@open-pencil/vue/i18n'
 
 import { watchCloudAISetup } from '@/app/ai/providers/openpencil/setup'
 import {
@@ -68,7 +68,7 @@ const router = useRouter()
 const dir = useInterfaceDirection()
 
 useHead({
-  titleTemplate: (title) => (title ? `${title} — OpenPencil` : 'OpenPencil'),
+  titleTemplate: (title) => (title ? `${title} — ${PRODUCT_NAME}` : PRODUCT_NAME),
   htmlAttrs: {
     lang: locale,
     dir,
