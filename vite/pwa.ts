@@ -9,6 +9,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 export const NOT_EDITOR_PAGES = [
   /^\/oauth\//,
   /^\/api\//,
+  // Fork: the Companion's downloads, which the Worker serves (docs/07 §9.1).
+  /^\/downloads\//,
   /^\/\.well-known\//,
   /^\/(?:welcome|auth|account|admin)(?:[/?]|$)/
 ]
