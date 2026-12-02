@@ -16,14 +16,22 @@ type ReleaseBucket = {
 
 const DOWNLOADS = '/downloads/'
 
-/** A build under its time never changes; the manifest is asked for afresh; the newest names move. */
+/** The update feeds every Companion and desktop app reads: always asked again. */
+const FEEDS = new Set(['companion.json', 'desktop/latest.json', 'desktop/nightly.json'])
+
 function cacheControl(key: string): string {
-  if (key.startsWith('companion/')) return 'public, max-age=31536000, immutable'
-  if (key === 'companion.json') return 'no-cache'
+  if (FEEDS.has(key)) return 'no-cache'
+  // A build under its version's folder never changes; the newest under a first download's name
+  // (at the top, `atorie-companion.exe`, `atorie-setup.exe`) moves.
+  if (key.startsWith('companion/') || key.startsWith('desktop/'))
+    return 'public, max-age=31536000, immutable'
   return 'public, max-age=300'
 }
 
-/** A Companion build, its manifest, or the newest build under its first download's name. */
+/**
+ * A Companion or desktop build, an update feed, or the newest build under its first download's
+ * name.
+ */
 async function download(key: string, bucket: ReleaseBucket, head: boolean): Promise<Response> {
   const object = key.includes('..') ? null : await bucket.get(key)
   if (!object) return new Response('Not found', { status: 404 })
@@ -36,8 +44,7 @@ async function download(key: string, bucket: ReleaseBucket, head: boolean): Prom
     'X-Robots-Tag': 'noindex, nofollow, noarchive',
     'Cache-Control': cacheControl(key)
   })
-  if (name !== 'companion.json')
-    headers.set('Content-Disposition', `attachment; filename="${name}"`)
+  if (!FEEDS.has(key)) headers.set('Content-Disposition', `attachment; filename="${name}"`)
   return new Response(head ? null : object.body, { headers })
 }
 

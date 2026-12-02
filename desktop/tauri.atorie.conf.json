@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Atorie",
+  "version": "0.1.0",
+  "identifier": "yt.ssk.atorie",
+  "build": {
+    "beforeBuildCommand": "bun run generate:icons --target desktop && bun run generate:tauri-menu && bun run build:packages && bunx vite build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Atorie",
+        "width": 1280,
+        "height": 800,
+        "dragDropEnabled": false,
+        "backgroundThrottling": "disabled",
+        "create": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": ["nsis", "app"],
+    "createUpdaterArtifacts": false,
+    "macOS": {
+      "signingIdentity": null
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlCMkM2QjY0MzhGQzQyRkMKUldUOFF2dzRaR3NzbTJUMWtUUUZwOXd0amp0Z0ppR2pTQ3dyQjFwSjhjdzJpTGkyN1U0emNuM0EK",
+      "endpoints": ["https://atorie.ssk.yt/downloads/desktop/latest.json"]
+    }
+  }
+}

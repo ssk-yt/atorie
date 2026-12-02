@@ -14,10 +14,10 @@ use url::Url;
 
 use crate::capabilities::DesktopCapabilities;
 
-const STABLE_FEED: &str =
-    "https://github.com/open-pencil/open-pencil/releases/latest/download/latest.json";
-const NIGHTLY_FEED: &str =
-    "https://github.com/open-pencil/open-pencil/releases/download/nightly/latest.json";
+// Atorie's builds (fork, docs/07 §9.1): published to the R2 bucket `atorie-releases`, which the
+// Worker serves at https://atorie.ssk.yt/downloads/ (`tools/dev/atorie-desktop/release.sh`).
+const STABLE_FEED: &str = "https://atorie.ssk.yt/downloads/desktop/latest.json";
+const NIGHTLY_FEED: &str = "https://atorie.ssk.yt/downloads/desktop/nightly.json";
 /// The pre-release label of nightly builds, which are versioned `X.Y.Z-nightly.YYYYMMDD`.
 const NIGHTLY_LABEL: &str = "nightly";
 
