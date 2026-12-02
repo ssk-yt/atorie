@@ -75,7 +75,7 @@ function toggleGroup(choices: AgentChoice[]) {
           <AppCheckbox
             :model-value="chosen.has(choice.key)"
             :disabled="blocked(choice)"
-            :aria-label="`${choice.agent.name}(${group.tag})`"
+            :ariaLabel="`${choice.agent.name}(${group.tag})`"
             @update:model-value="(on) => toggle(choice, on)"
           />
           <Avatar :name="choice.agent.name" :color="choice.agent.color" ai size="sm" />
