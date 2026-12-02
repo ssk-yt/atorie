@@ -42,6 +42,11 @@ export function requireInStep(documentId: string): void {
     throw new RPCError(RPC_ERROR.outOfStep, 'This page is not in step with the threads room')
 }
 
+/** Whether the document's copy is in step with its room now; one not in Cloud always is. */
+export function isInStep(documentId: string): boolean {
+  return !outOfStep.has(documentId)
+}
+
 /** A Cloud document opens: out of step until its room joins and its server answers. */
 export function awaitStep(documentId: string): void {
   outOfStep.add(documentId)

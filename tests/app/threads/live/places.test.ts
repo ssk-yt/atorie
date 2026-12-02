@@ -48,9 +48,9 @@ afterEach(() => {
   mockUI.offsets.clear()
 })
 
-function share(room: ReturnType<typeof threadsRoom>) {
+function share(room: ReturnType<typeof threadsRoom>, inStep = () => true) {
   const scope = effectScope(true)
-  scope.run(() => sharePlaces(room))
+  scope.run(() => sharePlaces(room, inStep))
   stop = () => scope.stop()
 }
 
@@ -82,5 +82,35 @@ describe("a thread's window keeps its place for everyone (fork)", () => {
     mockUI.offsets.set(UNSENT, { dx: 10, dy: 10 })
     await settled()
     expect(there.places().has(UNSENT)).toBe(false)
+  })
+
+  test("a first place taken out of step waits, so the room's own place is not written over", async () => {
+    const { here, there } = await twoMachines()
+    here.putThread(RECORD)
+    const step = { in: false }
+    share(here, () => step.in)
+    // This device has not had the document yet: its window took the middle of its view.
+    mockUI.offsets.set(RECORD.id, { dx: 1, dy: 1 })
+    await settled()
+    expect(there.places().has(RECORD.id)).toBe(false)
+
+    // The room's place comes in, and is the one the window takes.
+    there.setPlaces(new Map([[RECORD.id, { dx: 700, dy: 40 }]]))
+    step.in = true
+    await sleep(1200)
+    expect(mockUI.offsets.get(RECORD.id)).toEqual({ dx: 700, dy: 40 })
+    expect(there.places().get(RECORD.id)).toEqual({ dx: 700, dy: 40 })
+  })
+
+  test('a first place taken out of step is shared once in step, if the room had none', async () => {
+    const { here, there } = await twoMachines()
+    here.putThread(RECORD)
+    const step = { in: false }
+    share(here, () => step.in)
+    mockUI.offsets.set(RECORD.id, { dx: 5, dy: 6 })
+    await settled()
+    step.in = true
+    await sleep(1200)
+    expect(there.places().get(RECORD.id)).toEqual({ dx: 5, dy: 6 })
   })
 })
