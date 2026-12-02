@@ -28,6 +28,14 @@ export interface ThreadAttachmentTable {
   createdAt: TimestampColumn
 }
 
+/** The fork's columns on upstream's `workspace` (migration 021), kept here beside its tables. */
+export interface WorkspaceAgentColumns {
+  /** When the workspace was given its first agents. */
+  agentsSeededAt: TimestampColumn | null
+  /** The agent a new thread in its documents starts with. */
+  defaultAgent: string | null
+}
+
 /** One agent a workspace's documents share, as the app defined it (fork, migration 021). */
 export interface WorkspaceAgentTable {
   workspaceId: string
