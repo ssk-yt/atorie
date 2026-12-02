@@ -51,3 +51,5 @@ done
 # Last, so no Companion is told of a build before its files are there.
 put companion.json "$out/companion.json" application/json
 echo "published Companion $build"
+# The builds before the newest few go: R2's free tier holds about 40 of them.
+"$repo/tools/dev/atorie-companion/prune.sh"
