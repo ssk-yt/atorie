@@ -19,12 +19,18 @@ jobs:
   threads:
     name: Threads Companion and fork tools
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
+    # The Companion runs the MCP server inside it (`editor-bridge.ts`), whose types are the built
+    # package's, as every workspace package's are: they are built first, with the heap that needs.
+    env:
+      NODE_OPTIONS: --max-old-space-size=5120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup/workspace
+        with:
+          packages: 'true'
       - name: Test the Companion and the fork's checks
         run: bun test packages/threads/tests tools/checks/fork-lint/tests
       - name: Typecheck the Companion

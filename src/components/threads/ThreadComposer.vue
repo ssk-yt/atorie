@@ -11,7 +11,6 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
 import { sendBlockedReason } from '@/app/threads/live/availability'
 import { placeWindow, typingLive } from '@/app/threads/live/hints'
-import { liveMe } from '@/app/threads/live/undo'
 import {
   chooseLiveSetting,
   interruptLive,
@@ -20,6 +19,7 @@ import {
   menuModels,
   modelLabel
 } from '@/app/threads/live/session'
+import { liveMe } from '@/app/threads/live/undo'
 import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
   AGENT_ROLES,
