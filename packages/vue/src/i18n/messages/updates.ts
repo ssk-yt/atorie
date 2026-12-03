@@ -27,6 +27,9 @@ export const updatesMessageDefaults = {
   unavailable: 'Updates are not available yet. Publish a signed release with latest.json first.',
   checkFailed: params('Could not check for updates: {error}'),
   webUpdateReady: 'A new version of OpenPencil is ready',
+  // Fork (docs/07 §9.1): the button beside the tabs a check nobody asked for shows.
+  updateButton: 'Update',
+  updateButtonTip: params('OpenPencil {version} is available. Open Software Update'),
   reload: 'Reload',
   settingsSection: 'Updates',
   checkOnStartup: 'Check for updates on startup',

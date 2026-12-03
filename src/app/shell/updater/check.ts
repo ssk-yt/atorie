@@ -1,5 +1,5 @@
-import { promiseTimeout } from '@vueuse/core'
-import type { Ref } from 'vue'
+import { promiseTimeout, useIntervalFn, type Pausable } from '@vueuse/core'
+import { shallowRef, type Ref } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
 
@@ -13,6 +13,15 @@ import { updateFailureText, type UpdaterMessages } from './messages'
 import { openUpdaterWindow } from './window'
 
 export const STARTUP_UPDATE_CHECK_DELAY_MS = 2500
+/** How often an open app looks again after the launch check (fork): it can stay open for days. */
+export const UPDATE_RECHECK_MS = 60 * 60 * 1000
+
+/**
+ * The version the last check found, or null (fork, docs/07 §9.1). A check nobody asked for shows
+ * it as a button beside the tabs, which opens the Software Update window, instead of opening that
+ * window over the editor.
+ */
+export const availableUpdate = shallowRef<string | null>(null)
 
 interface UpdateCheckOptions {
   silent?: boolean
@@ -20,6 +29,7 @@ interface UpdateCheckOptions {
 }
 
 let startupCheckStarted = false
+let rechecks: Pausable | undefined
 let updateCheckInFlight: Promise<void> | null = null
 /** Whether the check in flight shows its outcome: one the person asked for joined it. */
 let reportInFlight = false
@@ -45,14 +55,22 @@ export async function scheduleStartupUpdateCheck(messages: Ref<UpdaterMessages>)
   await promiseTimeout(STARTUP_UPDATE_CHECK_DELAY_MS)
   // Read after the delay so a switch flipped during it still skips the request.
   // Check for Updates calls checkForAppUpdate and does not look at this preference.
-  if (appPreferences.value.updates.checkOnStartup) {
-    await checkForAppUpdate({ silent: true, messages })
+  const checkQuietly = async () => {
+    if (appPreferences.value.updates.checkOnStartup) {
+      await checkForAppUpdate({ silent: true, messages })
+    }
   }
+  rechecks = useIntervalFn(() => void checkQuietly(), UPDATE_RECHECK_MS, { immediate: false })
+  rechecks.resume()
+  await checkQuietly()
 }
 
 /** Lets tests schedule the launch check more than once. */
 export function resetStartupUpdateCheckForTests(): void {
   startupCheckStarted = false
+  rechecks?.pause()
+  rechecks = undefined
+  availableUpdate.value = null
 }
 
 // The main window only learns whether an update exists; the Software Update
@@ -63,11 +81,13 @@ async function runUpdateCheck(messages: Ref<UpdaterMessages>) {
       resolveUpdateChannel(appPreferences.value.updates.channel)
     )
     if (!update) {
+      availableUpdate.value = null
       if (reportInFlight) toast.info(messages.value.upToDate)
       return
     }
+    availableUpdate.value = update.version
     await update.close()
-    await openUpdaterWindow(messages.value.windowTitle)
+    if (reportInFlight) await openUpdaterWindow(messages.value.windowTitle)
   } catch (error) {
     if (reportInFlight) {
       const message = errorMessage(error)

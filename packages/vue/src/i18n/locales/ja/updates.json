@@ -23,6 +23,8 @@
   "unavailable": "アップデートはまだ利用できません。まず、latest.json を含む署名付きバージョンを公開してください。",
   "checkFailed": "アップデートの確認中にエラーが発生しました: {error}",
   "webUpdateReady": "OpenPencil の新しいバージョンの準備ができました",
+  "updateButton": "更新",
+  "updateButtonTip": "OpenPencil {version} が出ています。ソフトウェア・アップデートを開く",
   "reload": "再読み込み",
   "settingsSection": "アップデート",
   "checkOnStartup": "起動時にアップデートを確認",
