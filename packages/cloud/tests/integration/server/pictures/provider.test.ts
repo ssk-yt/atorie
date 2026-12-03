@@ -179,5 +179,4 @@ describe('a provider picture fetched meanwhile', () => {
     })
     expect(shown).toBeNull()
   })
-
 })
