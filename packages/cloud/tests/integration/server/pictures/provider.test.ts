@@ -13,15 +13,19 @@ import { UnsecuredJWT } from 'jose'
 const PUBLIC_URL = 'https://cloud.example.com'
 const GOOGLE_PICTURE = 'https://lh3.googleusercontent.com/a/picture=s96-c'
 
+/** Fetch modes Cloudflare's runtime takes; it throws on `redirect: 'error'`. */
+const WORKER_REDIRECTS = new Set([undefined, 'follow', 'manual'])
+
 /** Better Auth with only the pictures plugin, writing through its own adapter so its hooks run. */
-async function pictureAuth() {
+async function pictureAuth(answer = () => new Response(pngHeader(96, 96))) {
   const runtime = await createCloudTestDatabase()
   const requested: string[] = []
   const pictures = createUserPictures(runtime.database, {
     publicURL: PUBLIC_URL,
-    fetch: async (url) => {
+    fetch: async (url, init) => {
+      if (!WORKER_REDIRECTS.has(init.redirect)) throw new TypeError('Invalid redirect value')
       requested.push(url)
-      return new Response(pngHeader(96, 96))
+      return answer()
     }
   })
   const auth = betterAuth({
@@ -82,6 +86,28 @@ describe('provider pictures', () => {
       const kept = await image(user.id)
       await adapter.updateUser(user.id, { image: GOOGLE_PICTURE, name: 'Renamed' })
       expect(await image(user.id)).toBe(kept)
+    } finally {
+      await runtime.close()
+    }
+  })
+
+  test('does not follow Google elsewhere for the picture', async () => {
+    const elsewhere = () =>
+      new Response(null, { status: 302, headers: { location: 'https://example.com/me.png' } })
+    const { runtime, adapter, requested, image } = await pictureAuth(elsewhere)
+    try {
+      const user = await adapter.createUser(
+        { email: 'moved@example.com', name: 'Moved' },
+        { method: 'email-password' }
+      )
+      await adapter.linkAccount({
+        userId: user.id,
+        providerId: 'google',
+        accountId: 'google-moved',
+        idToken: new UnsecuredJWT({ picture: GOOGLE_PICTURE }).encode()
+      })
+      expect(requested).toEqual([GOOGLE_PICTURE])
+      expect(await image(user.id)).toBeNull()
     } finally {
       await runtime.close()
     }
@@ -153,4 +179,5 @@ describe('a provider picture fetched meanwhile', () => {
     })
     expect(shown).toBeNull()
   })
+
 })

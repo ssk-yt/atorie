@@ -215,8 +215,9 @@ export function createUserPictures(database: Kysely<CloudDatabase>, options: Use
       if (current?.image && served(current.image)) return
       try {
         if (!providerPicture(new URL(image))) throw new PictureInvalidError()
+        // Cloudflare's runtime refuses `redirect: 'error'`; a redirect answer is not `ok` either.
         const response = await fetchPicture(image, {
-          redirect: 'error',
+          redirect: 'manual',
           signal: AbortSignal.timeout(PROVIDER_PICTURE_TIMEOUT_MS)
         })
         const bytes = response.ok ? await boundedBody(response, CLOUD_PICTURE_MAX_BYTES) : null
