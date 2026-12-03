@@ -88,6 +88,7 @@ pub fn run() {
         .manage(NativeMenuState(Mutex::new(NativeMenuInputs::default())))
         .manage(launch::PendingCloudLinks::default())
         .invoke_handler(tauri::generate_handler![
+            agents::companion::companion_pairing,
             agents::lookup::agent_lookup,
             agents::lookup::agent_workspace,
             files::fig::compress_fig_canvas,

@@ -12,10 +12,11 @@ import {
   type HelloResult
 } from '@open-pencil/threads/protocol'
 
+import { isTauri } from '@/app/tauri/env'
 import { DATA_HANDLERS } from '@/app/threads/live/data-handlers'
 
 import { connectCompanion, type CompanionClient } from './client'
-import { editorMCP, editorStartsMCP, pairedCompanion } from './pairing'
+import { editorMCP, editorStartsMCP, pairedCompanion, pairWithDesktopCompanion } from './pairing'
 
 /** Where the dev server forwards to the Companion it started (`vite/threads.ts`). */
 const DEV_COMPANION_PATH = '/__threads'
@@ -126,13 +127,16 @@ export async function startCompanion(identity: {
 }): Promise<CompanionClient | null> {
   if (client) return client
   if (companionRuntime.status === 'connecting') return null
+  companionRuntime.status = 'connecting'
+  await pairWithDesktopCompanion()
   const endpoint = companionEndpoint()
   if (!endpoint) {
     companionRuntime.status = 'none'
     companionRuntime.reason = 'この PC の Companion とまだつないでいません'
+    // The desktop app finds a Companion started after it, once it has kept its token.
+    if (isTauri()) reconnectLater(identity)
     return null
   }
-  companionRuntime.status = 'connecting'
   try {
     const connected = await connectCompanion(
       endpoint.url,

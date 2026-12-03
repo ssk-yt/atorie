@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { isClient, useEventListener, useLocalStorage } from '@vueuse/core'
 import * as v from 'valibot'
 
@@ -39,6 +40,23 @@ if (isClient) {
   })
 }
 
+/**
+ * The desktop app pairs with the Companion this machine has run (fork): no Companion opens it with
+ * a pairing after `#`, so it reads the token the Companion keeps (`companion_pairing`,
+ * `desktop/src/agents/companion.rs`), each time it connects, as the token may have been made anew.
+ */
+export async function pairWithDesktopCompanion(
+  desktop: { inApp: () => boolean; keptPairing: () => Promise<unknown> } = {
+    inApp: isTauri,
+    keptPairing: () => invoke('companion_pairing')
+  }
+): Promise<void> {
+  if (!desktop.inApp()) return
+  const found = await desktop.keptPairing().catch(() => null)
+  const parsed = v.safeParse(pairedSchema, found)
+  if (parsed.success) stored.value = JSON.stringify(parsed.output)
+}
+
 /** The Companion paired with this browser, or null when none was. */
 export function pairedCompanion(): PairedCompanion | null {
   if (!stored.value) return null
@@ -52,12 +70,13 @@ export function forgetPairedCompanion() {
 }
 
 /**
- * Whether this editor has an MCP server of its own, as `localMCPAvailable` says it
- * (`automation/mcp/runtime.ts`): the desktop app's, or the development server's. One opened from
- * the web has none, and joins the one its Companion serves.
+ * Whether this editor's agents edit through an MCP server of its own: the development server's.
+ * One opened from the web has none, and joins the one its Companion serves; so does the desktop
+ * app (fork), whose own server is upstream's `openpencil-mcp`, which Atorie's people do not
+ * install. A Companion that serves none leaves either to its own (`runtime.ts`).
  */
 export function editorStartsMCP(): boolean {
-  return import.meta.env.DEV || isTauri()
+  return import.meta.env.DEV
 }
 
 /** The editor's MCP server as an agent on this machine reaches it over HTTP. */

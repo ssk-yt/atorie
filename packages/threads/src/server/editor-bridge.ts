@@ -22,9 +22,19 @@ export type EditorMCP = {
 }
 
 /**
+ * Where Atorie's desktop app serves its editor from, which joins this server too (fork): Tauri's
+ * origin on Windows, and on macOS and Linux.
+ */
+export const DESKTOP_ORIGINS = [
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'tauri://localhost'
+]
+
+/**
  * Starts the MCP server on a port of its own on 127.0.0.1, with a token made for this start. Only
- * the editor at `editorOrigin` reads its HTTP routes from a page; its files and discovery record
- * stay in the Companion's data folder, apart from a desktop app's own server.
+ * the editor at `editorOrigin`, or the desktop app's, reads its HTTP routes from a page; its files
+ * and discovery record stay in the Companion's data folder, apart from a desktop app's own server.
  */
 export async function startEditorMCP(options: {
   editorOrigin: string
@@ -40,7 +50,7 @@ export async function startEditorMCP(options: {
     withTcp: true,
     socketPath: join(options.dataRoot, 'mcp', 'mcp.sock'),
     authToken: token,
-    corsOrigin: [options.editorOrigin],
+    corsOrigin: [options.editorOrigin, ...DESKTOP_ORIGINS],
     mcpRoot: options.root
   })
   if (!server.httpPort) {
