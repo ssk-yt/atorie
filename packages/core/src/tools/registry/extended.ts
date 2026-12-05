@@ -43,7 +43,8 @@ import {
   geoNew,
   geoPreview,
   geoQuery,
-  geoSVG
+  geoSVG,
+  geoTrace
 } from '#core/tools/geo-logo'
 import {
   setBlend,
@@ -215,6 +216,7 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   geoPreview,
   geoSVG,
   geoBand,
+  geoTrace,
   // Analyze & diff
   analyzeColors,
   analyzeTypography,

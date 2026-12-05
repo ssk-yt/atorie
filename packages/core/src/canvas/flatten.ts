@@ -30,7 +30,7 @@ export type VectorFlattenProps = Pick<
 >
 
 /** A shape Flatten takes, and where it sits in the flattened layers' parent. */
-interface FlattenLeaf {
+export interface FlattenLeaf {
   node: SceneNode
   matrix: number[]
 }
@@ -39,7 +39,7 @@ interface FlattenLeaf {
  * The shapes Flatten takes from `nodes`, bottom first: a frame, group, component or instance
  * gives its visible children, never its own paint (live-verified).
  */
-function flattenLeaves(graph: SceneGraph, nodes: SceneNode[]): FlattenLeaf[] {
+export function flattenLeaves(graph: SceneGraph, nodes: SceneNode[]): FlattenLeaf[] {
   const leaves: FlattenLeaf[] = []
   const visit = (node: SceneNode, parent: number[]) => {
     const matrix = Matrix.multiply(parent, getNodeLocalMatrix(node))
