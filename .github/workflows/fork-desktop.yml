@@ -58,12 +58,9 @@ jobs:
     env:
       # The package builds and the editor's need more than Node's default heap.
       NODE_OPTIONS: --max-old-space-size=5120
-      # Upstream's release profile links with full LTO in one codegen unit, which spends about
-      # five of the build's minutes on the app's own crate. The app is a shell around a webview,
-      # so thin LTO in parallel units costs it nothing a person notices. Set for the whole job, so
-      # the Rust cache's key follows them.
-      CARGO_PROFILE_RELEASE_LTO: thin
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      # No LTO settings here: `desktop/Cargo.toml`'s release profile is a workspace member's, which
+      # Cargo ignores, so the app already builds without LTO. Thin LTO set here took the app's
+      # crate from about 5 minutes to 10 (2026-12-05).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,9 +104,12 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BUNDLE: ${{ matrix.bundle }}
+        # The packages are built already, for the Companion: the overlay's build command without
+        # building them again.
         run: >-
           node ../node_modules/@tauri-apps/cli/tauri.js build --target "$TARGET" --bundles "$BUNDLE"
           --config tauri.atorie.conf.json
+          --config '{"build":{"beforeBuildCommand":"bun run generate:icons --target desktop && bun run generate:tauri-menu && bunx vite build"}}'
       - name: Collect the bundle
         shell: bash
         env:
