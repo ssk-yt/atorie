@@ -48,6 +48,7 @@ const ARGS: Partial<Record<string, ArgsFor>> = {
     params_schema: { type: 'object', properties: {} },
     parent_id: parent
   }),
+  geo_new: (parent) => ({ x: 0, y: 0, size: 20, parent_id: parent }),
   reparent_node: (parent, f) => ({ id: f.loose, parent_id: parent }),
   render: (parent) => ({ jsx: '<Frame w={20} h={20} bg="#f00" />', parent_id: parent }),
   import_svg: (parent) => ({

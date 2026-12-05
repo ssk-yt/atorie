@@ -159,6 +159,12 @@
       "import": "./dist/generated/index.js",
       "default": "./dist/generated/index.js"
     },
+    "./geo-logo": {
+      "types": "./dist/geo-logo/index.d.ts",
+      "bun": "./src/geo-logo/index.ts",
+      "import": "./dist/geo-logo/index.js",
+      "default": "./dist/geo-logo/index.js"
+    },
     "./geometry": {
       "types": "./dist/geometry.d.ts",
       "bun": "./src/geometry.ts",

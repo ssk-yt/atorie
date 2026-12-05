@@ -7,6 +7,7 @@ import { commentThreadsSchema } from '../comments/schema'
 import { isExportFormatId, type ExportFormatId } from '../export-format'
 import { clampExportScale } from '../export-scale'
 import { FIG_COMPRESSIONS } from '../fig-compression'
+import { geoConstructionSchema } from '../geo-logo/schema'
 import { iconSchema, iconTintSchema } from '../icons/schema'
 import type { Rect } from '../primitives'
 import { shaderPaintSchema } from '../shaders/schema'
@@ -230,7 +231,9 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   /** One entry per paint that draws a shader, matched to its image paint by the frame's hash. */
   shader: jsonPluginDataField('shader', 'content', shaderPaintSchema),
   /** The code a code layer runs, its parameters, and its poster (fork, docs/04 §1.6). */
-  codeLayer: jsonPluginDataField('codeLayer', 'content', codeLayerSchema)
+  codeLayer: jsonPluginDataField('codeLayer', 'content', codeLayerSchema),
+  /** A geometric logo's construction, on the logo's frame (fork, docs/04 §1.9). */
+  geoConstruction: jsonPluginDataField('geoConstruction', 'content', geoConstructionSchema)
 } satisfies Record<string, PluginDataKey>
 
 const NOT_CONTENT = Object.values(OPEN_PENCIL_PLUGIN_DATA).filter(

@@ -1,0 +1,733 @@
+{
+ "script": "# every command once\ncircle O 50,50 30\ncircle I O@0 --through 50,50\ncircle3 T 10,10 30,10 20,25\nline ax 50,0 50,100\nline h 0,50 --angle 0\nline d 10,90 -20,-30\noffset Oi O -8\noffset hu h 6\nfillet F O hu 5 --near 60,40\ntangent tg T O --near 20,20\npoint free 12.5,-3\npoint on1 O --near 90,50\npoint x1 O ax --near 50,20\npoint x2 O ax --near 50,80\npoint x3 Oi ax --near 50,28\npoint x4 Oi ax --near 50,72\nshape ring --path \"x1 O:cw x2 ax x4 Oi:ccw x3 ax\"\nshape dot --circle T\nrect r1 20,60 40,90 --radius 4 --op cut\nrect r2 60,60 80,70\nrect cap 5,5 25,15 --radius 5\ncopy ring --mirror ax\ncopy dot --rotate 50,50 90 --times 4\ncopy r2 --translate 0,12 --times 3 --suffix _dn\nset O r=31\nset h angle=10\nset free at=13,-4\nset ring op=add\nmove 1,2 T free\nack 40,40 deliberate taper\norder dot ring\nrm cap\n",
+ "expected": {
+  "doc": {
+   "unit": 1.0,
+   "guides": {
+    "O": {
+     "type": "circle",
+     "c": [
+      50.0,
+      50.0
+     ],
+     "r": 31.0
+    },
+    "I": {
+     "type": "circle",
+     "c": [
+      80.0,
+      50.0
+     ],
+     "r": 30.0
+    },
+    "T": {
+     "type": "circle",
+     "c": [
+      21.0,
+      16.166666666666664
+     ],
+     "r": 10.833333333333334
+    },
+    "ax": {
+     "type": "line",
+     "p": [
+      50.0,
+      0.0
+     ],
+     "q": [
+      50.0,
+      100.0
+     ]
+    },
+    "h": {
+     "type": "line",
+     "p": [
+      0.0,
+      50.0
+     ],
+     "q": [
+      0.984807753012208,
+      50.173648177666934
+     ]
+    },
+    "d": {
+     "type": "line",
+     "p": [
+      10.0,
+      90.0
+     ],
+     "q": [
+      -20.0,
+      -30.0
+     ]
+    },
+    "Oi": {
+     "type": "offset",
+     "g": "O",
+     "d": -8.0
+    },
+    "hu": {
+     "type": "offset",
+     "g": "h",
+     "d": 6.0
+    },
+    "F": {
+     "type": "fillet",
+     "g1": "O",
+     "g2": "hu",
+     "r": 5.0,
+     "near": [
+      60.0,
+      40.0
+     ]
+    },
+    "tg": {
+     "type": "tangent",
+     "g1": "T",
+     "g2": "O",
+     "near": [
+      20.0,
+      20.0
+     ]
+    },
+    "r1_t": {
+     "type": "line",
+     "p": [
+      20.0,
+      60.0
+     ],
+     "q": [
+      40.0,
+      60.0
+     ]
+    },
+    "r1_r": {
+     "type": "line",
+     "p": [
+      40.0,
+      60.0
+     ],
+     "q": [
+      40.0,
+      90.0
+     ]
+    },
+    "r1_b": {
+     "type": "line",
+     "p": [
+      40.0,
+      90.0
+     ],
+     "q": [
+      20.0,
+      90.0
+     ]
+    },
+    "r1_l": {
+     "type": "line",
+     "p": [
+      20.0,
+      90.0
+     ],
+     "q": [
+      20.0,
+      60.0
+     ]
+    },
+    "r1_c1": {
+     "type": "circle",
+     "c": [
+      24.0,
+      64.0
+     ],
+     "r": 4.0
+    },
+    "r1_c2": {
+     "type": "circle",
+     "c": [
+      36.0,
+      64.0
+     ],
+     "r": 4.0
+    },
+    "r1_c3": {
+     "type": "circle",
+     "c": [
+      36.0,
+      86.0
+     ],
+     "r": 4.0
+    },
+    "r1_c4": {
+     "type": "circle",
+     "c": [
+      24.0,
+      86.0
+     ],
+     "r": 4.0
+    },
+    "r2_t": {
+     "type": "line",
+     "p": [
+      60.0,
+      60.0
+     ],
+     "q": [
+      80.0,
+      60.0
+     ]
+    },
+    "r2_r": {
+     "type": "line",
+     "p": [
+      80.0,
+      60.0
+     ],
+     "q": [
+      80.0,
+      70.0
+     ]
+    },
+    "r2_b": {
+     "type": "line",
+     "p": [
+      80.0,
+      70.0
+     ],
+     "q": [
+      60.0,
+      70.0
+     ]
+    },
+    "r2_l": {
+     "type": "line",
+     "p": [
+      60.0,
+      70.0
+     ],
+     "q": [
+      60.0,
+      60.0
+     ]
+    },
+    "cap_t": {
+     "type": "line",
+     "p": [
+      5.0,
+      5.0
+     ],
+     "q": [
+      25.0,
+      5.0
+     ]
+    },
+    "cap_r": {
+     "type": "line",
+     "p": [
+      25.0,
+      5.0
+     ],
+     "q": [
+      25.0,
+      15.0
+     ]
+    },
+    "cap_b": {
+     "type": "line",
+     "p": [
+      25.0,
+      15.0
+     ],
+     "q": [
+      5.0,
+      15.0
+     ]
+    },
+    "cap_l": {
+     "type": "line",
+     "p": [
+      5.0,
+      15.0
+     ],
+     "q": [
+      5.0,
+      5.0
+     ]
+    },
+    "cap_c1": {
+     "type": "circle",
+     "c": [
+      10.0,
+      10.0
+     ],
+     "r": 5.0
+    },
+    "cap_c2": {
+     "type": "circle",
+     "c": [
+      20.0,
+      10.0
+     ],
+     "r": 5.0
+    },
+    "cap_c3": {
+     "type": "circle",
+     "c": [
+      20.0,
+      10.0
+     ],
+     "r": 5.0
+    },
+    "cap_c4": {
+     "type": "circle",
+     "c": [
+      10.0,
+      10.0
+     ],
+     "r": 5.0
+    }
+   },
+   "points": {
+    "free": {
+     "at": [
+      14.0,
+      -2.0
+     ]
+    },
+    "on1": {
+     "on": "O",
+     "near": [
+      90.0,
+      50.0
+     ]
+    },
+    "x1": {
+     "a": "O",
+     "b": "ax",
+     "near": [
+      50.0,
+      20.0
+     ]
+    },
+    "x2": {
+     "a": "O",
+     "b": "ax",
+     "near": [
+      50.0,
+      80.0
+     ]
+    },
+    "x3": {
+     "a": "Oi",
+     "b": "ax",
+     "near": [
+      50.0,
+      28.0
+     ]
+    },
+    "x4": {
+     "a": "Oi",
+     "b": "ax",
+     "near": [
+      50.0,
+      72.0
+     ]
+    },
+    "r1_a1": {
+     "a": "r1_t",
+     "b": "r1_c1",
+     "near": [
+      24.0,
+      60.0
+     ]
+    },
+    "r1_a2": {
+     "a": "r1_t",
+     "b": "r1_c2",
+     "near": [
+      36.0,
+      60.0
+     ]
+    },
+    "r1_a3": {
+     "a": "r1_r",
+     "b": "r1_c2",
+     "near": [
+      40.0,
+      64.0
+     ]
+    },
+    "r1_a4": {
+     "a": "r1_r",
+     "b": "r1_c3",
+     "near": [
+      40.0,
+      86.0
+     ]
+    },
+    "r1_a5": {
+     "a": "r1_b",
+     "b": "r1_c3",
+     "near": [
+      36.0,
+      90.0
+     ]
+    },
+    "r1_a6": {
+     "a": "r1_b",
+     "b": "r1_c4",
+     "near": [
+      24.0,
+      90.0
+     ]
+    },
+    "r1_a7": {
+     "a": "r1_l",
+     "b": "r1_c4",
+     "near": [
+      20.0,
+      86.0
+     ]
+    },
+    "r1_a8": {
+     "a": "r1_l",
+     "b": "r1_c1",
+     "near": [
+      20.0,
+      64.0
+     ]
+    },
+    "r2_p1": {
+     "a": "r2_l",
+     "b": "r2_t",
+     "near": [
+      60.0,
+      60.0
+     ]
+    },
+    "r2_p2": {
+     "a": "r2_t",
+     "b": "r2_r",
+     "near": [
+      80.0,
+      60.0
+     ]
+    },
+    "r2_p3": {
+     "a": "r2_r",
+     "b": "r2_b",
+     "near": [
+      80.0,
+      70.0
+     ]
+    },
+    "r2_p4": {
+     "a": "r2_b",
+     "b": "r2_l",
+     "near": [
+      60.0,
+      70.0
+     ]
+    },
+    "cap_a1": {
+     "a": "cap_t",
+     "b": "cap_c1",
+     "near": [
+      10.0,
+      5.0
+     ]
+    },
+    "cap_a2": {
+     "a": "cap_t",
+     "b": "cap_c2",
+     "near": [
+      20.0,
+      5.0
+     ]
+    },
+    "cap_a4": {
+     "a": "cap_r",
+     "b": "cap_c3",
+     "near": [
+      25.0,
+      10.0
+     ]
+    },
+    "cap_a5": {
+     "a": "cap_b",
+     "b": "cap_c3",
+     "near": [
+      20.0,
+      15.0
+     ]
+    },
+    "cap_a6": {
+     "a": "cap_b",
+     "b": "cap_c4",
+     "near": [
+      10.0,
+      15.0
+     ]
+    },
+    "cap_a8": {
+     "a": "cap_l",
+     "b": "cap_c1",
+     "near": [
+      5.0,
+      10.0
+     ]
+    }
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "op": "cut",
+     "path": [
+      [
+       "r1_a1",
+       "r1_t",
+       null
+      ],
+      [
+       "r1_a2",
+       "r1_c2",
+       "cw"
+      ],
+      [
+       "r1_a3",
+       "r1_r",
+       null
+      ],
+      [
+       "r1_a4",
+       "r1_c3",
+       "cw"
+      ],
+      [
+       "r1_a5",
+       "r1_b",
+       null
+      ],
+      [
+       "r1_a6",
+       "r1_c4",
+       "cw"
+      ],
+      [
+       "r1_a7",
+       "r1_l",
+       null
+      ],
+      [
+       "r1_a8",
+       "r1_c1",
+       "cw"
+      ]
+     ]
+    },
+    {
+     "id": "r2",
+     "op": "add",
+     "path": [
+      [
+       "r2_p1",
+       "r2_t",
+       null
+      ],
+      [
+       "r2_p2",
+       "r2_r",
+       null
+      ],
+      [
+       "r2_p3",
+       "r2_b",
+       null
+      ],
+      [
+       "r2_p4",
+       "r2_l",
+       null
+      ]
+     ]
+    },
+    {
+     "id": "ring_m",
+     "op": "add",
+     "copy": {
+      "of": "ring",
+      "xf": {
+       "kind": "mirror",
+       "about": "ax"
+      },
+      "suffix": "_m",
+      "flip": true
+     }
+    },
+    {
+     "id": "dot_r1",
+     "op": "add",
+     "copy": {
+      "of": "dot",
+      "xf": {
+       "kind": "rotate",
+       "c": [
+        50.0,
+        50.0
+       ],
+       "deg": 90.0
+      },
+      "suffix": "_r1",
+      "flip": false
+     }
+    },
+    {
+     "id": "dot_r2",
+     "op": "add",
+     "copy": {
+      "of": "dot",
+      "xf": {
+       "kind": "rotate",
+       "c": [
+        50.0,
+        50.0
+       ],
+       "deg": 180.0
+      },
+      "suffix": "_r2",
+      "flip": false
+     }
+    },
+    {
+     "id": "dot_r3",
+     "op": "add",
+     "copy": {
+      "of": "dot",
+      "xf": {
+       "kind": "rotate",
+       "c": [
+        50.0,
+        50.0
+       ],
+       "deg": 270.0
+      },
+      "suffix": "_r3",
+      "flip": false
+     }
+    },
+    {
+     "id": "r2_dn1",
+     "op": "add",
+     "copy": {
+      "of": "r2",
+      "xf": {
+       "kind": "translate",
+       "d": [
+        0.0,
+        12.0
+       ]
+      },
+      "suffix": "_dn1",
+      "flip": false
+     }
+    },
+    {
+     "id": "r2_dn2",
+     "op": "add",
+     "copy": {
+      "of": "r2",
+      "xf": {
+       "kind": "translate",
+       "d": [
+        0.0,
+        24.0
+       ]
+      },
+      "suffix": "_dn2",
+      "flip": false
+     }
+    },
+    {
+     "id": "dot",
+     "op": "add",
+     "circle": "T"
+    },
+    {
+     "id": "ring",
+     "op": "add",
+     "path": [
+      [
+       "x1",
+       "O",
+       "cw"
+      ],
+      [
+       "x2",
+       "ax",
+       null
+      ],
+      [
+       "x4",
+       "Oi",
+       "ccw"
+      ],
+      [
+       "x3",
+       "ax",
+       null
+      ]
+     ]
+    }
+   ],
+   "acks": [
+    {
+     "at": [
+      40.0,
+      40.0
+     ],
+     "note": "deliberate taper"
+    }
+   ]
+  },
+  "output": [
+   "O: circle centre 50,50 r=30",
+   "I: circle centre 80,50 r=30",
+   "T: circle centre 20,14.17 r=10.83",
+   "ax: line through 50,0 and 50,100",
+   "h: line through 0,50 and 1,50",
+   "d: line through 10,90 and -20,-30",
+   "Oi: circle centre 50,50 r=22, offset -8 from O",
+   "hu: line through 0,56 and 1,56, offset 6 from h",
+   "F: circle centre 74.98,51 r=5, tangent to O and hu; 8 solutions, centres: 27.55,61 72.45,61 25.02,51 74.98,51 16.77,61 83.23,61 15.01,51 84.99,51",
+   "tg: line touching T at 22.04,24.81 and O at 44.36,20.53",
+   "free: 12.5,-3",
+   "on1: 80,50",
+   "x1: 50,20",
+   "x2: 50,80",
+   "x3: 50,28",
+   "x4: 50,72",
+   "ring: add, 4 edges",
+   "dot: add, 2 edges",
+   "r1: rounded rectangle 20 x 30, radius 4 (cut); guides r1_t/_r/_b/_l, corners r1_c1.._c4",
+   "r2: rectangle 20 x 10 (add); guides r2_t/_r/_b/_l",
+   "cap: rounded rectangle 20 x 10, radius 5 (add); guides cap_t/_r/_b/_l, corners cap_c1.._c4",
+   "made ring_m (live: they follow every edit of the originals, path edits included)",
+   "made dot_r1 dot_r2 dot_r3 (live: they follow every edit of the originals, path edits included)",
+   "made r2_dn1 r2_dn2 (live: they follow every edit of the originals, path edits included)",
+   "O updated",
+   "h updated",
+   "free updated",
+   "ring updated",
+   "moved 2 item(s) by 1,2",
+   "acknowledged thin part/gap near 40,40",
+   "paint order: r1(cut) r2(add) cap(add) ring_m(add) dot_r1(add) dot_r2(add) dot_r3(add) r2_dn1(add) r2_dn2(add) dot(add) ring(add)",
+   "removed cap"
+  ],
+  "problems": [
+   "shape ring_m: it copies ring, which does not exist (or is painted later)",
+   "shape dot_r1: it copies dot, which does not exist (or is painted later)",
+   "shape dot_r2: it copies dot, which does not exist (or is painted later)",
+   "shape dot_r3: it copies dot, which does not exist (or is painted later)"
+  ]
+ }
+}

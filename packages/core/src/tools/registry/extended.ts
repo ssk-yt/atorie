@@ -36,6 +36,7 @@ import {
   searchIconsTool,
   setBehaviour
 } from '#core/tools/create'
+import { geoApply, geoNew, geoQuery, geoSVG } from '#core/tools/geo-logo'
 import {
   setBlend,
   setConstraints,
@@ -198,6 +199,11 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   exportSVG,
   exportPDF,
   exportImage,
+  // Geometric logos (fork, docs/03 §1.6)
+  geoNew,
+  geoApply,
+  geoQuery,
+  geoSVG,
   // Analyze & diff
   analyzeColors,
   analyzeTypography,
