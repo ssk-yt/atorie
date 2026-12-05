@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import * as Y from 'yjs'
 
-import type { ThreadRecord } from '@open-pencil/threads/protocol'
+import type { AgentDef, ThreadRecord } from '@open-pencil/threads/protocol'
 
 import { importThreadsSnapshot, snapshotOf } from '@/app/threads/live/file'
 import { threadsRoom, type ThreadsRoom } from '@/app/threads/live/room'
@@ -83,6 +83,31 @@ describe('the bundled agents of a shared document (07 §10 7-7, C-8)', () => {
     settleAgents(elsewhere)
     expect(names(elsewhere)).toEqual(names(first))
     expect(names(elsewhere)).not.toContain('critic')
+  })
+
+  test('a file’s copy carries what the document adds to its agents (issue #5)', async () => {
+    const first = await room()
+    settleAgents(first)
+    const designer = first.agents().find((agent) => agent.name === 'designer')
+    if (!designer) throw new Error('no designer')
+    first.setAgentPrompt(designer.id, 'Keep it calm.')
+    const elsewhere = await room()
+    elsewhere.setAgentPrompt('a_00000001', 'Its own.')
+    importThreadsSnapshot(elsewhere, {
+      ...snapshotOf(first),
+      prompts: { ...first.agentPrompts(), a_00000001: 'The file’s.' }
+    })
+    expect(elsewhere.agentPrompt(designer.id)).toBe('Keep it calm.')
+    // One the document added itself stays.
+    expect(elsewhere.agentPrompt('a_00000001')).toBe('Its own.')
+  })
+
+  test('a document given the bundled agents once never gets more', async () => {
+    const opened = await room()
+    opened.markTemplatesGiven(1)
+    opened.putAgent(templateAgents()[0] as AgentDef)
+    settleAgents(opened)
+    expect(names(opened)).toEqual([templateAgents()[0]?.name])
   })
 })
 

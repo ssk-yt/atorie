@@ -61,6 +61,7 @@ import AppShell from '@/components/shell/AppShell.vue'
 import AppToaster from '@/components/shell/AppToaster.vue'
 import AgentEditor from '@/components/threads/AgentEditor.vue'
 import AgentPromptDialog from '@/components/threads/AgentPromptDialog.vue'
+import MissingAgentsDialog from '@/components/threads/MissingAgentsDialog.vue'
 import VoiceCallAudio from '@/components/voice-call/VoiceCallAudio.vue'
 
 const { updates, locale } = useI18n()
@@ -145,6 +146,7 @@ onMounted(() => {
         <template v-if="threadsEnabled">
           <AgentEditor />
           <AgentPromptDialog />
+          <MissingAgentsDialog />
         </template>
         <ReportDialogHost />
         <AppToaster />

@@ -5,12 +5,10 @@ import type { AgentDef } from '@open-pencil/threads/protocol'
 
 /*
  * The agents every document starts with (04 §1.8): the demo's roster, each with its role, color,
- * abilities, and skills. A document made before one of them existed gets it once, by name
- * (`AGENT_TEMPLATES_VERSION`); one a person removed later stays removed.
+ * abilities, and skills. A document gets them once, when it is first given agents; one a person
+ * removed stays removed. Templates added later never reach a document given them before (issue
+ * #5): agents are the workspace's now, and a file keeps a copy of those it uses.
  */
-
-/** Bumped when templates are added, so documents that predate them get the new ones once. */
-export const AGENT_TEMPLATES_VERSION = 2
 
 type Template = Pick<
   AgentDef,

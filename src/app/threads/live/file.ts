@@ -19,7 +19,6 @@ import { getTabsSnapshot } from '@/app/tabs'
 
 import { keepsThreadsCopy, ownsCloudDocument, type ThreadsDocumentStore } from './access'
 import type { ThreadsRoom } from './room'
-import { AGENT_TEMPLATES_VERSION } from './templates'
 
 /** How the threads travel inside the file (06 §2.3): one JSON value on the DOCUMENT node. */
 const threadsSnapshotSchema = v.object({
@@ -31,7 +30,9 @@ const threadsSnapshotSchema = v.object({
   /** Lines taken back, so a machine that still has them drops them too. */
   removed: v.optional(v.array(v.string())),
   /** The version of the bundled agents the document was given, so a removed one stays removed. */
-  templates: v.optional(v.number())
+  templates: v.optional(v.number()),
+  /** What the document adds to its agents' instructions, by agent ID (issue #5, fork). */
+  prompts: v.optional(v.record(v.string(), v.string()))
 })
 export type ThreadsSnapshot = v.InferOutput<typeof threadsSnapshotSchema>
 
@@ -59,7 +60,8 @@ export function snapshotOf(room: ThreadsRoom): ThreadsSnapshot {
     agents: room.agents(),
     runs: threads.flatMap((thread) => room.runs(thread.id)),
     removed: room.removedLines(),
-    templates: room.templatesGiven()
+    templates: room.templatesGiven(),
+    prompts: room.agentPrompts()
   }
 }
 
@@ -78,11 +80,19 @@ export function threadsSnapshotIn(graph: SceneGraph): ThreadsSnapshot | null {
   return readPluginData(root?.pluginData, threadsSnapshotField) ?? null
 }
 
+/** What the file adds to its agents' instructions, where the document has not added its own. */
+function importPrompts(room: ThreadsRoom, snapshot: ThreadsSnapshot) {
+  for (const [agentId, prompt] of Object.entries(snapshot.prompts ?? {}))
+    if (!room.agentPrompt(agentId)) room.setAgentPrompt(agentId, prompt)
+}
+
 /** Brings a snapshot of threads into `room`, as a file's copy comes in. */
 export function importThreadsSnapshot(room: ThreadsRoom, snapshot: ThreadsSnapshot) {
   room.doc.transact(() => {
-    // A copy from before it said so was given them all: its agents are the document's.
-    room.markTemplatesGiven(snapshot.templates ?? AGENT_TEMPLATES_VERSION)
+    // A copy from before it said so was given them all: its agents are the document's, and it
+    // gets no more (`giveTemplates`).
+    room.markTemplatesGiven(snapshot.templates ?? 1)
+    importPrompts(room, snapshot)
     const used = new Set([...room.threads(), ...snapshot.threads].map((thread) => thread.agent))
     for (const agent of snapshot.agents) {
       if (room.agent(agent.id)) continue

@@ -72,6 +72,14 @@ export interface ThreadsRoom {
   /** The document's thread rules (04 §1.1), with the defaults for any not set yet. */
   config(): ThreadConfig
   putConfig(config: ThreadConfig): void
+  /** Every agent the document adds instructions to, by agent ID (issue #5). */
+  agentPrompts(): Record<string, string>
+  /**
+   * The names of agents its threads ran as that someone chose not to add to the workspace the
+   * document is in now (`missing-agents.ts`): nobody is asked about them again.
+   */
+  declinedAgents(): string[]
+  declineAgents(names: string[]): void
   /** The version of the bundled agents the document was given (`templates.ts`), 0 for none. */
   templatesGiven(): number
   markTemplatesGiven(version: number): void
@@ -114,6 +122,8 @@ const TEMPLATES_KEY = 'agentTemplates'
 const HOME_KEY = 'home'
 /** Where the document keeps what it adds to each agent's instructions, by agent ID. */
 const PROMPTS_KEY = 'agentPrompts'
+/** Where the document keeps the agents someone chose not to add to its workspace, by name. */
+const DECLINED_KEY = 'agentsDeclined'
 
 function valid<T extends v.GenericSchema>(schema: T, value: unknown): v.InferOutput<T> | null {
   const parsed = v.safeParse(schema, value)
@@ -276,6 +286,22 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
         for (const [key, value] of Object.entries(next))
           if (config.get(key) !== value) config.set(key, value)
       })
+    },
+    agentPrompts() {
+      const prompts = config.get(PROMPTS_KEY)
+      return Object.fromEntries(
+        Object.entries(isRecord(prompts) ? prompts : {}).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string'
+        )
+      )
+    },
+    declinedAgents() {
+      const names = config.get(DECLINED_KEY)
+      return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : []
+    },
+    declineAgents(names) {
+      const kept = new Set([...room.declinedAgents(), ...names])
+      if (kept.size > room.declinedAgents().length) config.set(DECLINED_KEY, [...kept])
     },
     templatesGiven() {
       const given = config.get(TEMPLATES_KEY)

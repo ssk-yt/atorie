@@ -1,8 +1,9 @@
 import { SECOND_MS, sleep } from '@open-pencil/std/timing'
 import { currentSkillId, type AgentDef } from '@open-pencil/threads/protocol'
 
+import { offerMissingAgents } from './missing-agents'
 import type { ThreadsRoom } from './room'
-import { AGENT_TEMPLATES_VERSION, templateAgentId, templateAgents } from './templates'
+import { templateAgentId, templateAgents } from './templates'
 
 /*
  * The agents a document has (04 §1.8), settled once its own threads are in: those of a Cloud
@@ -16,9 +17,11 @@ import { AGENT_TEMPLATES_VERSION, templateAgentId, templateAgents } from './temp
  * changed is touched; then merges agents that share a name into one.
  */
 export function settleAgents(room: ThreadsRoom): void {
-  // A workspace's agents are its own to give (`workspace-agents.ts`): the document's stay as kept.
+  // A workspace's agents are its own to give (`workspace-agents.ts`): the document's stay as kept,
+  // and someone who may add to them is asked about those its threads ran as that it lacks.
   if (room.sharesAgents()) {
     waiting(room).done()
+    offerMissingAgents(room)
     return
   }
   room.doc.transact(() => {
@@ -67,14 +70,17 @@ function renameSkills(room: ThreadsRoom) {
   }
 }
 
+/** The mark a document given the bundled agents carries; one given them once never gets more. */
+const TEMPLATES_GIVEN = 1
+
 function giveTemplates(room: ThreadsRoom) {
-  if (room.templatesGiven() >= AGENT_TEMPLATES_VERSION) return
+  if (room.templatesGiven() >= TEMPLATES_GIVEN) return
   const agents = room.agents()
   const names = new Set(agents.map((agent) => agent.name))
   const ids = new Set(agents.map((agent) => agent.id))
   for (const agent of templateAgents())
     if (!names.has(agent.name) && !ids.has(agent.id)) room.putAgent(agent)
-  room.markTemplatesGiven(AGENT_TEMPLATES_VERSION)
+  room.markTemplatesGiven(TEMPLATES_GIVEN)
 }
 
 /**
