@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
  *   tools/dev/atorie-cloud/copy-from-asus.sh --workspace <id> --user <id> [--write]
  */
 import { S3Client, SQL } from 'bun'
+import { uniq } from 'es-toolkit'
 
 const { values } = parseArgs({
   options: {
@@ -67,7 +68,7 @@ const versions = await asus`
 const revisionIds = revisions.map((row: { id: string }) => row.id)
 const revisionImages = await asus`
   select * from revision_image where revision_id in ${asus(revisionIds)}`
-const checksums = [...new Set(revisionImages.map((row: { checksum: string }) => row.checksum))]
+const checksums = uniq(revisionImages.map((row: { checksum: string }) => row.checksum))
 const images = checksums.length
   ? await asus`select * from workspace_image where checksum in ${asus(checksums)}`
   : []
