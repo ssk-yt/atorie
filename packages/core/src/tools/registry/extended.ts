@@ -36,7 +36,15 @@ import {
   searchIconsTool,
   setBehaviour
 } from '#core/tools/create'
-import { geoApply, geoNew, geoQuery, geoSVG } from '#core/tools/geo-logo'
+import {
+  geoApply,
+  geoBand,
+  geoLint,
+  geoNew,
+  geoPreview,
+  geoQuery,
+  geoSVG
+} from '#core/tools/geo-logo'
 import {
   setBlend,
   setConstraints,
@@ -203,7 +211,10 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   geoNew,
   geoApply,
   geoQuery,
+  geoLint,
+  geoPreview,
   geoSVG,
+  geoBand,
   // Analyze & diff
   analyzeColors,
   analyzeTypography,

@@ -1,9 +1,12 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { runTool, setupToolTest } from '#core-tests/helpers/tools'
+import { toUint8Array } from 'js-base64'
 
 import { createEditor } from '@open-pencil/core'
+import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
+import { createCanvasKitRasterCodec } from '@open-pencil/core/io/formats/raster'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { parseColor } from '@open-pencil/scene-graph/color'
 import { readGeoConstruction } from '@open-pencil/scene-graph/geo-logo'
@@ -35,6 +38,12 @@ shape bowl --circle bo
 shape counter --circle bi --op cut
 shape stem --path "s1 top s2 sr s3 base s4 sl"
 `
+
+let codec: ReturnType<typeof createCanvasKitRasterCodec>
+
+beforeAll(async () => {
+  codec = createCanvasKitRasterCodec(await getCanvasKit())
+})
 
 async function logo() {
   const { graph, figma } = setupToolTest()
@@ -181,5 +190,88 @@ describe('geometric logo tools (docs/03 §1.6)', () => {
     expect(await runTool(figma, 'geo_query', { frame_id: frame.id, query: 'show' })).toEqual({
       error: `Node "${frame.id}" (${frame.name}) is not a logo frame; make one with geo_new`
     })
+  })
+
+  test('geo_lint reviews the construction, each finding at a place', async () => {
+    const { figma, id } = await logo()
+    await runTool(figma, 'geo_apply', {
+      frame_id: id,
+      commands: `${ARIA}\npoint tip 16,81`
+    })
+    expect(await runTool(figma, 'geo_lint', { frame_id: id })).toMatchObject({
+      findings: [],
+      summary: { shapes: 3, arcs: 4, lines: 4, circles: 2, findings: 0 }
+    })
+    await runTool(figma, 'geo_apply', {
+      frame_id: id,
+      commands: 'point t2 26,81\nshape tail --path "tip - s4 - t2 -"'
+    })
+    // A thin sliver of a tail: two free points, and ink and a gap too thin to last.
+    const report = await runTool(figma, 'geo_lint', { frame_id: id })
+    const findings =
+      report && typeof report === 'object' && 'findings' in report && Array.isArray(report.findings)
+        ? report.findings
+        : []
+    expect(findings.filter((f) => f.kind === 'free-point')).toEqual([
+      { kind: 'free-point', at: [16, 81], text: 'tip at 16,81' },
+      { kind: 'free-point', at: [26, 81], text: 't2 at 26,81' }
+    ])
+    expect(findings.map((f) => f.kind)).toContain('thin-part')
+    expect(report).toMatchObject({
+      advice: { 'free-point': expect.stringContaining('bare coordinates') }
+    })
+  })
+
+  test('geo_preview returns one image of the mark at every size it is judged at', async () => {
+    const { figma, id } = await logo()
+    await runTool(figma, 'geo_apply', { frame_id: id, commands: ARIA })
+    expect(await runTool(figma, 'geo_preview', { frame_id: id })).toEqual({
+      error: 'Image preview is not available in this environment'
+    })
+    figma.rasterCodec = codec
+    const preview = await runTool(figma, 'geo_preview', { frame_id: id })
+    expect(preview).toMatchObject({
+      mimeType: 'image/png',
+      width: 1200,
+      height: 650
+    })
+    const base64 =
+      preview && typeof preview === 'object' && 'base64' in preview ? String(preview.base64) : ''
+    const image = codec.decode(toUint8Array(base64))
+    const pixel = (x: number, y: number) => {
+      const i = ((image?.width ?? 0) * y + x) * 4
+      return Array.from(image?.data.subarray(i, i + 3) ?? [])
+    }
+    // The bowl's ink in the large view, its counter white, and the stem white on the reversed panel.
+    expect(pixel(120, 140)).toEqual([0x1d, 0x1b, 0x16])
+    expect(pixel(185, 190)).toEqual([255, 255, 255])
+    const empty = madeId(await runTool(figma, 'geo_new', { x: 400, y: 0 }))
+    expect(await runTool(figma, 'geo_preview', { frame_id: empty })).toEqual({
+      error: 'The construction has no ink yet: add a shape with geo_apply'
+    })
+  })
+
+  test('geo_band returns a closed band, and says why a path is not one it takes', async () => {
+    const { figma } = setupToolTest()
+    const band = await runTool(figma, 'geo_band', {
+      path: 'M0 0L100 0',
+      width: 10,
+      taper: 'both'
+    })
+    expect(band).toMatchObject({
+      d: expect.stringMatching(/^M0 0C.*Z$/),
+      pieces: 6
+    })
+    expect(await runTool(figma, 'geo_band', { path: 'm0 0l10 0', width: 2 })).toEqual({
+      error: 'only absolute M, C and L are supported'
+    })
+    // taper_len is a share of the curve's length.
+    await expect(
+      runTool(figma, 'geo_band', {
+        path: 'M0 0L1 0',
+        width: 1,
+        taper_len: 1.5
+      })
+    ).rejects.toThrow('Expected <=1 but received 1.5')
   })
 })
