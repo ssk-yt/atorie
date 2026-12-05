@@ -26,7 +26,13 @@ const TEMPLATES: Template[] = [
     model: 'opus',
     effort: 'medium',
     abilities: [...EDITS, 'codeLayers'],
-    skills: ['atorie/review', 'atorie/comment-triage', 'atorie/animate', 'atorie/geometric-logo'],
+    skills: [
+      'atorie/review',
+      'atorie/comment-triage',
+      'atorie/animate',
+      'atorie/geometric-logo',
+      'atorie/silhouette-logo'
+    ],
     instructions:
       'あなたはプロダクトデザイナーです。頼まれたレイヤーを、OpenPencil のツールで直接編集してください。既存のコンポーネントと変数を優先し、余白は 4px 刻みでそろえます。変更したら必ずスクリーンショットで確かめます。'
   },

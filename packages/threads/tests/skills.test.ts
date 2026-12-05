@@ -11,7 +11,8 @@ describe('bundled skills', () => {
       'atorie/comment-triage',
       'atorie/delegate',
       'atorie/geometric-logo',
-      'atorie/review'
+      'atorie/review',
+      'atorie/silhouette-logo'
     ])
     for (const skill of skills) {
       expect(skill.description.length).toBeGreaterThan(20)

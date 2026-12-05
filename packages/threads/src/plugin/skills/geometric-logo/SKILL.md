@@ -1,63 +1,122 @@
 ---
 name: geometric-logo
-description: Make a geometric logo mark from circle arcs and straight lines only, built on one idea and one proportion, as flat filled shapes, shape first and color last. Use when asked for a logo, a mark, a symbol, or an initial monogram; not for realistic or hand-drawn illustration.
+description: Build a lettermark, monogram, app icon or abstract symbol exactly from circles and straight lines with the geo_ tools — one stroke weight, tangent joins, exact symmetry, optical correction. Use when asked for a logo, icon or mark that is a letter, initials or an abstract/geometric symbol. For animals, people and other organic subjects use silhouette-logo instead.
 ---
 
-# Geometric logos
+# Geometric marks: lettermarks, monograms, app icons
 
-A geometric logo is drawn as with a compass and a ruler: every edge is part of a circle or a
-straight line, and each curve can say which circle it comes from. Nothing is freehand.
+Every edge is part of a circle or a straight line, and every curve can name its circle. You
+build the construction with `geo_apply`; the mark and its `Construction` guides are redrawn on
+the canvas from it after every call. Quality comes from exact geometry, one stroke weight, true
+symmetry and optical correction.
 
-## How to think
+Work in two phases. Unless the person has already chosen a direction, you are in **candidates**.
 
-1. **Only arcs and lines.** Build every outline from circles, arcs of circles, and straight
-   lines. Each curve belongs to a circle you can name: its center and its radius.
-2. **Start from one idea**, and let it run through the whole mark. For example:
-   - cut the shape out of a single arch;
-   - overlap circles of one size, so every curve matches;
-   - replace a letter's skeleton with circles and lines.
-3. **Reduce the motif to its one decisive point.** Do not draw the animal or the object; choose
-   its most telling part or movement. Fur, faces, and other detail become planes and cuts.
-4. **Show it with planes**, not lines: flat filled shapes put together. The gaps between them,
-   the cuts, are part of the form.
-5. **Fix the proportion first.** Choose the frame the mark must fit before you draw: a golden
-   rectangle (1 : 1.618), √2 (1 : 1.414), or a square (1 : 1). Without one asked for, choose the
-   one that suits the form. The finished mark fits that frame exactly.
-6. **Shape first, color last.** Work in one flat color until the form is settled; add color after.
+- **Candidates**: 3 or 4 different ideas, each built cleanly but quickly, side by side. Then stop
+  and let the person choose.
+- **Refine**: take the chosen candidate to a finished mark.
 
-## How to tell it is right
+## The tools
 
-- The curves' radii and centers repeat: a few radii, centers on the grid or on each other.
-- The angles repeat: 45°, 60°, 90°, or one angle used throughout.
-- The gaps and the widths of the planes keep one relation, such as the same width, or half.
+- `geo_new` makes a mark frame with its own field (default 0..100 square). For an app icon the
+  field is the tile.
+- `geo_apply` runs construction commands, one per line, all or nothing. Coordinates: x right,
+  y **down**; `cw`/`ccw` as seen on screen. Positions are `x,y`, a point ID, or `C@DEG` (the point
+  on circle C at that angle; 0 = right, 90 = bottom).
+  - guides: `circle`, `circle3`, `line` (`--angle`), `offset G D`, `fillet G1 G2 R --near`,
+    `tangent A B --near`
+  - points: `point ID G1 G2 --near x,y` (intersection), `point ID G --near x,y` (on a guide)
+  - shapes: `shape ID --path "P1 g1:cw P2 g2 ..." [--op add|cut]`, `shape ID --circle G`,
+    `rect ID POS POS [--radius R]`
+  - `copy SHAPE --mirror LINE | --rotate POS DEG --times N | --translate DX,DY --times N`
+  - `set`, `move`, `rm`, `order`, `ack`
+  `offset`, `fillet`, `tangent`, intersections and copies are live: change a base circle with
+  `set` and everything built on it follows.
+- `geo_query` shows the construction with resolved coordinates, lists intersections and
+  candidate solutions. Use it before placing a point when you are unsure which solution a hint
+  picks.
+- `geo_preview` returns one image: the mark large and reversed, at 96 down to 16 px, and on
+  app-icon tiles from 180 to 29 px, dark and light. **Look at it after every few commands.**
+  With `tile: 'field'` the field itself is the tile, so the mark keeps the size and place you drew
+  it at; without it, the mark is fitted to each tile.
+- `geo_lint` reviews the construction; on constructed geometry every finding is worth acting on.
+- `geo_svg` returns the exact arc-and-line SVG.
 
-## Good for, and not
+## Construction
 
-- Good for: abstract marks, initials of one to three letters, simplified animals and objects.
-- Not for: realistic shading, hand-drawn lines, feathers or hair drawn one by one, characters
-  whose expression is the point. Say so, and suggest a vector illustration instead.
+- **Module.** Keep centres, radii and stroke widths on whole or half units of the field unless a
+  tangency forces otherwise.
+- **One stroke weight.** Decide the stroke width `w` first (an app icon: 10 to 14 units on the
+  100 field; thinner disappears at 29 px). A straight stroke is the band between a line and its
+  `offset` by `w`; a curved stroke is the band between a circle of radius `R` and its `offset` by
+  `-w`. Every stroke uses the same `w`, except for optical corrections; a stroke cut out of a
+  solid is a stroke too.
+- **Curves meet straights tangentially.** A bowl joins a stem where the circle touches the stem's
+  edge line (centre exactly one radius from the line, or build it with `fillet`/`tangent`). A join
+  that is neither tangent nor a clean right angle reads as a mistake.
+- **Terminals** are cut consistently: all perpendicular to the stroke, or all horizontal, or all
+  at one chosen angle.
+- **Symmetry is exact.** Draw one half or one sector and `copy` it. Never draw both halves.
+  A half that touches the axis merges with its mirror into one seamless shape.
+- **Build with overlapping parts.** Add shapes that overlap or touch merge into one silhouette;
+  a letter is easiest as a few overlapping pieces (stem, bowl, arm). Cut shapes remove ink
+  painted before them.
+- **Arc direction.** A wrong `:cw`/`:ccw` runs the edge the long way round and floods the shape:
+  if the preview shows a filled disc where a counter should be, flip that edge.
+- **Pills** are `rect ... --radius` with the radius at half the short side.
+- **Counters** (the white inside a letter) are designed shapes. Keep them open enough for 29 px.
 
-## Making it in the editor
+## Optical correction
 
-1. Make a frame for the mark at the chosen proportion, such as 512 × 512 or 512 × 316 (golden),
-   and inside it a `Construction` frame for the guides.
-2. Draw the guides in `Construction`: the circles with `create_shape` (`ELLIPSE`, its size the
-   diameter, its position the center minus the radius) and the lines with `create_shape` (`LINE`),
-   as thin strokes without fills. Name each after what it is, such as `circle r=128 @ (256,256)`.
-3. Work out the numbers before you draw: centers, radii, and where circles and lines meet.
-   Use exact values from the proportion (for the golden ratio, 1.618034; for √2, 1.414214) and
-   round only the last step, to a whole or half pixel.
-4. Build the planes:
-   - from circles and rectangles combined with `boolean` (`union`, `subtract`, `intersect`,
-     `exclude`; the first layer is the one others are taken from), or
-   - as one outline with `create_vector` and SVG path data that uses only `M`, `L`, `A`, and `Z`,
-     each `A` with the radius of the circle it belongs to.
-   Fill them with one flat color, no stroke.
-5. Look at it with `export_image` at the frame's size, and again small (scale so the mark is 32px
-   and 16px high): it must still read. Check it in black only and white on dark.
-6. When the form holds, hide `Construction` (keep it: it is the mark's reasoning), then add color
-   if asked. Name the layers for what they are.
-7. Report the idea, the proportion, the circles and angles you used, and anything you left out
-   and why; call `set_thread_summary`. Offer `export_svg` of the mark when the person wants a file.
+- Rounds and points overshoot the lines flat forms sit on by 1 to 2% of the height.
+- Horizontal strokes about 90% of `w`.
+- Thin strokes slightly into crowded junctions, or open a small ink trap, for marks used tiny.
+- In an icon tile, place the mark 1 to 2 units above true centre.
 
-Several directions at once: give each its own frame side by side, and keep to it.
+## Idea
+
+A letter set in a circle is not a mark. One idea per candidate, for example:
+
+- the letter built from one continuous stroke or one repeated element (a single radius used
+  several times);
+- negative space: the letter appears in the white between shapes, or a second meaning hides in
+  a counter;
+- the letter fused with the product's meaning (an M whose valley is a mountain pass for a hiking
+  app, an S whose two bowls are a pair of speech balloons for a chat app);
+- radical reduction: the fewest parts that still read as the letter;
+- a container relationship: the letter cut out of, or breaking out of, its tile.
+
+Each candidate is a different idea, not a variation in weight. One may be the "safe" option, a
+purely typographic letter done beautifully; say so.
+
+## App icons
+
+- The field is the tile; do not draw the tile. `geo_preview` with `tile: 'field'` lays the tile
+  under the field, so the size and position you draw are what ships. "Single colour on a dark tile" is the dark row of the
+  preview; the light row is the reversed check.
+- The mark occupies about 55 to 75% of the tile (heavy marks smaller, open marks larger); every
+  part at least 8 units from the edge.
+- It reads at 29 and 40 px: one bold idea, no hairlines, no detail under about 6 units.
+
+## Review
+
+After every few commands, `geo_preview` and `geo_lint`. Judge in this order: reads at 29 and
+40 px; idea clear in one second; strokes visibly equal (check the numbers with `geo_query`);
+joins tangent or decisive; terminals consistent; symmetry exact; optical corrections in place;
+counters breathe. Fix the three weakest things each round.
+
+## Phase: candidates
+
+- One `geo_new` frame per candidate, side by side, named for its idea.
+- 3 to 6 review rounds each: clean construction, reads at 29 px; not yet every optical correction.
+- Report each candidate's idea with honest strengths and weaknesses, call `set_thread_summary`,
+  and stop. The person picks.
+
+## Phase: refine
+
+- Work on the chosen frame (duplicate it first if the person may want to compare).
+- At least eight review rounds, with every optical correction. Stop when two consecutive rounds
+  change nothing visible at 120 px.
+- When the form holds, hide `Construction` (keep it: it is the mark's reasoning). Add colour only
+  if asked. Report the idea, stroke weight, radii and angles used, call `set_thread_summary`, and
+  offer `geo_svg` when the person wants a file.
