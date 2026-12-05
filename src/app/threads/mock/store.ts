@@ -19,6 +19,8 @@ export type MockThreadState =
   | 'active'
   | 'awaitingInput'
   | 'complete'
+  /** Complete, but its last run was stopped partway (fork): shown apart so it is not taken as done. */
+  | 'stopped'
   | 'error'
   | 'readOnly'
   | 'closed'
@@ -1060,6 +1062,7 @@ export const STATE_LABEL: Record<MockThreadState, string> = {
   active: '実行中',
   awaitingInput: '入力待ち',
   complete: '完了',
+  stopped: '停止',
   error: 'エラー',
   readOnly: '読み取り専用',
   closed: '閉じた'

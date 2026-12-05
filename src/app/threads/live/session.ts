@@ -34,7 +34,7 @@ import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { claimThreads, homeOf } from './home'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
 import { keepRoom, keptRoom, leaveClosedRooms, leaveKeptRoom } from './kept-rooms'
-import { ageLabel, costLabel, permissionCode, stateDetail } from './labels'
+import { ageLabel, costLabel, permissionCode, shownState, stateDetail } from './labels'
 import { dropStaleStreams, runnerHealth, runnerOf } from './liveness'
 import { keepLocally, keepPrefsLocally } from './local'
 import { liveModels, loadModels, loadSkills } from './models'
@@ -135,7 +135,7 @@ function project(
     id: record.id,
     agent,
     title: record.title,
-    state: record.state,
+    state: shownState(record, room),
     stateDetail: '',
     anchor: null,
     hop: 0,
@@ -145,7 +145,7 @@ function project(
   }
   thread.agent = agent
   thread.title = record.title
-  thread.state = record.state
+  thread.state = shownState(record, room)
   // Another machine's permission box is answered there only (01 FR-H09): here, whose it is.
   const elsewhere = record.runner && record.runner.peer !== PEER_ID ? record.runner.user : null
   thread.stateDetail =

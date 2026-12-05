@@ -40,6 +40,11 @@ const { state } = defineProps<{ state: MockThreadState }>()
         class="size-3.5 text-muted"
         aria-hidden="true"
       />
+      <icon-lucide-circle-minus
+        v-else-if="state === 'stopped'"
+        class="size-3.5 text-warning"
+        aria-hidden="true"
+      />
       <template v-else-if="state === 'complete'">
         <icon-lucide-circle-check
           v-if="mockUI.markSet === 'A'"

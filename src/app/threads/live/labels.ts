@@ -1,6 +1,9 @@
 import { colorToHex } from '@open-pencil/scene-graph/color'
 import { RUNNER_LOST, type ThreadRecord } from '@open-pencil/threads/protocol'
 
+import type { MockThreadState } from '@/app/threads/mock/store'
+
+import type { ThreadsRoom } from './room'
 import { waitingDetail } from './scheduler'
 
 /* How the live threads word what the Companion and the ledger say. */
@@ -26,6 +29,15 @@ const STATE_DETAIL: Record<ThreadRecord['state'], string> = {
 
 /** Why a thread copied with its document stopped, if it was going (06 §2.5). */
 export const COPIED_REASON = 'copied'
+
+/**
+ * A thread's state as its mark shows it (fork): one whose last run someone stopped is complete in
+ * the shared record, which older apps read, but is shown apart so it is not taken as done.
+ */
+export function shownState(record: ThreadRecord, room: ThreadsRoom | null): MockThreadState {
+  if (record.state !== 'complete') return record.state
+  return room?.runs(record.id).at(-1)?.result === 'interrupted' ? 'stopped' : 'complete'
+}
 
 export function stateDetail(record: ThreadRecord): string {
   const reason = record.stateReason

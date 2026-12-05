@@ -10,6 +10,7 @@ const URGENCY: Record<MockThreadState, number> = {
   active: 2,
   pending: 3,
   complete: 4,
+  stopped: 4,
   readOnly: 5,
   closed: 6
 }
