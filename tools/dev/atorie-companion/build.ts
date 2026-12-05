@@ -7,6 +7,7 @@
 //
 // The build time (an ISO timestamp, `release.sh` gives one) is what the Companion compares with
 // the newest build's to update itself (`packages/threads/src/server/self-update.ts`).
+import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 const [editor, target, outfile, build = ''] = process.argv.slice(2)
@@ -14,6 +15,12 @@ if (!editor || !target || !outfile) {
   console.error('usage: build.ts <editor URL> <bun target> <out file>')
   process.exit(2)
 }
+/** The desktop app's icon when it was generated (`generate:icons --target desktop`), else the site's. */
+function windowsIcon(): string {
+  const desktop = resolve(repo, 'desktop/icons/icon.ico')
+  return existsSync(desktop) ? desktop : resolve(repo, 'public/favicon.ico')
+}
+
 const repo = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], { cwd: import.meta.dir })
   .stdout.toString()
   .trim()
@@ -66,7 +73,23 @@ const result = await Bun.build({
       }
     }
   ],
-  compile: { target, outfile }
+  compile: {
+    target,
+    outfile,
+    // Named and drawn as Atorie's, not as Bun, in Explorer and the Task Manager. Bun writes these
+    // only when it compiles on Windows (the desktop build's CI does); elsewhere it refuses. The
+    // console stays: run on its own, its window is how someone stops it; the desktop app starts it
+    // with none.
+    ...(target.includes('windows') &&
+      process.platform === 'win32' && {
+        windows: {
+          title: 'Atorie Companion',
+          description: 'Atorie Companion',
+          publisher: 'Atorie',
+          icon: windowsIcon()
+        }
+      })
+  }
 })
 for (const log of result.logs) console.error(String(log))
 if (!result.success) process.exit(1)

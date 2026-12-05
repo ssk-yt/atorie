@@ -92,8 +92,10 @@ jobs:
           TARGET: ${{ matrix.target }}
           BUN_TARGET: ${{ matrix.bun }}
           EXE: ${{ matrix.exe }}
+        # The icons first: the Companion takes the app's (build.ts).
         run: |
           bun run build:packages >/dev/null
+          bun run generate:icons --target desktop >/dev/null
           mkdir -p desktop/binaries
           bun tools/dev/atorie-companion/build.ts https://atorie.ssk.yt "$BUN_TARGET" \
             "desktop/binaries/atorie-companion-$TARGET$EXE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
