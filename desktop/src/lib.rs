@@ -166,6 +166,11 @@ pub fn run() {
                 .cloned()
                 .ok_or("the main window is not configured")?;
             let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?
+                // Fork (docs/07 §9.1): WebView2 hands a touchpad pinch to the page, as the
+                // Ctrl+wheel the canvas zooms with, only while its pinch zoom is on, and wry
+                // turns that on with the zoom hotkeys. The editor keeps both off the page
+                // (`useEditorWheelGuard`, `useDesktopZoomKeyGuard`).
+                .zoom_hotkeys_enabled(cfg!(windows))
                 .initialization_script(capabilities.init_script())
                 .on_new_window(system::opener::open_new_window_externally(
                     app.handle().clone(),

@@ -35,6 +35,7 @@ import { useKeyboard } from '@/app/shell/keyboard/use'
 import { useEditorMenu } from '@/app/shell/menu/use'
 import { toast } from '@/app/shell/ui'
 import { useEditorWheelGuard } from '@/app/shell/wheel/use'
+import { useDesktopZoomKeyGuard } from '@/app/shell/wheel/zoom-keys'
 import {
   activeTab,
   createHomeTab,
@@ -67,7 +68,7 @@ import RenameSelectionDialog from '@/components/selection/RenameSelectionDialog.
 import LoadingScreen from '@/components/shell/LoadingScreen.vue'
 import TabBar from '@/components/TabBar.vue'
 import ExportFigDialog from '@/components/threads/ExportFigDialog.vue'
-import { IS_BROWSER } from '@/constants'
+import { IS_BROWSER, IS_TAURI } from '@/constants'
 
 const route = useRoute()
 /**
@@ -190,6 +191,7 @@ exposeAutomationTestRequests()
 syncTabAddress(router, route)
 
 useEditorWheelGuard()
+if (IS_TAURI) useDesktopZoomKeyGuard()
 
 const fileAssociationCleanup = ref<(() => void) | null>(null)
 const roomLinksCleanup = ref<(() => void) | null>(null)
