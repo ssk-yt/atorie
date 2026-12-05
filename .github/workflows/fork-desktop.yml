@@ -87,7 +87,8 @@ jobs:
         with:
           cache-scope: fork-desktop
       # The Companion the app carries and starts (docs/07 §9.1), named as `bundle.externalBin`
-      # wants it, with the target after its name. It takes the editor's MCP server as built.
+      # wants it, with the target after its name. It takes the packages as built, the editor's MCP
+      # server among them.
       - name: Build the Companion
         shell: bash
         env:
@@ -95,7 +96,7 @@ jobs:
           BUN_TARGET: ${{ matrix.bun }}
           EXE: ${{ matrix.exe }}
         run: |
-          (cd packages/mcp && bun run build >/dev/null)
+          bun run build:packages >/dev/null
           mkdir -p desktop/binaries
           bun tools/dev/atorie-companion/build.ts https://atorie.ssk.yt "$BUN_TARGET" \
             "desktop/binaries/atorie-companion-$TARGET$EXE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
