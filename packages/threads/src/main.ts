@@ -129,8 +129,14 @@ function openEditor(url: string) {
     process.stderr.write(`[threads] could not open a browser: ${errorMessage(error)}\n`)
   }
 }
+/**
+ * The Companion the desktop app carries and starts (fork, docs/07 §9.1): the app pairs with it by
+ * reading its token, takes it along when the app updates, and stops it when it quits.
+ */
+const insideDesktop = process.env.ATORIE_COMPANION_IN_DESKTOP === '1'
 // A Companion that started itself after an update keeps the pairing: the editor reconnects.
-if (editorURL && process.env.ATORIE_COMPANION_RESTARTED !== '1') openEditor(editorURL)
+if (editorURL && !insideDesktop && process.env.ATORIE_COMPANION_RESTARTED !== '1')
+  openEditor(editorURL)
 
 /** Stops everything but the process, as quitting and updating both do. */
 const stopAll = async () => {
@@ -142,14 +148,15 @@ const stopAll = async () => {
   store.close()
 }
 // On a person's own machine it keeps itself up to date from the editor's server (fork).
-const stopUpdating = editorURL
-  ? startSelfUpdate({
-      origin: new URL(editorURL).origin,
-      busy: companion.busy,
-      stop: stopAll,
-      log: (line) => process.stderr.write(`${line}\n`)
-    })
-  : () => undefined
+const stopUpdating =
+  editorURL && !insideDesktop
+    ? startSelfUpdate({
+        origin: new URL(editorURL).origin,
+        busy: companion.busy,
+        stop: stopAll,
+        log: (line) => process.stderr.write(`${line}\n`)
+      })
+    : () => undefined
 if (COMPANION_BUILD) process.stderr.write(`[threads] Companion build ${COMPANION_BUILD}\n`)
 
 const shutdown = async () => {
@@ -158,3 +165,8 @@ const shutdown = async () => {
 }
 process.on('SIGINT', () => void shutdown())
 process.on('SIGTERM', () => void shutdown())
+// The desktop app holds the other end of its input: the app gone, even without quitting, it stops.
+if (insideDesktop) {
+  process.stdin.on('end', () => void shutdown())
+  process.stdin.resume()
+}

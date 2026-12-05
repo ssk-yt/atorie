@@ -89,6 +89,7 @@ pub fn run() {
         .manage(launch::PendingCloudLinks::default())
         .invoke_handler(tauri::generate_handler![
             agents::companion::companion_pairing,
+            agents::companion::stop_carried_companion,
             agents::lookup::agent_lookup,
             agents::lookup::agent_workspace,
             files::fig::compress_fig_canvas,
@@ -177,6 +178,9 @@ pub fn run() {
                 ))
                 .build()?;
             fonts::watch::start(app.handle(), &window);
+            // Fork (docs/07 §9.1): Atorie's builds start the Companion they carry.
+            app.manage(agents::companion::CarriedCompanion::default());
+            agents::companion::start_carried(app.handle());
 
             launch::queue_open_paths(app.handle(), args::startup_open_paths());
 
@@ -238,6 +242,7 @@ pub fn run() {
                     .collect();
                 launch::queue_open_paths(_app, paths);
             }
+            tauri::RunEvent::Exit => agents::companion::stop_carried(_app),
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {
                 has_visible_windows: false,

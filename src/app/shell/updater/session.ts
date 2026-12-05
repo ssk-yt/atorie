@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { relaunch } from '@tauri-apps/plugin-process'
 import type { DownloadEvent } from '@tauri-apps/plugin-updater'
@@ -265,17 +266,24 @@ function releaseInfo(update: PendingUpdate): ReleaseInfo {
 }
 
 export function createTauriUpdaterBackend(): UpdaterBackend {
+  const installQuitsApp = navigator.userAgent.includes('Windows')
   return {
     async check() {
       return checkUpdateChannel(resolveUpdateChannel(appPreferences.value.updates.channel))
     },
-    confirmRestart: requestRestartApproval,
+    async confirmRestart() {
+      const approved = await requestRestartApproval()
+      // Fork (docs/07 §9.1): the installer writes over the Companion the app carries, which it
+      // cannot while that runs; builds that carry none have nothing to stop.
+      if (approved && installQuitsApp) await invoke('stop_carried_companion').catch(() => undefined)
+      return approved
+    },
     async relaunch() {
       await relaunch()
     },
     async closeWindow() {
       await getCurrentWindow().close()
     },
-    installQuitsApp: navigator.userAgent.includes('Windows')
+    installQuitsApp
   }
 }

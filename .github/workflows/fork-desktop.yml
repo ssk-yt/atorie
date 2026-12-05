@@ -38,8 +38,8 @@ jobs:
         env:
           PLATFORMS: ${{ inputs.platforms || 'windows' }}
         run: |
-          windows='{"name":"windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc","bundle":"nsis"}'
-          mac='{"name":"mac","runner":"macos-latest","target":"aarch64-apple-darwin","bundle":"app"}'
+          windows='{"name":"windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc","bundle":"nsis","bun":"bun-windows-x64","exe":".exe"}'
+          mac='{"name":"mac","runner":"macos-latest","target":"aarch64-apple-darwin","bundle":"app","bun":"bun-darwin-arm64","exe":""}'
           case "$PLATFORMS" in
             windows) list="$windows" ;;
             mac) list="$mac" ;;
@@ -86,6 +86,19 @@ jobs:
       - uses: ./.github/actions/setup/workspace
         with:
           cache-scope: fork-desktop
+      # The Companion the app carries and starts (docs/07 §9.1), named as `bundle.externalBin`
+      # wants it, with the target after its name. It takes the editor's MCP server as built.
+      - name: Build the Companion
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUN_TARGET: ${{ matrix.bun }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          (cd packages/mcp && bun run build >/dev/null)
+          mkdir -p desktop/binaries
+          bun tools/dev/atorie-companion/build.ts https://atorie.ssk.yt "$BUN_TARGET" \
+            "desktop/binaries/atorie-companion-$TARGET$EXE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
       - name: Build the app
         timeout-minutes: 45
         shell: bash
