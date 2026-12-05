@@ -17,10 +17,17 @@ function* scrollersUnder(event: WheelEvent): Generator<HorizontalScroller> {
   }
 }
 
+/** WebKit's pinch, which it reports as gesture events rather than Ctrl+wheel. */
+const WEBKIT_PINCH_EVENTS = ['gesturestart', 'gesturechange', 'gestureend']
+
 /**
  * Keeps the editor's wheel gestures in the editor: Ctrl or Cmd with the wheel zooms the
  * canvas rather than the page, and a sideways trackpad swipe never goes back or forward in
  * the browser's history.
+ *
+ * Fork: it listens as the events go down, so a window that keeps its wheel to itself (a
+ * thread's, which scrolls its messages) cannot let a pinch zoom the whole page, and it stops
+ * WebKit's pinch the same way, which the canvas only stops over itself.
  */
 export function useEditorWheelGuard(): void {
   useEventListener(
@@ -35,6 +42,12 @@ export function useEditorWheelGuard(): void {
         event.preventDefault()
       }
     },
-    { passive: false }
+    { passive: false, capture: true }
+  )
+  useEventListener(
+    document,
+    WEBKIT_PINCH_EVENTS as Array<keyof DocumentEventMap>,
+    (event: Event) => event.preventDefault(),
+    { passive: false, capture: true }
   )
 }

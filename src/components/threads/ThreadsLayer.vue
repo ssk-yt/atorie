@@ -383,6 +383,15 @@ function forwardWheel(event: WheelEvent) {
   canvasEl.dispatchEvent(new WheelEvent('wheel', event))
 }
 
+/**
+ * A window scrolls its own messages with the wheel, but a pinch (Ctrl or Cmd with the wheel)
+ * zooms the canvas under it, as it does anywhere else on the canvas.
+ */
+function keepWheel(event: WheelEvent) {
+  event.stopPropagation()
+  if (event.ctrlKey || event.metaKey) forwardWheel(event)
+}
+
 /** How far a press on a folded tag moves before it drags the tag rather than opens it. */
 const TAG_DRAG_PX = 4
 
@@ -491,7 +500,7 @@ function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
           <div
             v-if="mockUI.listFor === badge.nodeId"
             class="pointer-events-auto absolute"
-            @wheel.stop
+            @wheel="keepWheel"
             :style="{
               left: `${badge.left + 16}px`,
               top: `${badge.top - 8}px`,
@@ -542,7 +551,7 @@ function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
               :thread="w.thread"
               :focused="mockUI.focused === w.thread.id"
               class="pointer-events-auto absolute top-0 inset-s-0 origin-top-left"
-              @wheel.stop
+              @wheel="keepWheel"
               :style="{ transform: overlayScale(placement.zoom) }"
               data-canvas-obstacle
               @focus-window="focusWindow(w.thread.id, w.nodeId)"
