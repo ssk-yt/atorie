@@ -120,7 +120,7 @@ export function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
     `- Anchor layer IDs: ${record.anchors.length > 0 ? record.anchors.join(', ') : 'none (the whole document)'}`,
     ...(record.page
       ? [
-          `- Page: ${record.page}, where the thread was started. The openpencil tools work on it whatever page the person is looking at; work there unless the person asks for another page. switch_page moves this thread, its later calls and its window, to another page.`
+          `- Page: ${record.page}, where the thread was started. The openpencil tools work on it whatever page the person is looking at; work there unless the person asks for another page. switch_page moves this thread, its later calls and its window, to another page; get_current_page always gives the page the thread is on now, so take its ID from there rather than from this line.`
         ]
       : []),
     '- Edit the document only through the openpencil MCP tools. Never use subagents.',

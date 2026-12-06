@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
+import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
 import { withThreadPage } from '@/app/automation/bridge/handlers'
+import { threadPageFor } from '@/app/threads/live/documents'
 import { threadPageRefusal } from '@/app/threads/live/relay'
 
 const CHAT = '0123456789abcdef'
@@ -60,5 +62,51 @@ describe('start_thread names the page the new thread works on (fork)', () => {
     expect(threadPageRefusal(graph, first.id, [box.id])).toContain(
       `Layers ${box.id} are not on page`
     )
+  })
+})
+
+describe('every thread works on a page of its own (fork)', () => {
+  function record(fields: Partial<ThreadRecord> = {}): ThreadRecord {
+    return {
+      id: 't_0123456789abcdef',
+      agent: 'agent-designer',
+      agentName: 'designer',
+      anchors: [],
+      title: 'Thread',
+      state: 'complete',
+      origin: { kind: 'user', by: 'someone' },
+      cli: 'claude',
+      settings: {},
+      sessions: {},
+      createdBy: 'someone',
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+      ...fields
+    }
+  }
+
+  function pages() {
+    const graph = new SceneGraph()
+    const first = graph.getPages()[0]
+    const second = graph.addPage('Page 2')
+    const box = graph.createNode('RECTANGLE', second.id, { name: 'Box' })
+    return { graph, first, second, box }
+  }
+
+  test('a thread keeps its page, whatever page is shown', () => {
+    const { graph, first, second } = pages()
+    expect(threadPageFor(record({ page: second.id }), graph, first.id)).toBe(second.id)
+  })
+
+  test('a thread without a page takes its first anchor’s page, else the page shown', () => {
+    const { graph, first, second, box } = pages()
+    expect(threadPageFor(record({ anchors: ['gone', box.id] }), graph, first.id)).toBe(second.id)
+    expect(threadPageFor(record(), graph, first.id)).toBe(first.id)
+  })
+
+  test('a thread whose page was deleted is given another', () => {
+    const { graph, first, second } = pages()
+    graph.deleteNode(second.id)
+    expect(threadPageFor(record({ page: second.id }), graph, first.id)).toBe(first.id)
   })
 })

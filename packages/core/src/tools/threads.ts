@@ -62,7 +62,7 @@ export const startThread = defineTool({
       v.string(),
       v.minLength(1),
       v.description(
-        'The page ID the thread works on and its window shows on: your own (from your instructions) or one from list_pages'
+        'The page ID the thread works on and its window shows on: your own, from get_current_page (it follows your switch_page), or one from list_pages'
       )
     ),
     prompt: v.pipe(v.string(), v.minLength(1), v.maxLength(20_000), v.description('What to do')),

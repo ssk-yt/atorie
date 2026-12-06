@@ -1,5 +1,7 @@
+import type { SceneGraph } from '@open-pencil/scene-graph'
 import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
+import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
 import type { EditorStore } from '@/app/editor/active-store'
 import { getTabsSnapshot } from '@/app/tabs/state'
@@ -52,15 +54,32 @@ export function threadChatStore(chat: string | undefined): EditorStore | undefin
 }
 
 /**
- * The page a thread's MCP session works on, by its chat: the page the thread was started on, while
- * it is still in the document. Its calls go there without naming a page, whatever page the person
- * is looking at.
+ * The page a thread works on: its own while the document still has it; else, for a thread from
+ * before threads kept their page or one whose page was deleted, its first anchor's page, else
+ * `shown`, the page the person is looking at.
+ */
+export function threadPageFor(record: ThreadRecord, graph: SceneGraph, shown: string): string {
+  if (record.page && graph.getNode(record.page)?.type === 'CANVAS') return record.page
+  for (const anchor of record.anchors) {
+    const page = graph.getNode(anchor) ? graph.pageOf(anchor) : null
+    if (page) return page
+  }
+  return shown
+}
+
+/**
+ * The page a thread's MCP session works on, by its chat (fork). Its calls go there without naming
+ * a page, whatever page the person is looking at. A thread without a page of its own is given one
+ * at its first call and keeps it, so the person moving between pages never moves its work.
  */
 export function threadChatPage(chat: string | undefined): string | undefined {
   const found = chatThread(chat)
-  if (!found) return undefined
-  const page = found.room.thread(found.threadId)?.page
-  return page && found.store.graph.getNode(page)?.type === 'CANVAS' ? page : undefined
+  const record = found?.room.thread(found.threadId)
+  if (!found || !record) return undefined
+  const page = threadPageFor(record, found.store.graph, found.store.state.currentPageId)
+  if (page !== record.page)
+    found.room.putThread({ ...record, page, updatedAt: new Date().toISOString() })
+  return page
 }
 
 /**
