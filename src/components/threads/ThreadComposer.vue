@@ -33,7 +33,6 @@ import {
 import { refuseAsLocked, send } from '@/app/threads/mock/rewind'
 import {
   mockUI,
-  type MockAttachment,
   type MockCommentRef,
   type MockDraft,
   type MockLayerRef,
@@ -154,26 +153,40 @@ watch(
   }
 )
 
+/** The same file dropped again: same name, size, and time. */
+const sameFile = (a: File, b: File | undefined) =>
+  !!b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
+
+/** `name`, or `name-2`, `name-3`… before its extension, so no two attachments share one. */
+function freeName(name: string, taken: Set<string>): string {
+  if (!taken.has(name)) return name
+  const dot = name.lastIndexOf('.')
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+  let n = 2
+  while (taken.has(`${stem}-${n}${ext}`)) n++
+  return `${stem}-${n}${ext}`
+}
+
 function addFiles(list: FileList | File[] | null | undefined) {
   const files = [...(list ?? [])]
   if (!files.length) return
-  // The file is kept raw: a reactive proxy of a File cannot be read.
-  const added: MockAttachment[] = files.map((file) =>
-    file.type.startsWith('image/')
-      ? {
-          name: file.name || 'image.png',
-          kind: 'image',
-          url: URL.createObjectURL(file),
-          file: markRaw(file)
-        }
-      : { name: file.name, kind: 'file', file: markRaw(file) }
-  )
-  update({
-    attachments: [
-      ...draft.value.attachments,
-      ...added.filter((a) => !draft.value.attachments.some((b) => b.name === a.name))
-    ]
-  })
+  // Every pasted screenshot is called image.png: each takes a name of its own, since a file goes
+  // into the agent's folder by its name. Only the very same file, dropped again, is left out.
+  const attachments = [...draft.value.attachments]
+  const taken = new Set(attachments.map((a) => a.name))
+  for (const file of files) {
+    if (attachments.some((a) => sameFile(file, a.file))) continue
+    const image = file.type.startsWith('image/')
+    const name = freeName(file.name || (image ? 'image.png' : 'file'), taken)
+    taken.add(name)
+    // The file is kept raw: a reactive proxy of a File cannot be read.
+    attachments.push(
+      image
+        ? { name, kind: 'image', url: URL.createObjectURL(file), file: markRaw(file) }
+        : { name, kind: 'file', file: markRaw(file) }
+    )
+  }
+  update({ attachments })
 }
 function onPaste(event: ClipboardEvent) {
   if (event.clipboardData?.files.length) {
