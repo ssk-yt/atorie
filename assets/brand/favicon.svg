@@ -1,14 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="42 44 935 935">
-  <!-- Atorie's mark: one stroke from the pen nib through the loop to the apex and down, and the
-       left leg crossing the bar with a gap. -->
-  <defs>
-    <mask id="bar-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
-      <rect width="1024" height="1024" fill="#fff"/>
-      <path d="M455 183 219.5 830" stroke="#000" stroke-width="168"/>
-      <path d="M40 580H146" stroke="#000" stroke-width="10"/>
-      <circle cx="146" cy="580" r="12" fill="#000"/>
-    </mask>
-  </defs>
-  <path fill="#E8553A" mask="url(#bar-cut)" d="M112 528H790V632H112L52 586V574Z"/>
-  <path fill="none" stroke="#E8553A" stroke-width="104" stroke-linecap="round" stroke-linejoin="round" d="M785 580A130 130 0 1 1 662.8 754.5L455 183 219.5 830"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-2.3 -20.46 234.98 234.98">
+  <!-- Atorie's mark (from the person's atorie.svg, placed in a square): a pen nib, the A, and the
+       loop its right leg runs into. -->
+  <path fill="#E8553A" d="M113.24 8.84L146.42 100L183.02 100C205.85 100 225.07 117.1 227.72 139.78C230.37 162.45 215.61 183.52 193.4 188.79C171.18 194.05 148.54 181.85 140.73 160.39L128.22 126L82.14 126L91.61 100L118.75 100L100.92 51.01L54.64 178.16C52.91 183.3 48.05 187 42.32 187C35.14 187 29.32 181.18 29.32 174C29.32 172.33 29.64 170.74 30.21 169.27L88.6 8.84C90.34 3.7 95.2 0 100.92 0C106.65 0 111.51 3.7 113.24 8.84ZM155.89 126L165.17 151.5C168.46 160.56 178.02 165.71 187.4 163.49C196.78 161.26 203.01 152.37 201.89 142.79C200.77 133.22 192.66 126 183.02 126L155.89 126ZM0 114.5L15.92 126L37.45 126L46.91 100L15.92 100L0 111.5L21.32 111.5C21.84 110.6 22.81 110 23.92 110C25.58 110 26.92 111.34 26.92 113C26.92 114.66 25.58 116 23.92 116C22.81 116 21.84 115.4 21.32 114.5L0 114.5Z"/>
 </svg>
