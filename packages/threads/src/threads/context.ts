@@ -118,6 +118,11 @@ export function instructionsFor(record: ThreadRecord, agent: AgentDef): string {
     `- Thread: ${record.id} (agent: ${agent.name})`,
     '- Document: the one open in OpenPencil; reach it with the openpencil tools (get_current_page, get_selection).',
     `- Anchor layer IDs: ${record.anchors.length > 0 ? record.anchors.join(', ') : 'none (the whole document)'}`,
+    ...(record.page
+      ? [
+          `- Page: ${record.page}, where the thread was started. The openpencil tools work on it whatever page the person is looking at; work there unless the person asks for another page.`
+        ]
+      : []),
     '- Edit the document only through the openpencil MCP tools. Never use subagents.',
     '- Answer in the language the person writes in.',
     '- When you finish, call set_thread_summary with what you did; set state to awaitingInput if the person must answer before you can go on.',

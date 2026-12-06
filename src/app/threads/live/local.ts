@@ -29,6 +29,7 @@ const unsentSchema = v.array(
     agentName: v.string(),
     title: v.string(),
     anchorNodeId: v.optional(v.string()),
+    pageId: v.optional(v.string()),
     createdAt: v.string()
   })
 )
@@ -93,6 +94,7 @@ function unsentThread(entry: Unsent[number]): MockThread {
     stateDetail: '最初の指示を待っています',
     anchor: null,
     anchorNodeId: entry.anchorNodeId,
+    pageId: entry.pageId,
     hop: 0,
     lines: [],
     usage: { tokens: '0', cost: '$0.00' },
@@ -149,6 +151,7 @@ function snapshot(createdAt: Map<string, string>) {
         createdAt: at
       }
       if (thread.anchorNodeId) entry.anchorNodeId = thread.anchorNodeId
+      if (thread.pageId) entry.pageId = thread.pageId
       return entry
     }
   )

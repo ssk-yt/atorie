@@ -240,10 +240,15 @@ watch(
   { immediate: true }
 )
 
+/** Whether a thread's window stands on the page shown: its own page, or any for one without. */
+function onShownPage(thread: MockThread): boolean {
+  return !thread.pageId || thread.pageId === store.state.currentPageId
+}
+
 const windows = computed(() =>
   [...mockUI.openWindows]
     .map((id) => threadById(id))
-    .filter((thread): thread is NonNullable<typeof thread> => !!thread)
+    .filter((thread): thread is NonNullable<typeof thread> => !!thread && onShownPage(thread))
     .map((thread) => {
       const group = windowGroup(thread)
       const offset = mockUI.offsets.get(thread.id) ?? { dx: 24, dy: 0 }

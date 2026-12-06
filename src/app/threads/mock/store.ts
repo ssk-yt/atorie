@@ -128,6 +128,8 @@ export interface MockThread {
   anchor: { section: string; subject: string } | null
   /** A node ID chosen at runtime (threads started from the UI), used instead of `anchor`. */
   anchorNodeId?: string
+  /** The page it was started on (`ThreadRecord.page`): its window shows only there. */
+  pageId?: string
   /** Further layers the thread also anchors to; each shows the thread under its star badge. */
   moreAnchors?: { section: string; subject: string }[]
   /** A child of the subject the agent is touching right now, by name, for the highlight. */
@@ -838,6 +840,7 @@ export function newThread(
     stateDetail: '最初の指示を待っています',
     anchor: null,
     anchorNodeId: anchorNodeId ?? undefined,
+    pageId: getActiveEditorStoreOrNull()?.state.currentPageId,
     hop: 0,
     lines: [],
     usage: { tokens: '0', cost: '$0.00' },
@@ -867,6 +870,11 @@ export function zIndexOf(key: string): number {
 }
 
 export function openThread(id: string) {
+  // A thread's window stands on its own page: opening it from elsewhere goes there (fork).
+  const page = MOCK_THREADS.find((thread) => thread.id === id)?.pageId
+  const store = getActiveEditorStoreOrNull()
+  if (page && store && store.state.currentPageId !== page && store.graph.getNode(page))
+    void store.switchPage(page)
   mockUI.openWindows.add(id)
   mockUI.focused = id
   mockUI.listFor = null

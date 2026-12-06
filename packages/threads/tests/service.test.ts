@@ -45,6 +45,42 @@ describe('thread service', () => {
     expect(record?.sessions.claude?.id).toMatch(/^[0-9a-f-]{36}$/)
   })
 
+  test('keeps the page it was started on, and tells its agent to work there', async () => {
+    const { app, notifications, inputs, service } = setup()
+    await service.create({
+      documentId: DOC,
+      id: ID,
+      agent: AGENT.id,
+      anchors: [],
+      page: '0:5',
+      origin: { kind: 'user', by: 'sskyt' },
+      title: 'Logo',
+      author: 'sskyt',
+      firstMessage: { text: 'Draw a logo' }
+    })
+    await settle(notifications)
+
+    expect(app.threads.get(ID)?.page).toBe('0:5')
+    expect(inputs[0]?.instructions).toContain('- Page: 0:5, where the thread was started.')
+  })
+
+  test('a thread from before pages were kept tells its agent of none', async () => {
+    const { notifications, inputs, service } = setup()
+    await service.create({
+      documentId: DOC,
+      id: ID,
+      agent: AGENT.id,
+      anchors: [],
+      origin: { kind: 'user', by: 'sskyt' },
+      title: 'Logo',
+      author: 'sskyt',
+      firstMessage: { text: 'Draw a logo' }
+    })
+    await settle(notifications)
+
+    expect(inputs[0]?.instructions).not.toContain('- Page:')
+  })
+
   test('resumes from the shared lines on the next message', async () => {
     const { notifications, inputs, service } = setup()
     await service.create({

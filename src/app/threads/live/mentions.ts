@@ -132,6 +132,7 @@ async function startCommentThread(
       id,
       agent: agent.id,
       anchors: layers,
+      page: comment.pageId,
       origin: { kind: 'comment', thread: comment.id, entry: entry.id },
       title,
       author: starter,

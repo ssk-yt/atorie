@@ -84,6 +84,8 @@ async function startThread(room: ThreadsRoom, caller: ThreadRecord, args: unknow
     id,
     agent: agent.id,
     anchors: input.anchors,
+    // A thread an agent starts works on its starter's page.
+    ...(caller.page ? { page: caller.page } : {}),
     origin: { kind: 'thread', thread: caller.id },
     title: input.title ?? firstLine.slice(0, TITLE_LENGTH),
     author: agentNameOf(room, caller),

@@ -141,6 +141,8 @@ export const threadRecordSchema = v.object({
   /** The agent's name when the thread started, shown if the agent is deleted. */
   agentName: shortText(32),
   anchors: v.pipe(v.array(shortText(128)), v.maxLength(64)),
+  /** The page it was started on, where its agent works and its window shows (fork). */
+  page: v.optional(shortText(128)),
   title: shortText(200),
   summary: v.optional(shortText(2000)),
   /**
@@ -357,6 +359,7 @@ export const threadsCreateParamsSchema = v.object({
   id: threadIdSchema,
   agent: agentIdSchema,
   anchors: v.pipe(v.array(shortText(128)), v.maxLength(64)),
+  page: v.optional(shortText(128)),
   origin: threadOriginSchema,
   title: shortText(200),
   author: shortText(128),

@@ -416,6 +416,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         createdAt: now,
         updatedAt: now
       }
+      if (params.page) record.page = params.page
       await channel.request('data.thread.put', { documentId: params.documentId, record })
       const { firstMessage, settings } = params
       const how = { trigger: params.trigger ?? 'user', via: params.via, who }

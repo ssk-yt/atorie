@@ -30,7 +30,7 @@ import {
 } from '@/app/automation/bridge/target'
 import { createAutomationToolHandler } from '@/app/automation/bridge/tool-handlers'
 import type { EditorStore } from '@/app/editor/active-store'
-import { threadChatStore } from '@/app/threads/live/documents'
+import { threadChatPage, threadChatStore } from '@/app/threads/live/documents'
 
 type FigmaFactory = (store: EditorStore, pageId?: string, signal?: AbortSignal) => FigmaAPI
 
@@ -116,11 +116,12 @@ export function createAutomationCommandHandlers(makeFigma: FigmaFactory, files?:
       return response
     }
 
-    const target = resolveAgentTarget(store, rawArgs)
+    const scopedArgs = withThreadPage(rawArgs)
+    const target = resolveAgentTarget(store, scopedArgs)
     // A graph command such as `tree` reads the page it was asked for from its own arguments.
     const commandArgs = commandHandlers[command]
-      ? stripAutomationTargetArgs(rawArgs)
-      : omit(rawArgs, ['document_id'])
+      ? stripAutomationTargetArgs(scopedArgs)
+      : omit(scopedArgs, ['document_id'])
     return handleTargetCommand(target, command, commandArgs, signal)
   }
 
@@ -145,6 +146,20 @@ export class ChatElsewhereError extends Error {
 function sessionOf(args: UnknownRecord): string | undefined {
   const agent = readAgentSession(args.agent)
   return agent?.chat === undefined ? agent?.session : undefined
+}
+
+/**
+ * An Atorie thread's agent works on the page its thread was started on (fork), whatever page the
+ * person is looking at, unless the call names a document or a page.
+ */
+export function withThreadPage(
+  args: UnknownRecord,
+  pageOf: (chat: string | undefined) => string | undefined = threadChatPage
+): UnknownRecord {
+  if (args.page_id !== undefined) return args
+  if (typeof args.document_id === 'string' && args.document_id.length > 0) return args
+  const page = pageOf(readAgentSession(args.agent)?.chat)
+  return page ? { ...args, page_id: page } : args
 }
 
 /**

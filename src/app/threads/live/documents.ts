@@ -52,6 +52,18 @@ export function threadChatStore(chat: string | undefined): EditorStore | undefin
 }
 
 /**
+ * The page a thread's MCP session works on, by its chat: the page the thread was started on, while
+ * it is still in the document. Its calls go there without naming a page, whatever page the person
+ * is looking at.
+ */
+export function threadChatPage(chat: string | undefined): string | undefined {
+  const found = chatThread(chat)
+  if (!found) return undefined
+  const page = found.room.thread(found.threadId)?.page
+  return page && found.store.graph.getNode(page)?.type === 'CANVAS' ? page : undefined
+}
+
+/**
  * The agent a thread's MCP session belongs to, by the chat ID the Companion gives it (the
  * thread's hex), so it shows at work under its own name and color rather than a callsign.
  */

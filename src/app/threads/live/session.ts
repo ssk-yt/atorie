@@ -164,7 +164,7 @@ function project(
     tokens: String(usage.inputTokens + usage.outputTokens),
     cost: costLabel(usage.costUsd)
   }
-  thread.anchorNodeId = record.anchors[0]
+  Object.assign(thread, { anchorNodeId: record.anchors[0], pageId: record.page })
   thread.lines = shown
   thread.runner = runnerOf(record)
   thread.archived = record.archived
@@ -471,6 +471,7 @@ export async function sendLive(
     id: v.parse(threadIdSchema, thread.id),
     agent: agent.id,
     anchors: thread.anchorNodeId ? [thread.anchorNodeId] : [],
+    ...(thread.pageId ? { page: thread.pageId } : {}),
     origin: { kind: 'user', by: author },
     title: thread.title,
     author,
