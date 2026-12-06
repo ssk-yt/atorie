@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="42 44 935 935">
+  <!-- Atorie's mark: one stroke from the pen nib through the loop to the apex and down, and the
+       left leg crossing the bar with a gap. -->
+  <defs>
+    <mask id="bar-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M455 183 219.5 830" stroke="#000" stroke-width="168"/>
+      <path d="M40 580H146" stroke="#000" stroke-width="10"/>
+      <circle cx="146" cy="580" r="12" fill="#000"/>
+    </mask>
+  </defs>
+  <path fill="#E8553A" mask="url(#bar-cut)" d="M112 528H790V632H112L52 586V574Z"/>
+  <path fill="none" stroke="#E8553A" stroke-width="104" stroke-linecap="round" stroke-linejoin="round" d="M785 580A130 130 0 1 1 662.8 754.5L455 183 219.5 830"/>
+</svg>

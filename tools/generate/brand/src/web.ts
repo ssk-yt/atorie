@@ -10,11 +10,11 @@ import { appArtwork, bimiArtwork, loadArtwork, recolor } from './artwork.ts'
 export type BrandFiles = Map<string, Buffer>
 
 export async function generateWeb(root: string): Promise<BrandFiles> {
-  const { adapter, main, micro } = await loadArtwork(root)
+  const { adapter, main, micro, favicon: faviconArt } = await loadArtwork(root)
   const darkMicro = recolor(micro, adapter, 'dark')
   const app = appArtwork(main, adapter, 'web')
   const tile = appArtwork(main, adapter, 'tile')
-  const favicon = appArtwork(micro, adapter, 'tile')
+  const favicon = appArtwork(faviconArt, adapter, 'tile')
   const maskable = appArtwork(main, adapter, 'maskable')
   const icon = initFaviconIconSettings()
   icon.desktop.darkIconType = 'specific'

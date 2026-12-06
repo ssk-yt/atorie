@@ -11,7 +11,9 @@ export async function loadArtwork(root: string) {
   const adapter = await getNodeImageAdapter()
   const main = await readFile(join(root, 'assets/brand/mark.svg'), 'utf8')
   const micro = await readFile(join(root, 'assets/brand/mark-micro.svg'), 'utf8')
-  return { adapter, main, micro }
+  // Fork: the browser tab shows Atorie's mark, not upstream's pencil (assets/brand/README.md).
+  const favicon = await readFile(join(root, 'assets/brand/favicon.svg'), 'utf8')
+  return { adapter, main, micro, favicon }
 }
 
 export function recolor(
