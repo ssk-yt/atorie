@@ -5,6 +5,7 @@
  */
 import animate from './skills/animate/SKILL.md' with { type: 'text' }
 import commentTriage from './skills/comment-triage/SKILL.md' with { type: 'text' }
+import createLogo from './skills/create-logo/SKILL.md' with { type: 'text' }
 import delegate from './skills/delegate/SKILL.md' with { type: 'text' }
 import geometricLogo from './skills/geometric-logo/SKILL.md' with { type: 'text' }
 import review from './skills/review/SKILL.md' with { type: 'text' }
@@ -22,6 +23,7 @@ export const PLUGIN_FILES: Readonly<Record<string, string>> = {
   '.claude-plugin/plugin.json': `${JSON.stringify(MANIFEST, null, 2)}\n`,
   'skills/animate/SKILL.md': animate,
   'skills/comment-triage/SKILL.md': commentTriage,
+  'skills/create-logo/SKILL.md': createLogo,
   'skills/delegate/SKILL.md': delegate,
   'skills/geometric-logo/SKILL.md': geometricLogo,
   'skills/review/SKILL.md': review,

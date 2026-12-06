@@ -9,6 +9,7 @@ describe('bundled skills', () => {
     expect(skills.map((skill) => skill.id)).toEqual([
       'atorie/animate',
       'atorie/comment-triage',
+      'atorie/create-logo',
       'atorie/delegate',
       'atorie/geometric-logo',
       'atorie/review',
