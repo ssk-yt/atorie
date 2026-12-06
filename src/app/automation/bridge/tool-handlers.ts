@@ -17,6 +17,7 @@ import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { stepOwnerOf } from '@/app/automation/execution/owners'
 import { prepareCodeLayerCall, withCodeLayerNotes } from '@/app/code-layers/tools'
 import { useLibraryService } from '@/app/libraries'
+import { moveThreadChatPage } from '@/app/threads/live/documents'
 import { noteThreadToolCall } from '@/app/threads/live/runs'
 import {
   answerThreadTool,
@@ -113,6 +114,9 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
       store.requestRender()
       store.flashNodes(extractNodeIds(result))
     }
+    // `switch_page` moves a thread's agent, its later calls and its window, to that page (fork).
+    if (session?.chat && figma.currentPageId !== target.pageId)
+      moveThreadChatPage(session.chat, figma.currentPageId)
     return { result: withCodeLayerNotes(result, prepared.notes), edited: def.mutates }
   }
 }

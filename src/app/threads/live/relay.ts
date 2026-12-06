@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 
+import type { SceneGraph } from '@open-pencil/scene-graph'
 import { randomHex } from '@open-pencil/std/random'
 import { RPC_ERROR, type ThreadRecord } from '@open-pencil/threads/protocol'
 
@@ -7,6 +8,7 @@ import { toast } from '@/app/shell/ui'
 import type { MockLine } from '@/app/threads/mock/store'
 
 import { displayLines } from './display'
+import { threadsDocumentStore } from './documents'
 import type { ThreadsRoom } from './room'
 import { companionFor } from './session'
 
@@ -22,6 +24,7 @@ const TITLE_LENGTH = 40
 const startSchema = v.object({
   agent: v.string(),
   anchors: v.array(v.string()),
+  page: v.string(),
   prompt: v.string(),
   title: v.optional(v.string())
 })
@@ -64,8 +67,32 @@ function mayUseThreads(room: ThreadsRoom, record: ThreadRecord): boolean {
   return room.agent(record.agent)?.abilities.includes('threads') ?? false
 }
 
+/**
+ * Why a thread cannot start on `page` with `anchors`, or null: the page must be one of the
+ * document's, and the anchors on it, so the agent's calls and its window land where its layers are.
+ */
+export function threadPageRefusal(
+  graph: SceneGraph,
+  page: string,
+  anchors: readonly string[]
+): string | null {
+  if (graph.getNode(page)?.type !== 'CANVAS') {
+    const pages = graph
+      .getPages()
+      .map((node) => `${node.name} (${node.id})`)
+      .join(', ')
+    return `There is no page "${page}". Pages: ${pages}`
+  }
+  const away = anchors.filter((id) => graph.getNode(id) && graph.pageOf(id) !== page)
+  if (away.length === 0) return null
+  return `Layers ${away.join(', ')} are not on page "${page}": give the page they are on, or anchors on this page`
+}
+
 async function startThread(room: ThreadsRoom, caller: ThreadRecord, args: unknown) {
   const input = v.parse(startSchema, args)
+  const graph = threadsDocumentStore(room.documentId)?.graph
+  const refusal = graph ? threadPageRefusal(graph, input.page, input.anchors) : null
+  if (refusal) return { error: refusal }
   const agents = room.agents()
   const agent = agents.find((candidate) => candidate.name === input.agent)
   if (!agent) {
@@ -84,8 +111,7 @@ async function startThread(room: ThreadsRoom, caller: ThreadRecord, args: unknow
     id,
     agent: agent.id,
     anchors: input.anchors,
-    // A thread an agent starts works on its starter's page.
-    ...(caller.page ? { page: caller.page } : {}),
+    page: input.page,
     origin: { kind: 'thread', thread: caller.id },
     title: input.title ?? firstLine.slice(0, TITLE_LENGTH),
     author: agentNameOf(room, caller),

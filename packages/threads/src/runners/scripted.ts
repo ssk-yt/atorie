@@ -39,8 +39,11 @@ export type ScriptStep =
   | { say: string }
   | { tool: string; input: Record<string, unknown>; result?: string; ok?: boolean; live?: boolean }
 
-/** What the scripted agent does for a prompt; the whole conversation so far is passed too. */
-export type Script = (prompt: string, history: SessionEntry[]) => ScriptStep[]
+/**
+ * What the scripted agent does for a prompt; the whole conversation so far is passed too, and the
+ * instructions the Companion gives the thread.
+ */
+export type Script = (prompt: string, history: SessionEntry[], instructions: string) => ScriptStep[]
 
 /** How long the scripted agent waits between pieces, so streaming can be seen and tested. */
 const STEP_MS = 20
@@ -154,7 +157,7 @@ async function runTurn(
     await session.transcript.append([entry])
   }
   await write('user', [{ type: 'text', text: turn.prompt }])
-  for (const step of script(turn.prompt, before)) {
+  for (const step of script(turn.prompt, before, session.instructions)) {
     if (signal.aborted) return { result: 'interrupted' }
     if ('say' in step) {
       const messageId = crypto.randomUUID()

@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
+import { SceneGraph } from '@open-pencil/scene-graph'
+
 import { withThreadPage } from '@/app/automation/bridge/handlers'
+import { threadPageRefusal } from '@/app/threads/live/relay'
 
 const CHAT = '0123456789abcdef'
 const THREAD = { session: 'session-t', kind: 'mcp', chat: CHAT }
@@ -28,5 +31,34 @@ describe('a thread’s agent works on its own page (fork)', () => {
     expect(withThreadPage(other, pageOf)).toBe(other)
     const older = { agent: { ...THREAD, chat: 'fedcba9876543210' } }
     expect(withThreadPage(older, pageOf)).toBe(older)
+  })
+})
+
+describe('start_thread names the page the new thread works on (fork)', () => {
+  function pages() {
+    const graph = new SceneGraph()
+    const first = graph.getPages()[0]
+    const second = graph.addPage('Page 2')
+    const box = graph.createNode('RECTANGLE', second.id, { name: 'Box' })
+    return { graph, first, second, box }
+  }
+
+  test('a page of the document, with its anchors on it, is taken', () => {
+    const { graph, second, box } = pages()
+    expect(threadPageRefusal(graph, second.id, [box.id])).toBeNull()
+    expect(threadPageRefusal(graph, second.id, [])).toBeNull()
+  })
+
+  test('a page the document does not have is refused, naming the pages there are', () => {
+    const { graph, box } = pages()
+    expect(threadPageRefusal(graph, box.id, [])).toContain('Page 2 (')
+    expect(threadPageRefusal(graph, 'nowhere', [])).toStartWith('There is no page "nowhere"')
+  })
+
+  test('anchors on another page are refused', () => {
+    const { graph, first, box } = pages()
+    expect(threadPageRefusal(graph, first.id, [box.id])).toContain(
+      `Layers ${box.id} are not on page`
+    )
   })
 })

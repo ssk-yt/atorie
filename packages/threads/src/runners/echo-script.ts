@@ -4,9 +4,11 @@ import type { SessionEntry } from './types'
 const PASSPHRASE = /合言葉は「([^」]+)」/
 /** The thread a message from another thread came from (`composeMessage`'s first line). */
 const SENDER = /in thread (t_[0-9a-f]{16})/
+/** The thread's page, as its instructions name it. */
+const PAGE = /^- Page: ([^,\s]+),/m
 
 /** What the stand-in does with other threads: asks one for a review, answers, or plays ping-pong. */
-function relaySteps(prompt: string): ScriptStep[] | null {
+function relaySteps(prompt: string, instructions: string): ScriptStep[] | null {
   const sender = SENDER.exec(prompt)?.[1]
   const post = (text: string): ScriptStep => ({
     tool: 'mcp__openpencil__post_to_thread',
@@ -15,7 +17,12 @@ function relaySteps(prompt: string): ScriptStep[] | null {
   })
   const start = (text: string): ScriptStep => ({
     tool: 'mcp__openpencil__start_thread',
-    input: { agent: 'designer', anchors: [], prompt: text },
+    input: {
+      agent: 'designer',
+      anchors: [],
+      page: PAGE.exec(instructions)?.[1] ?? '',
+      prompt: text
+    },
     live: true
   })
   if (sender && prompt.includes('ピンポン'))
@@ -47,7 +54,7 @@ function textOf(entry: SessionEntry): string {
  * tell that the conversation resumed through the shared transcript. A prompt that says `eval`
  * calls it, which asks for permission; one that asks for a box (四角を作って) makes one for real.
  */
-export const echoScript: Script = (prompt, history) => {
+export const echoScript: Script = (prompt, history, instructions) => {
   const remembered = history
     .map(textOf)
     .map((text) => PASSPHRASE.exec(text)?.[1])
@@ -64,7 +71,7 @@ export const echoScript: Script = (prompt, history) => {
       },
       { say: 'eval の呼び出しが終わりました。' }
     ]
-  const relay = relaySteps(prompt)
+  const relay = relaySteps(prompt, instructions)
   if (relay) return relay
   // A real edit through the MCP server, which undoing the exchange takes back.
   if (prompt.includes('四角を作って'))

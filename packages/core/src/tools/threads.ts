@@ -46,7 +46,7 @@ export const startThread = defineTool({
   name: 'start_thread',
   description:
     'Start a thread of its own for another agent, to hand it a piece of the work or ask its view. ' +
-    'Give the agent by name, the layers it works on, and a self-contained prompt: it does not see ' +
+    'Give the agent by name, the page and the layers it works on, and a self-contained prompt: it does not see ' +
     'your conversation. It may answer you with post_to_thread. Every message between agents ' +
     'counts towards the document’s hop limit; a refused one answers hop_limit, and then you stop.',
   execution: { kind: 'sync', mutation: 'none' },
@@ -56,7 +56,14 @@ export const startThread = defineTool({
     anchors: v.pipe(
       v.array(v.string()),
       v.maxLength(64),
-      v.description('Layer IDs the thread is about; empty for the whole document')
+      v.description('Layer IDs the thread is about, all on its page; empty for the whole page')
+    ),
+    page: v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.description(
+        'The page ID the thread works on and its window shows on: your own (from your instructions) or one from list_pages'
+      )
     ),
     prompt: v.pipe(v.string(), v.minLength(1), v.maxLength(20_000), v.description('What to do')),
     title: v.optional(v.pipe(v.string(), v.maxLength(200), v.description('A short title')))

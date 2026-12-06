@@ -64,6 +64,18 @@ export function threadChatPage(chat: string | undefined): string | undefined {
 }
 
 /**
+ * A thread's agent that switches to another page takes its thread there: its later calls go to
+ * that page and its window shows there. The person's own view stays where it is.
+ */
+export function moveThreadChatPage(chat: string, page: string): void {
+  const found = chatThread(chat)
+  const record = found?.room.thread(found.threadId)
+  if (!found || !record || record.page === page) return
+  if (found.store.graph.getNode(page)?.type !== 'CANVAS') return
+  found.room.putThread({ ...record, page, updatedAt: new Date().toISOString() })
+}
+
+/**
  * The agent a thread's MCP session belongs to, by the chat ID the Companion gives it (the
  * thread's hex), so it shows at work under its own name and color rather than a callsign.
  */
