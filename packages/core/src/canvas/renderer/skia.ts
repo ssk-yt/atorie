@@ -77,6 +77,7 @@ import { type EffectPass, renderEffects as renderShadowEffects } from '#core/can
 import * as Shapes from '#core/canvas/shapes'
 import * as Strokes from '#core/canvas/strokes/draw'
 import * as TextRender from '#core/canvas/text/draw/text'
+import type { ReplayPlan } from '#core/geo-logo/replay'
 import { createSceneGeometry, type RotationPreview, type SceneGeometry } from '#core/geometry'
 
 import { TiledSceneController } from './tiles'
@@ -581,6 +582,11 @@ export class SkiaRenderer {
 
   get hasActiveFlashes(): boolean {
     return RendererState.hasActiveFlashes(this)
+  }
+
+  /** Replays a change to the logo frame `frameId`'s construction over the canvas (fork). */
+  startGeoReplay(frameId: string, pageId: string, plan: ReplayPlan): void {
+    RendererState.startGeoReplay(this, frameId, pageId, plan)
   }
 
   hitTestSectionTitle(

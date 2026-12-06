@@ -22,6 +22,7 @@ import { drawAIOverlays } from '#core/canvas/overlays/ai'
 import { drawComponentSetBorders } from '#core/canvas/overlays/component-sets'
 import { drawConnectorTarget } from '#core/canvas/overlays/connectors'
 import { drawDropTarget, drawEditingText } from '#core/canvas/overlays/feedback'
+import { drawGeoReplays } from '#core/canvas/overlays/geo-replay'
 import { drawBlurRampHandles } from '#core/canvas/overlays/handles/blur-ramp'
 import { drawGradientHandles } from '#core/canvas/overlays/handles/gradient'
 import { drawShapeHandles } from '#core/canvas/overlays/handles/shape'
@@ -166,6 +167,7 @@ export function drawOverlayPass(
       : overlays.hoveredNodeId
   // Over the design and under every editing outline, as in Figma.
   if (overlays.showPixelGrid) drawPixelGrid(r, canvas)
+  drawGeoReplays(r, canvas, graph)
   drawComponentSetBorders(r, canvas, graph, overlays.rotationPreview)
   drawCodeFocus(r, canvas, graph, overlays.codeFocusNodeId, overlays.rotationPreview)
   if (!measuring)

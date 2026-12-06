@@ -5,8 +5,10 @@ import { parseSVGPath } from '@open-pencil/scene-graph/parse-path'
 import { transformVectorNetwork } from '@open-pencil/scene-graph/vector-network'
 
 import { createBooleanOperation } from '#core/editor/structure/boolean'
+import { clipLine } from '#core/geo-logo/clip'
 import { formatG } from '#core/geo-logo/format'
 import type { Guide } from '#core/geo-logo/intersect'
+import { GEO_CONSTRUCTION_NAME, GEO_GUIDE_COLOR, GEO_MARK_NAME } from '#core/geo-logo/layers'
 import { cubicPathData, runs, type PointMap } from '#core/geo-logo/outline'
 import type { Resolved } from '#core/geo-logo/resolve'
 import { MARK_INK } from '#core/geo-logo/svg'
@@ -18,12 +20,12 @@ import { computeAccurateBounds } from '#core/vector/curve-math'
  * and whether the guides show are kept.
  */
 
-export const MARK_NAME = 'Mark'
-export const CONSTRUCTION_NAME = 'Construction'
+export const MARK_NAME = GEO_MARK_NAME
+export const CONSTRUCTION_NAME = GEO_CONSTRUCTION_NAME
 
 const GUIDE_STROKE: Stroke = {
   type: 'SOLID',
-  color: { r: 0.91, g: 0.35, b: 0.05, a: 1 },
+  color: GEO_GUIDE_COLOR,
   opacity: 0.85,
   visible: true,
   weight: 1,
@@ -64,38 +66,6 @@ function vectorLayer(
     vectorNetwork: transformVectorNetwork([1, 0, -bounds.x, 0, 1, -bounds.y, 0, 0, 1], network),
     ...props
   })
-}
-
-/** The part of the line through a and b inside the box, or null. */
-function clipLine(
-  a: GeoPosition,
-  b: GeoPosition,
-  box: GeoConstruction['field']
-): [GeoPosition, GeoPosition] | null {
-  const [x, y] = a
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  let t0 = -1e12
-  let t1 = 1e12
-  for (const [p, q] of [
-    [-dx, x - box[0]],
-    [dx, box[2] - x],
-    [-dy, y - box[1]],
-    [dy, box[3] - y]
-  ]) {
-    if (Math.abs(p) < 1e-12) {
-      if (q < 0) return null
-      continue
-    }
-    const t = q / p
-    if (p < 0) t0 = Math.max(t0, t)
-    else t1 = Math.min(t1, t)
-  }
-  if (t0 >= t1) return null
-  return [
-    [x + t0 * dx, y + t0 * dy],
-    [x + t1 * dx, y + t1 * dy]
-  ]
 }
 
 const at = (p: GeoPosition) => `(${formatG(p[0], 4)},${formatG(p[1], 4)})`

@@ -1,8 +1,10 @@
 import type { SkPicture } from '@open-pencil/canvaskit'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
+import { endGeoReplay, type GeoReplay } from '#core/canvas/overlays/geo-replay'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { changesShaping } from '#core/canvas/text/paragraph/inputs'
+import type { ReplayPlan } from '#core/geo-logo/replay'
 
 export interface NodeFlash {
   nodeId: string
@@ -14,10 +16,12 @@ export interface FeedbackMarks {
   readonly flashes: NodeFlash[]
   readonly aiActive: Set<string>
   readonly aiDone: NodeFlash[]
+  /** Logo frames replaying a change to their construction, by frame (fork). */
+  readonly geoReplays: Map<string, GeoReplay>
 }
 
 export function createFeedbackMarks(): FeedbackMarks {
-  return { flashes: [], aiActive: new Set(), aiDone: [] }
+  return { flashes: [], aiActive: new Set(), aiDone: [], geoReplays: new Map() }
 }
 
 /** A node's picture of itself with its effects, good while the font generation holds. */
@@ -118,6 +122,21 @@ export function aiClearAll(r: SkiaRenderer): void {
 
 export function hasActiveFlashes(r: SkiaRenderer): boolean {
   return (
-    r.feedback.flashes.length > 0 || r.feedback.aiActive.size > 0 || r.feedback.aiDone.length > 0
+    r.feedback.flashes.length > 0 ||
+    r.feedback.aiActive.size > 0 ||
+    r.feedback.aiDone.length > 0 ||
+    r.feedback.geoReplays.size > 0
   )
+}
+
+/** Replays `plan` on the logo frame `frameId` from now, in place of one still running there. */
+export function startGeoReplay(
+  r: SkiaRenderer,
+  frameId: string,
+  pageId: string,
+  plan: ReplayPlan
+): void {
+  const running = r.feedback.geoReplays.get(frameId)
+  if (running) endGeoReplay(running)
+  r.feedback.geoReplays.set(frameId, { frameId, pageId, plan, startTime: performance.now() })
 }

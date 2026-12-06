@@ -16,6 +16,7 @@ import { limitToSelection } from '@/app/automation/bridge/selection-scope'
 import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { stepOwnerOf } from '@/app/automation/execution/owners'
 import { prepareCodeLayerCall, withCodeLayerNotes } from '@/app/code-layers/tools'
+import { withAgentGeoEdits } from '@/app/editor/geo-replay'
 import { useLibraryService } from '@/app/libraries'
 import { moveThreadChatPage } from '@/app/threads/live/documents'
 import { noteThreadToolCall } from '@/app/threads/live/runs'
@@ -101,15 +102,20 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
     libraryService.bindEditor(store)
     registerComponentCatalog(store.graph, libraryService)
     const figma = makeFigma(store, target.pageId, signal)
-    const result = await runEditorTool({
-      store,
-      figma,
-      def,
-      args: session?.chat ? withThreadAuthor(session.chat, toolName, prepared.args) : prepared.args,
-      reply: replyOf(target, session),
-      owner: session ? stepOwnerOf(session) : undefined,
-      signal
-    })
+    // An agent's change to a logo frame replays on the canvas (fork).
+    const result = await withAgentGeoEdits(store.graph, prepared.args, () =>
+      runEditorTool({
+        store,
+        figma,
+        def,
+        args: session?.chat
+          ? withThreadAuthor(session.chat, toolName, prepared.args)
+          : prepared.args,
+        reply: replyOf(target, session),
+        owner: session ? stepOwnerOf(session) : undefined,
+        signal
+      })
+    )
     if (def.mutates) {
       store.requestRender()
       store.flashNodes(extractNodeIds(result))

@@ -26,6 +26,7 @@ export {
   type SelectionTheme
 } from './renderer/skia'
 export { createOffscreenRenderer, withOffscreenRenderer } from './renderer/offscreen'
+export { planReplay, type ReplayPlan } from '#core/geo-logo/replay'
 export {
   hitTestIssueMarkers,
   issueMarkerLabel,

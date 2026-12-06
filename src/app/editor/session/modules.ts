@@ -8,6 +8,7 @@ import { createDocumentExportActions } from '@/app/document/export'
 import { createDocumentIOActions } from '@/app/document/io'
 import { createDesignCheck } from '@/app/editor/design-check/session'
 import { createFlashActions } from '@/app/editor/flash'
+import { followGeoReplays } from '@/app/editor/geo-replay'
 import { createMobileClipboardActions } from '@/app/editor/mobile-clipboard'
 import type { EditorPreparationController } from '@/app/editor/preparation/controller'
 import { createProfilerActions } from '@/app/editor/profiler'
@@ -56,6 +57,7 @@ export function createEditorStoreModules(
   preparationController: EditorPreparationController
 ) {
   const flash = createFlashActions(editor, state)
+  followGeoReplays(editor, flash.pumpFeedback)
   const documentIO = createDocumentIOActions(editor, state, preparationController)
   const documentExport = createDocumentExportActions(editor, state, io, documentIO.downloadBlob)
   const mobileClipboard = createMobileClipboardActions(editor)

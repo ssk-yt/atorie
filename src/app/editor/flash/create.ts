@@ -41,11 +41,17 @@ export function createFlashActions(editor: Editor, state: EditorState) {
     editor.renderer?.aiClearAll()
   }
 
+  /** Keeps the canvas drawing while anything on it moves by itself, as a logo's replay does. */
+  function pumpFeedback() {
+    if (!flashRafId) pumpFlashes()
+  }
+
   return {
     flashNodes,
     aiMarkActive,
     aiMarkDone,
     aiFlashDone,
-    aiClearAll
+    aiClearAll,
+    pumpFeedback
   }
 }
