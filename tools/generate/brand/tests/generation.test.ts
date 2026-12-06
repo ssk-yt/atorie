@@ -26,17 +26,19 @@ describe('brand generation', () => {
     expect(icoSizes(file('favicon.ico')).sort((a, b) => a - b)).toEqual([16, 32, 48])
   })
 
+  // Fork: Atorie's mark (assets/brand/README.md). The points are in a 256px rendering of its square
+  // viewBox: the loop's hole, the bar, and the right leg where it crosses the bar.
   test('preserves transparent counters and renders the micro master at 16px', async () => {
     const main = await sharp(file('brand/mark.svg')).ensureAlpha().raw().toBuffer()
-    expect(main[(80 * 256 + 130) * 4 + 3]).toBe(0)
-    expect(main[(80 * 256 + 90) * 4 + 3]).toBe(255)
+    expect(main[(180 * 256 + 201) * 4 + 3]).toBe(0)
+    expect(main[(145 * 256 + 133) * 4 + 3]).toBe(255)
     const micro = await sharp(file('brand/mark-micro.svg')).ensureAlpha().raw().toBuffer()
-    expect(micro[(6 * 16 + 8) * 4 + 3]).toBe(0)
-    expect(micro[(6 * 16 + 4) * 4 + 3]).toBe(255)
+    expect(micro[(11 * 16 + 12) * 4 + 3]).toBe(0)
+    expect(micro[(9 * 16 + 9) * 4 + 3]).toBe(255)
     expect(micro.length).toBe(16 * 16 * 4)
   })
 
-  test('preserves blue handle borders and white centers in both themes and sizes', async () => {
+  test('paints the mark orange, brighter in the dark theme, at both sizes', async () => {
     for (const name of ['mark', 'mark-micro']) {
       for (const suffix of ['', '-dark']) {
         const pixels = await sharp(file(`brand/${name}${suffix}.svg`), { density: 1152 })
@@ -44,15 +46,13 @@ describe('brand generation', () => {
           .ensureAlpha()
           .raw()
           .toBuffer()
-        const center = suffix ? [244, 251, 250, 255] : [255, 255, 255, 255]
-        const border = suffix ? [67, 140, 255, 255] : [0, 92, 255, 255]
-        for (const [x, y, rgba] of [
-          [54, 27, center],
-          [202, 101, center],
-          [name === 'mark' ? 38 : 32, 27, border]
+        const orange = suffix ? [242, 106, 79, 255] : [232, 85, 58, 255]
+        for (const [x, y] of [
+          [133, 145],
+          [154, 151]
         ] as const) {
           const offset = (y * 256 + x) * 4
-          expect([...pixels.subarray(offset, offset + 4)]).toEqual([...rgba])
+          expect([...pixels.subarray(offset, offset + 4)]).toEqual(orange)
         }
       }
     }
@@ -76,7 +76,7 @@ describe('brand generation', () => {
           colors.add(pixels.subarray(offset, offset + 3).toString('hex'))
       }
       expect(colors.size).toBeGreaterThan(0)
-      const expected = Buffer.from(suffix ? 'f5f5ef' : '202b2d', 'hex')
+      const expected = Buffer.from(suffix ? 'f5f5ef' : '262522', 'hex')
       for (const color of colors) {
         // Overlapping antialiased edges can round a channel down by one.
         expect(

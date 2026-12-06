@@ -8,15 +8,11 @@ export type BrandTarget = (typeof targets)[number]
 
 export const brand = {
   background: '#F5F5EF',
-  darkBackground: '#202B2D',
+  // Fork: Atorie's mark is one orange part (assets/brand/README.md): a brighter orange on dark, and
+  // the installer's warm black for the monochrome mark.
+  darkBackground: '#262522',
   darkPalette: {
-    body: '#55BAAC',
-    upper: '#258E83',
-    middle: '#86D5C6',
-    lower: '#45AFA0',
-    point: '#29978A',
-    handle: '#438CFF',
-    'handle-surface': '#F4FBFA'
+    body: '#F26A4F'
   },
   darkGridOpacity: 0.6,
   tileInset: 64,
