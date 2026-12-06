@@ -1,0 +1,27 @@
+[package]
+name = "atorie-setup-splash"
+version = "0.1.0"
+description = "The window Atorie's Windows installer shows while it installs or updates the app"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The installer carries this program and starts it before it copies the app (docs/07 §9.2,
+# `desktop/windows/installer.nsi`). It runs on Windows only; elsewhere it builds to a stub, so the
+# workspace still builds on Linux and macOS without WebKitGTK.
+[[bin]]
+name = "atorie-setup-splash"
+path = "src/main.rs"
+
+# Tauri's own copies (the lockfile's), so the installer adds no second WebView2 binding.
+[target.'cfg(windows)'.dependencies]
+tao = { version = "0.37", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.57", default-features = false }
+serde_json = "1"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }

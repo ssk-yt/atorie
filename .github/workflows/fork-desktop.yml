@@ -99,6 +99,14 @@ jobs:
           mkdir -p desktop/binaries
           bun tools/dev/atorie-companion/build.ts https://atorie.ssk.yt "$BUN_TARGET" \
             "desktop/binaries/atorie-companion-$TARGET$EXE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      # The window the installer shows while it installs or updates (docs/07 §9.2). The installer's
+      # template (`desktop/windows/installer.nsi`) takes it from the target's release folder.
+      - name: Build the setup splash
+        if: matrix.bundle == 'nsis'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --release --locked --target "$TARGET" -p atorie-setup-splash
       - name: Build the app
         timeout-minutes: 45
         shell: bash

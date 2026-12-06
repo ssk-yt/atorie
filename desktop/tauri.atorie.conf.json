@@ -24,7 +24,12 @@
     "macOS": {
       "signingIdentity": null
     },
-    "externalBin": ["binaries/atorie-companion"]
+    "externalBin": ["binaries/atorie-companion"],
+    "windows": {
+      "nsis": {
+        "template": "windows/installer.nsi"
+      }
+    }
   },
   "plugins": {
     "updater": {

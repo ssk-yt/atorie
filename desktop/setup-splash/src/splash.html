@@ -1,0 +1,545 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!--
+  The window the Windows installer shows while it installs or updates Atorie (docs/07 §9.2).
+  The construction of the mark is drawn (guide lines, then circles), then the one stroke, then the
+  ready state. `main.rs` sets the mode, the theme and the versions (`window.SETUP`), passes the
+  installer's progress to `window.splash.status`, and hears back over `window.ipc`.
+-->
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        font-family:
+          'Segoe UI Variable Text', 'Segoe UI', 'Yu Gothic UI', 'Meiryo UI', system-ui, sans-serif;
+        user-select: none;
+        cursor: default;
+        position: relative;
+      }
+      body.dark {
+        background: radial-gradient(120% 90% at 50% 18%, #2b2725 0%, #161514 62%);
+        color: #f3efe9;
+      }
+      body.light {
+        background: radial-gradient(120% 90% at 50% 18%, #ffffff 0%, #f3f1ea 65%);
+        color: #262522;
+      }
+      .close {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        width: 30px;
+        height: 30px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        opacity: 0.5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .close:hover {
+        opacity: 0.9;
+        background: rgba(127, 127, 127, 0.16);
+      }
+      .close svg {
+        width: 12px;
+        height: 12px;
+      }
+      .art {
+        position: absolute;
+        top: 7.2%;
+        left: 0;
+        right: 0;
+        height: 59.4%;
+        display: flex;
+        justify-content: center;
+        pointer-events: none;
+      }
+      .art svg {
+        height: 100%;
+        overflow: visible;
+      }
+      .dark .art {
+        filter: drop-shadow(0 0 26px rgba(232, 85, 58, 0.38));
+      }
+      .light .art {
+        filter: drop-shadow(0 10px 22px rgba(232, 85, 58, 0.22));
+      }
+      .foot,
+      .ready {
+        position: absolute;
+        left: 44px;
+        right: 44px;
+        bottom: 32px;
+        will-change: opacity, transform;
+      }
+      h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin-bottom: 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+      h1 small {
+        font-size: 12.5px;
+        font-weight: 400;
+        opacity: 0.55;
+      }
+      .ready h1 {
+        margin-bottom: 6px;
+      }
+      .bar {
+        height: 4px;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        width: 0;
+        border-radius: 2px;
+      }
+      .dark .bar {
+        background: rgba(255, 255, 255, 0.1);
+      }
+      .dark .bar > i {
+        background: linear-gradient(90deg, #e8553a, #ff9a6b);
+      }
+      .light .bar {
+        background: #e6e3da;
+      }
+      .light .bar > i {
+        background: linear-gradient(90deg, #e8553a, #f2875f);
+      }
+      .ticker {
+        position: relative;
+        height: 18px;
+        overflow: hidden;
+        font-size: 12.5px;
+        margin-top: 10px;
+      }
+      .ticker span {
+        position: absolute;
+        left: 0;
+        top: 0;
+        white-space: nowrap;
+        transition:
+          opacity 0.45s ease,
+          transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .ticker span.out {
+        opacity: 0;
+        transform: translateY(-7px);
+      }
+      .ticker span.pre {
+        opacity: 0;
+        transform: translateY(7px);
+        transition: none;
+      }
+      .meta {
+        font-size: 12.5px;
+      }
+      .dark .ticker,
+      .dark .meta {
+        color: rgba(243, 239, 233, 0.6);
+      }
+      .light .ticker,
+      .light .meta {
+        color: #86827a;
+      }
+      .link {
+        position: absolute;
+        right: 44px;
+        bottom: 34px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: #e8553a;
+        background: none;
+        border: 0;
+        padding: 0;
+        font-family: inherit;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(10px);
+        transition:
+          opacity 0.5s cubic-bezier(0.2, 0.7, 0.2, 1),
+          transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .dark .link {
+        color: #ff8a66;
+      }
+      .link.shown {
+        opacity: 1;
+        pointer-events: auto;
+        transform: none;
+        cursor: pointer;
+      }
+      .link:hover {
+        text-decoration: underline;
+      }
+      .link svg {
+        width: 14px;
+        height: 14px;
+      }
+      body.leaving {
+        opacity: 0;
+        transition: opacity 0.35s ease;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <path
+          id="mk"
+          d="M113.24 8.84L146.42 100L183.02 100C205.85 100 225.07 117.1 227.72 139.78C230.37 162.45 215.61 183.52 193.4 188.79C171.18 194.05 148.54 181.85 140.73 160.39L128.22 126L82.14 126L91.61 100L118.75 100L100.92 51.01L54.64 178.16C52.91 183.3 48.05 187 42.32 187C35.14 187 29.32 181.18 29.32 174C29.32 172.33 29.64 170.74 30.21 169.27L88.6 8.84C90.34 3.7 95.2 0 100.92 0C106.65 0 111.51 3.7 113.24 8.84ZM155.89 126L165.17 151.5C168.46 160.56 178.02 165.71 187.4 163.49C196.78 161.26 203.01 152.37 201.89 142.79C200.77 133.22 192.66 126 183.02 126L155.89 126ZM0 114.5L15.92 126L37.45 126L46.91 100L15.92 100L0 111.5L21.32 111.5C21.84 110.6 22.81 110 23.92 110C25.58 110 26.92 111.34 26.92 113C26.92 114.66 25.58 116 23.92 116C22.81 116 21.84 115.4 21.32 114.5L0 114.5Z"
+        />
+        <!-- The stroke along the bar leaves out only where the bar crosses the left leg, which is drawn last. -->
+        <mask id="mA" maskUnits="userSpaceOnUse" x="-20" y="-20" width="270" height="240">
+          <use href="#mk" fill="#fff" />
+          <path d="M72.16 92L56.88 134" stroke="#000" stroke-width="27" />
+        </mask>
+        <mask id="mB" maskUnits="userSpaceOnUse" x="-20" y="-20" width="270" height="240">
+          <path d="M100.92 13L42.32 174" stroke="#fff" stroke-width="26.5" stroke-linecap="round" />
+        </mask>
+      </defs>
+    </svg>
+    <button class="close" id="close" aria-label="Close">
+      <svg
+        viewBox="0 0 12 12"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
+        stroke-linecap="round"
+      >
+        <path d="M1.5 1.5l9 9M10.5 1.5l-9 9" />
+      </svg>
+    </button>
+    <div class="art" id="art"></div>
+    <div class="foot" id="foot">
+      <h1 id="title"></h1>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="ticker" id="ticker"><span></span><span class="pre"></span></div>
+    </div>
+    <div class="ready" id="ready" style="opacity: 0">
+      <h1 id="doneTitle"></h1>
+      <div class="meta" id="doneMeta"></div>
+    </div>
+    <button class="link" id="link">
+      <span id="linkText"></span
+      ><svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" />
+      </svg>
+    </button>
+    <script>
+      'use strict'
+      // main.rs sets `window.SETUP` before this script runs; these are the mock's.
+      const SETUP = window.SETUP || { mode: 'install', theme: 'dark', from: '0.1.6', to: '0.1.7' }
+
+      const ja = (navigator.language || '').toLowerCase().startsWith('ja')
+      const TEXT = ja
+        ? {
+            install: 'Atorie をインストールしています',
+            update: 'Atorie を更新しています',
+            ready: '準備ができました',
+            readyMeta: (v) => `Atorie ${v} · まもなく自動で開きます`,
+            updated: '更新しました',
+            updatedMeta: (v) => `Atorie ${v} を開いています…`,
+            open: 'Atorie を開く',
+            close: '閉じる',
+            install7: [
+              '補助線を引いています',
+              '円をとっています',
+              'ペン先を整えています',
+              '最初の線を引いています',
+              '輪をひとつ描いています',
+              '頂点へのぼっています',
+              'ペンを止めています'
+            ],
+            update3: ['補助線を引いています', '線を引いています', 'ペンを止めています']
+          }
+        : {
+            install: 'Installing Atorie',
+            update: 'Updating Atorie',
+            ready: 'Ready',
+            readyMeta: (v) => `Atorie ${v} · opening in a moment`,
+            updated: 'Updated',
+            updatedMeta: (v) => `Opening Atorie ${v}…`,
+            open: 'Open Atorie',
+            close: 'Close',
+            install7: [
+              'Drawing the guide lines',
+              'Setting the compass',
+              'Readying the nib',
+              'Drawing the first line',
+              'Drawing the loop',
+              'Climbing to the apex',
+              'Lifting the pen'
+            ],
+            update3: ['Drawing the guide lines', 'Drawing the line', 'Lifting the pen']
+          }
+
+      // One timeline per mode, in milliseconds. `done` is when the mark is drawn; the drawing is shown
+      // over `length` instead, so the install takes 8 s and the update 5 s (docs/07 §9.2).
+      const SEQ = {
+        install: {
+          length: 8000,
+          guides: [
+            [400, 1000],
+            [750, 1000],
+            [1100, 1000],
+            [1450, 1000],
+            [1800, 1000],
+            [2150, 1000],
+            [3300, 1000],
+            [3850, 900],
+            [4400, 800],
+            [4950, 800],
+            [5500, 500]
+          ],
+          ghost: [6200, 6800],
+          a: [
+            [6600, 0],
+            [8600, 0.103],
+            [10800, 0.388],
+            [13000, 0.681],
+            [15200, 1]
+          ],
+          b: [15200, 17400],
+          done: 17400,
+          ready: 400,
+          bar: [400, 17400],
+          ticks: [400, 3200, 6600, 8600, 10800, 13000, 15200].map((at, i) => [at, TEXT.install7[i]])
+        },
+        update: {
+          length: 5000,
+          guides: [
+            [150, 500],
+            [250, 500],
+            [350, 500],
+            [450, 500],
+            [550, 500],
+            [650, 500],
+            [900, 500],
+            [1050, 450],
+            [1200, 400],
+            [1350, 400],
+            [1500, 250]
+          ],
+          ghost: [1400, 1700],
+          a: [
+            [1700, 0],
+            [2150, 0.103],
+            [2900, 0.388],
+            [3600, 0.681],
+            [4300, 1]
+          ],
+          b: [4300, 5000],
+          done: 5000,
+          ready: 300,
+          bar: [150, 5000],
+          ticks: [150, 1700, 3500].map((at, i) => [at, TEXT.update3[i]])
+        }
+      }
+      const c = SEQ[SETUP.mode] || SEQ.install
+      const updating = c === SEQ.update
+      const k = c.length / c.done
+
+      // The construction: the two bars' edges, the two legs' edges, then the loop, the caps and the nib.
+      const SHAPES = [
+        ['line', [-14, 100, 245, 100]],
+        ['line', [-14, 126, 245, 126]],
+        ['line', [95.46, -40, 194.47, 232]],
+        ['line', [67.79, -40, 166.8, 232]],
+        ['line', [106.38, -40, 7.37, 232]],
+        ['line', [134.05, -40, 35.04, 232]],
+        ['circle', [183.02, 145, 45]],
+        ['circle', [183.02, 145, 19]],
+        ['circle', [100.92, 13, 13]],
+        ['circle', [42.32, 174, 13]],
+        ['circle', [23.92, 113, 3]]
+      ]
+      const ring = (cx, cy, r) =>
+        `M${cx} ${cy - r}A${r} ${r} 0 1 1 ${cx} ${cy + r}A${r} ${r} 0 1 1 ${cx} ${cy - r}`
+      const A = 'M-2 113H183.02A32 32 0 1 1 152.94 155.94L100.92 13'
+      const B = 'M100.92 13L42.32 174'
+
+      const dark = SETUP.theme !== 'light'
+      document.body.className = dark ? 'dark' : 'light'
+      const guideInk = dark ? 'rgba(255,255,255,.24)' : 'rgba(232,85,58,.42)'
+      document.getElementById('art').innerHTML = `<svg viewBox="-20 -45 270 284">
+<g id="guides" fill="none" stroke="${guideInk}" stroke-width=".7" stroke-dasharray="1 1">${SHAPES.map(
+        ([kind, a], i) =>
+          kind === 'line'
+            ? `<line class="g" data-i="${i}" x1="${a[0]}" y1="${a[1]}" x2="${a[2]}" y2="${a[3]}" pathLength="1"/>`
+            : `<circle class="c" data-i="${i}" cx="${a[0]}" cy="${a[1]}" r="1.5" fill="${guideInk}" stroke="none" opacity="0"/><path class="g" data-i="${i}" d="${ring(a[0], a[1], a[2])}" pathLength="1"/>`
+      ).join('')}</g>
+<use id="ghost" href="#mk" fill="${dark ? 'rgba(255,255,255,.08)' : 'rgba(38,37,34,.07)'}" opacity="0"/>
+<g id="strokes"><path id="sa" d="${A}" pathLength="1" fill="none" stroke="#E8553A" stroke-width="26.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 1.3" stroke-dashoffset="1.08" mask="url(#mA)"/><path id="sb" d="${B}" pathLength="1" fill="none" stroke="#E8553A" stroke-width="26.6" stroke-linecap="round" stroke-dasharray="1 1.3" stroke-dashoffset="1.15" mask="url(#mB)"/></g>
+<use id="fill" href="#mk" fill="#E8553A" opacity="0"/></svg>`
+
+      const $ = (id) => document.getElementById(id)
+      const title = $('title')
+      title.textContent = updating ? TEXT.update : TEXT.install
+      if (updating && SETUP.from && SETUP.from !== SETUP.to) {
+        const versions = document.createElement('small')
+        versions.textContent = `${SETUP.from} → ${SETUP.to}`
+        title.append(versions)
+      }
+      $('doneTitle').textContent = updating ? TEXT.updated : TEXT.ready
+      $('doneMeta').textContent = (updating ? TEXT.updatedMeta : TEXT.readyMeta)(SETUP.to)
+      $('linkText').textContent = TEXT.open
+      $('close').title = TEXT.close
+      $('close').setAttribute('aria-label', TEXT.close)
+
+      const post = (message) => window.ipc && window.ipc.postMessage(message)
+      $('close').onclick = () => post('close')
+      $('link').onclick = () => post('open')
+      document.addEventListener('contextmenu', (e) => e.preventDefault())
+      document.addEventListener('mousedown', (e) => {
+        if (e.button === 0 && !e.target.closest('button')) post('drag')
+      })
+
+      const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x)
+      const span = (t, a, b) => clamp01((t - a) / (b - a))
+      const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2)
+      const out = (x) => 1 - (1 - x) ** 3
+      const piece = (t, pts) => {
+        if (t <= pts[0][0]) return pts[0][1]
+        for (let i = 1; i < pts.length; i++) {
+          const [t1, v1] = pts[i],
+            [t0, v0] = pts[i - 1]
+          if (t <= t1) return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0)
+        }
+        return pts[pts.length - 1][1]
+      }
+
+      function setTicker(text) {
+        const ticker = $('ticker')
+        if (ticker.dataset.shown === text) return
+        const first = !ticker.dataset.shown
+        ticker.dataset.shown = text
+        const [a, b] = ticker.children
+        if (first) {
+          a.textContent = text
+          return
+        }
+        const showing = a.classList.contains('pre') ? b : a
+        const next = showing === a ? b : a
+        next.textContent = text
+        next.className = 'pre'
+        void next.offsetWidth
+        next.className = ''
+        showing.className = 'out'
+        setTimeout(() => {
+          if (showing.className === 'out') showing.className = 'pre'
+        }, 460)
+      }
+
+      // The installer's progress, 0 to 100; the drawing never runs ahead of it, and never finishes
+      // before the files are in (`installed`).
+      let progress = 0
+      let installed = false
+      let drawnSent = false
+      let elapsed = 0
+      let last = null
+
+      const guides = [...document.querySelectorAll('.g')]
+      const dots = [...document.querySelectorAll('.c')]
+
+      function frame(now) {
+        if (last !== null) {
+          // The time the drawing may reach: most of the way while the files go in, all of it once in.
+          const cap = installed ? Infinity : c.length * Math.min(0.97, (progress + 30) / 100)
+          elapsed = Math.min(elapsed + (now - last), Math.max(elapsed, cap))
+        }
+        last = now
+        const drawEnd = c.length
+        const t = elapsed < drawEnd ? elapsed / k : c.done + (elapsed - drawEnd)
+
+        for (const el of guides) {
+          const [s, d] = c.guides[el.dataset.i]
+          el.style.strokeDashoffset = 1 - ease(span(t, s, s + d))
+        }
+        for (const el of dots) {
+          const s = c.guides[el.dataset.i][0]
+          el.style.opacity = span(t, s - 200, s - 50)
+        }
+        $('guides').style.opacity = 1 - span(t, c.done, c.done + 600)
+        $('ghost').style.opacity =
+          span(t, c.ghost[0], c.ghost[1]) * (1 - span(t, c.done, c.done + 300))
+        $('sa').style.strokeDashoffset = 1.08 * (1 - piece(t, c.a))
+        $('sb').style.strokeDashoffset = 1.15 * (1 - span(t, c.b[0], c.b[1]))
+        $('strokes').style.opacity = t < c.done + 250 ? 1 : 0
+        $('fill').style.opacity = out(span(t, c.done, c.done + 250))
+        $('bar').style.width = 100 * span(t, c.bar[0], c.bar[1]) + '%'
+
+        const o1 = out(span(t, c.done + 200, c.done + 500))
+        $('foot').style.opacity = 1 - o1
+        $('foot').style.transform = `translateY(${-4 * o1}px)`
+        const o2 = out(span(t, c.done + c.ready, c.done + c.ready + 500))
+        $('ready').style.opacity = o2
+        $('ready').style.transform = `translateY(${6 * (1 - o2)}px)`
+
+        let text = c.ticks[0][1]
+        for (const [at, line] of c.ticks) if (t >= at) text = line
+        setTicker(text)
+
+        if (!drawnSent && t >= c.done + c.ready) {
+          drawnSent = true
+          post('drawn')
+        }
+        if (t < c.done + c.ready + 600) requestAnimationFrame(frame)
+      }
+
+      window.splash = {
+        status(value) {
+          if (value === 'done' || value === 'launched') {
+            installed = true
+            progress = 100
+          } else {
+            const n = Number(value)
+            if (Number.isFinite(n)) progress = Math.max(progress, n)
+          }
+        },
+        /** The app did not open by itself: offer to open it. */
+        link() {
+          $('link').classList.add('shown')
+        },
+        leave() {
+          document.body.classList.add('leaving')
+        }
+      }
+
+      // The window stays hidden until the page is laid out, so it never flashes empty. A hidden webview
+      // may not run animation frames, so the drawing starts with the first frame after it shows.
+      frame(performance.now())
+      last = null
+      post('ready')
+      requestAnimationFrame(frame)
+    </script>
+  </body>
+</html>
