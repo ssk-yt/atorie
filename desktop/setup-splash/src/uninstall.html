@@ -1,0 +1,665 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!--
+  The window the Windows uninstaller shows (docs/07 §9.2). It asks first; once asked, a board eraser
+  wipes the mark from the top, swinging left and right, the dust falls, and a broom sweeps it out,
+  leaving the mark's faint trace. `main.rs` sets the theme and whether Atorie is open
+  (`window.SETUP`), passes the uninstaller's progress to `window.splash.status`, and hears the
+  answer back over `window.ipc`: `uninstall`, `uninstall-data` (settings and sign-in too) or `close`.
+-->
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        font-family:
+          'Segoe UI Variable Text', 'Segoe UI', 'Yu Gothic UI', 'Meiryo UI', system-ui, sans-serif;
+        user-select: none;
+        cursor: default;
+        position: relative;
+      }
+      body.dark {
+        background: radial-gradient(120% 90% at 50% 18%, #2b2725 0%, #161514 62%);
+        color: #f3efe9;
+      }
+      body.light {
+        background: radial-gradient(120% 90% at 50% 18%, #ffffff 0%, #f3f1ea 65%);
+        color: #262522;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      .close {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        opacity: 0.5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: opacity 0.3s ease;
+      }
+      .close:hover {
+        opacity: 0.9;
+        background: rgba(127, 127, 127, 0.16);
+      }
+      .close svg {
+        width: 12px;
+        height: 12px;
+      }
+      .running .close {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .art {
+        position: absolute;
+        top: 7.2%;
+        left: 0;
+        right: 0;
+        height: 59.4%;
+        display: flex;
+        justify-content: center;
+        pointer-events: none;
+      }
+      .art svg {
+        height: 100%;
+        overflow: visible;
+        transition: transform 0.7s cubic-bezier(0.3, 2.1, 0.4, 1);
+        transform-origin: 50% 84%;
+      }
+      .glad .art svg {
+        transform: translateY(-4px) scale(0.95, 1.08);
+      }
+      .dark .art {
+        filter: drop-shadow(0 0 26px rgba(232, 85, 58, 0.38));
+      }
+      .light .art {
+        filter: drop-shadow(0 10px 22px rgba(232, 85, 58, 0.22));
+      }
+      .ask,
+      .foot,
+      .ready {
+        position: absolute;
+        left: 44px;
+        right: 44px;
+        bottom: 32px;
+        will-change: opacity, transform;
+      }
+      .ask {
+        transition:
+          opacity 0.35s ease,
+          transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .ask.gone {
+        opacity: 0;
+        transform: translateY(-4px);
+        pointer-events: none;
+      }
+      .foot,
+      .ready {
+        opacity: 0;
+        pointer-events: none;
+      }
+      h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .ask h1,
+      .ready h1 {
+        margin-bottom: 6px;
+      }
+      .meta {
+        font-size: 12.5px;
+      }
+      .ask .meta {
+        line-height: 1.55;
+        max-width: 290px;
+      }
+      .dark .meta,
+      .dark .ticker {
+        color: rgba(243, 239, 233, 0.6);
+      }
+      .light .meta,
+      .light .ticker {
+        color: #86827a;
+      }
+      .chk {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        font-size: 12.5px;
+      }
+      .chk i {
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        box-shadow: inset 0 0 0 1.5px currentColor;
+        opacity: 0.55;
+        position: relative;
+        transition: background 0.15s;
+      }
+      .chk[aria-checked='true'] i {
+        background: #e8553a;
+        box-shadow: none;
+        opacity: 1;
+      }
+      .chk[aria-checked='true'] i::after {
+        content: '';
+        position: absolute;
+        left: 4.5px;
+        top: 1.5px;
+        width: 4px;
+        height: 8px;
+        border: solid #fff;
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+      }
+      .acts {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        gap: 22px;
+        align-items: center;
+      }
+      .acts button {
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .acts button:hover {
+        text-decoration: underline;
+      }
+      .no {
+        opacity: 0.55;
+      }
+      .go {
+        color: #e8553a !important;
+      }
+      .dark .go {
+        color: #ff8a66 !important;
+      }
+      .bar {
+        height: 4px;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        width: 0;
+        border-radius: 2px;
+      }
+      .dark .bar {
+        background: rgba(255, 255, 255, 0.1);
+      }
+      .dark .bar > i {
+        background: linear-gradient(90deg, #e8553a, #ff9a6b);
+      }
+      .light .bar {
+        background: #e6e3da;
+      }
+      .light .bar > i {
+        background: linear-gradient(90deg, #e8553a, #f2875f);
+      }
+      .ticker {
+        position: relative;
+        height: 18px;
+        overflow: hidden;
+        font-size: 12.5px;
+        margin-top: 10px;
+      }
+      .ticker span {
+        position: absolute;
+        left: 0;
+        top: 0;
+        white-space: nowrap;
+        transition:
+          opacity 0.45s ease,
+          transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .ticker span.out {
+        opacity: 0;
+        transform: translateY(-7px);
+      }
+      .ticker span.pre {
+        opacity: 0;
+        transform: translateY(7px);
+        transition: none;
+      }
+      body.leaving {
+        opacity: 0;
+        transition: opacity 0.35s ease;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <path
+          id="mk"
+          d="M113.24 8.84L146.42 100L183.02 100C205.85 100 225.07 117.1 227.72 139.78C230.37 162.45 215.61 183.52 193.4 188.79C171.18 194.05 148.54 181.85 140.73 160.39L128.22 126L82.14 126L91.61 100L118.75 100L100.92 51.01L54.64 178.16C52.91 183.3 48.05 187 42.32 187C35.14 187 29.32 181.18 29.32 174C29.32 172.33 29.64 170.74 30.21 169.27L88.6 8.84C90.34 3.7 95.2 0 100.92 0C106.65 0 111.51 3.7 113.24 8.84ZM155.89 126L165.17 151.5C168.46 160.56 178.02 165.71 187.4 163.49C196.78 161.26 203.01 152.37 201.89 142.79C200.77 133.22 192.66 126 183.02 126L155.89 126ZM0 114.5L15.92 126L37.45 126L46.91 100L15.92 100L0 111.5L21.32 111.5C21.84 110.6 22.81 110 23.92 110C25.58 110 26.92 111.34 26.92 113C26.92 114.66 25.58 116 23.92 116C22.81 116 21.84 115.4 21.32 114.5L0 114.5Z"
+        />
+      </defs>
+    </svg>
+    <button class="close" id="close">
+      <svg
+        viewBox="0 0 12 12"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
+        stroke-linecap="round"
+      >
+        <path d="M1.5 1.5l9 9M10.5 1.5l-9 9" />
+      </svg>
+    </button>
+    <div class="art" id="art"></div>
+    <div class="ask" id="ask">
+      <h1 id="askTitle"></h1>
+      <div class="meta"><span id="askRunning"></span><span id="askMeta"></span></div>
+      <button class="chk" id="chk" role="checkbox" aria-checked="false">
+        <i></i><span id="chkText"></span>
+      </button>
+      <div class="acts">
+        <button class="no" id="no"></button>
+        <button class="go" id="go"></button>
+      </div>
+    </div>
+    <div class="foot" id="foot">
+      <h1 id="title"></h1>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="ticker" id="ticker"><span></span><span class="pre"></span></div>
+    </div>
+    <div class="ready" id="ready">
+      <h1 id="doneTitle"></h1>
+      <div class="meta" id="doneMeta"></div>
+    </div>
+    <script>
+      'use strict'
+      // main.rs sets `window.SETUP` before this script runs; this is the mock's.
+      const SETUP = window.SETUP || { mode: 'uninstall', theme: 'dark', running: false }
+
+      const ja = (navigator.language || '').toLowerCase().startsWith('ja')
+      const TEXT = ja
+        ? {
+            ask: 'Atorie をアンインストールしますか',
+            running: '開いている Atorie は閉じます。',
+            kept: '保存したファイルは消えずに残ります。',
+            data: '設定とサインインも消す',
+            cancel: 'やめる',
+            go: 'アンインストール',
+            title: 'Atorie をアンインストールしています',
+            done: 'アンインストールしました',
+            doneMeta: 'ありがとうございました。またいつでも。',
+            close: '閉じる',
+            ticks: ['上から順に消しています', 'すみずみまで拭いています', '粉を掃いています']
+          }
+        : {
+            ask: 'Uninstall Atorie?',
+            running: 'Atorie will be closed. ',
+            kept: 'Your saved files stay where they are.',
+            data: 'Also remove settings and sign-in',
+            cancel: 'Cancel',
+            go: 'Uninstall',
+            title: 'Uninstalling Atorie',
+            done: 'Uninstalled',
+            doneMeta: 'Thank you. Come back any time.',
+            close: 'Close',
+            ticks: ['Wiping from the top', 'Getting into the corners', 'Sweeping up the dust']
+          }
+
+      // The timeline after "Uninstall", in milliseconds. The eraser comes in, wipes the mark in 11
+      // swings, and leaves; the broom sweeps; then the done state, and the window fades out.
+      const S = {
+        enter: [200, 500],
+        wipe: [500, 3400],
+        exit: [3400, 3700],
+        sweep: [3700, 5300],
+        done: 5500,
+        ready: 5700,
+        fade: 8700,
+        ticks: [0, 1900, 3500].map((at, i) => [at, TEXT.ticks[i]])
+      }
+      // The eraser's zigzag, from the top right of the mark down to below it.
+      const Z = [...Array(12)].map((_, i) => [i % 2 ? 212 : 18, -6 + i * 19])
+
+      const dark = SETUP.theme !== 'light'
+      document.body.className = dark ? 'dark' : 'light'
+      const handle = dark ? '#EDE7DC' : '#FBF8F2'
+      const edge = dark ? 'rgba(0,0,0,.25)' : 'rgba(38,37,34,.18)'
+      const broom = `<g id="broom" opacity="0"><g id="broomBody"><line x1="-6" y1="-30" x2="-46" y2="-175" stroke="${dark ? '#EDE7DC' : '#B9AC9B'}" stroke-width="6" stroke-linecap="round"/><path d="M-28 0L28 0L18 -28L-18 -28Z" fill="#E8553A"/><path d="M-20 0L-13 -26M-10 0L-6 -26M0 0L0 -26M10 0L6 -26M20 0L13 -26" stroke="#C8432B" stroke-width="1.6" stroke-linecap="round"/><rect x="-19" y="-35" width="38" height="8" rx="3" fill="${handle}" stroke="${dark ? 'rgba(0,0,0,.25)' : 'rgba(38,37,34,.2)'}" stroke-width="1"/></g></g>`
+      const eraser = `<g id="eraser" opacity="0"><rect x="-40" y="-22" width="80" height="30" rx="7" fill="${handle}" stroke="${edge}" stroke-width="1"/><path d="M-28 -12H28M-28 -4H28" stroke="${dark ? 'rgba(38,37,34,.18)' : 'rgba(38,37,34,.12)'}" stroke-width="2" stroke-linecap="round"/><rect x="-40" y="4" width="80" height="18" rx="5" fill="#E8553A"/><rect x="-40" y="4" width="80" height="4" fill="#C8432B"/></g>`
+      document.getElementById('art').innerHTML = `<svg viewBox="-20 -45 270 284">
+<defs><path id="mkd" d=""/><mask id="wiped" maskUnits="userSpaceOnUse" x="-60" y="-80" width="360" height="360"><rect x="-60" y="-80" width="360" height="360" fill="#fff"/><path id="trail" d="" fill="none" stroke="#000" stroke-width="46" stroke-linecap="square" stroke-linejoin="round"/></mask></defs>
+<use id="ghost" href="#mk" fill="${dark ? 'rgba(255,255,255,.08)' : 'rgba(38,37,34,.07)'}" opacity="0"/>
+<use id="smudge" href="#mk" fill="#E8553A" opacity="0"/>
+<use id="fill" href="#mk" fill="#E8553A" mask="url(#wiped)"/>
+<g id="crumbs"></g>${broom}${eraser}</svg>`
+
+      const $ = (id) => document.getElementById(id)
+      $('askTitle').textContent = TEXT.ask
+      $('askRunning').textContent = SETUP.running ? TEXT.running : ''
+      $('askMeta').textContent = TEXT.kept
+      $('chkText').textContent = TEXT.data
+      $('no').textContent = TEXT.cancel
+      $('go').textContent = TEXT.go
+      $('title').textContent = TEXT.title
+      $('doneTitle').textContent = TEXT.done
+      $('doneMeta').textContent = TEXT.doneMeta
+      $('close').title = TEXT.close
+      $('close').setAttribute('aria-label', TEXT.close)
+
+      const post = (message) => window.ipc && window.ipc.postMessage(message)
+      document.addEventListener('contextmenu', (e) => e.preventDefault())
+      document.addEventListener('mousedown', (e) => {
+        if (e.button === 0 && !e.target.closest('button')) post('drag')
+      })
+
+      // Asked, then running: `started` is when "Uninstall" was pressed.
+      let started = false
+      let finished = false
+      let leaving = false
+      const cancel = () => {
+        if (started || leaving) return
+        leaving = true
+        document.body.classList.add('leaving')
+        setTimeout(() => post('close'), 350)
+      }
+      $('close').onclick = cancel
+      $('no').onclick = cancel
+      $('chk').onclick = () => {
+        const on = $('chk').getAttribute('aria-checked') !== 'true'
+        $('chk').setAttribute('aria-checked', String(on))
+      }
+      // Pointing at "Uninstall", the top of the A droops sideways; at "Cancel", it stands up.
+      $('go').onmouseenter = () => (sad = true)
+      $('go').onmouseleave = () => (sad = false)
+      $('no').onmouseenter = () => document.body.classList.add('glad')
+      $('no').onmouseleave = () => document.body.classList.remove('glad')
+      $('go').onclick = () => {
+        if (started || leaving) return
+        started = true
+        sad = false
+        document.body.classList.remove('glad')
+        document.body.classList.add('running')
+        $('ask').classList.add('gone')
+        post($('chk').getAttribute('aria-checked') === 'true' ? 'uninstall-data' : 'uninstall')
+      }
+
+      const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x)
+      const span = (t, a, b) => clamp01((t - a) / (b - a))
+      const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2)
+      const out = (x) => 1 - (1 - x) ** 3
+
+      function setTicker(text, instant) {
+        const ticker = $('ticker')
+        if (ticker.dataset.shown === text) return
+        ticker.dataset.shown = text
+        const [a, b] = ticker.children
+        if (instant) {
+          a.textContent = text
+          a.className = ''
+          b.className = 'pre'
+          return
+        }
+        const showing = a.classList.contains('pre') ? b : a
+        const next = showing === a ? b : a
+        next.textContent = text
+        next.className = 'pre'
+        void next.offsetWidth
+        next.className = ''
+        showing.className = 'out'
+        setTimeout(() => {
+          if (showing.className === 'out') showing.className = 'pre'
+        }, 460)
+      }
+
+      // The droop: the mark's outline cut into short pieces, each point moved more the higher it
+      // sits, so the base stays put and the shape stays a crisp vector. A spring drives it.
+      const MK_PTS = (() => {
+        const tokens = $('mk')
+          .getAttribute('d')
+          .match(/[MLCZ]|-?[\d.]+/g)
+        const pts = []
+        const bez = (a, b, c, d, u) => {
+          const v = 1 - u
+          return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d
+        }
+        let i = 0
+        let cmd
+        let cur
+        let start
+        while (i < tokens.length) {
+          if (/[MLCZ]/.test(tokens[i])) {
+            cmd = tokens[i++]
+            if (cmd === 'Z') {
+              pts.push(['Z'])
+              cur = start
+              continue
+            }
+          }
+          if (cmd === 'M') {
+            cur = [+tokens[i], +tokens[i + 1]]
+            start = cur
+            i += 2
+            pts.push(['M', cur])
+            cmd = 'L'
+          } else if (cmd === 'L') {
+            const q = [+tokens[i], +tokens[i + 1]]
+            i += 2
+            for (let n = 1; n <= 12; n++)
+              pts.push([
+                'L',
+                [cur[0] + ((q[0] - cur[0]) * n) / 12, cur[1] + ((q[1] - cur[1]) * n) / 12]
+              ])
+            cur = q
+          } else {
+            const c = tokens.slice(i, i + 6).map(Number)
+            i += 6
+            for (let n = 1; n <= 12; n++) {
+              const u = n / 12
+              pts.push(['L', [bez(cur[0], c[0], c[2], c[4], u), bez(cur[1], c[1], c[3], c[5], u)]])
+            }
+            cur = [c[4], c[5]]
+          }
+        }
+        return pts
+      })()
+      const droopD = (a) =>
+        MK_PTS.map(([c, q]) => {
+          if (c === 'Z') return 'Z'
+          const w = Math.max(0, 1 - (q[1] + 10) / 204) ** 2
+          return c + (q[0] - 50 * w * a).toFixed(2) + ' ' + (q[1] + 26 * w * a).toFixed(2)
+        }).join('')
+      let sad = false
+      const droop = { v: 0, x: 0, on: false }
+      function droopStep() {
+        droop.v += ((sad ? 1 : 0) - droop.x) * 0.06
+        droop.v *= 0.86
+        droop.x += droop.v
+        const moving = Math.abs(droop.x) > 0.002 || Math.abs(droop.v) > 0.002
+        if (moving) {
+          $('mkd').setAttribute('d', droopD(droop.x))
+          if (!droop.on) {
+            $('fill').setAttribute('href', '#mkd')
+            droop.on = true
+          }
+        } else if (droop.on) {
+          droop.x = 0
+          droop.v = 0
+          $('fill').setAttribute('href', '#mk')
+          droop.on = false
+        }
+      }
+
+      // The dust: it falls to the floor below the mark, and the broom pushes it out of the window.
+      let crumbs = []
+      function crumbStep(t, dt) {
+        const p = span(t, S.sweep[0], S.sweep[1])
+        const on = t >= S.sweep[0] && t <= S.sweep[1]
+        const bx = -280 + 820 * p + 16 * Math.sin(p * Math.PI * 12)
+        const front = bx + 26
+        $('broom').setAttribute('opacity', on ? 1 : 0)
+        $('broom').setAttribute('transform', `translate(${bx.toFixed(1)} 233)`)
+        $('broomBody').setAttribute(
+          'transform',
+          `rotate(${(-7 * Math.cos(p * Math.PI * 12)).toFixed(1)})`
+        )
+        crumbs = crumbs.filter((c) => {
+          if (!c.el) {
+            c.el = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+            c.el.setAttribute('r', c.r)
+            c.el.setAttribute('fill', c.c)
+            $('crumbs').appendChild(c.el)
+          }
+          if (c.y < c.floor) {
+            c.vy += 0.1 * dt
+            c.y = Math.min(c.floor, c.y + c.vy * dt)
+            c.x += c.vx * dt
+            if (c.y >= c.floor) {
+              c.vx = 0
+              c.vy = 0
+            }
+          }
+          if (on && c.x < front && c.x > bx - 40 && c.y > c.floor - 25) {
+            c.x = front + Math.random() * 8
+            c.y = Math.min(c.y, c.floor - Math.random() * 3)
+            c.vx = 0
+            c.vy = 0
+          }
+          if (t > S.sweep[1]) c.o -= 0.05 * dt
+          if (c.o <= 0 || c.x > 520) {
+            c.el.remove()
+            return false
+          }
+          c.el.setAttribute('cx', c.x.toFixed(1))
+          c.el.setAttribute('cy', c.y.toFixed(1))
+          c.el.setAttribute('opacity', Math.max(0, c.o))
+          return true
+        })
+      }
+
+      let elapsed = 0
+      let last = null
+      let closeSent = false
+      function frame(now) {
+        const ms = last === null ? 0 : now - last
+        last = now
+        const dt = Math.min(3, ms / 16.7)
+        droopStep()
+        if (started) {
+          // The done state waits for the uninstaller to finish; the sweep runs until then.
+          elapsed = Math.min(elapsed + ms, finished ? Infinity : S.done - 100)
+        }
+        const t = started ? elapsed : -1
+
+        // Where the eraser is: swing k of the zigzag, f along it (eased, so it pauses at each turn).
+        const n = Z.length - 1
+        const u = t < 0 ? 0 : n * span(t, S.wipe[0], S.wipe[1])
+        const k = Math.min(n - 1, Math.floor(u))
+        const f = u >= n ? 1 : ease(u - k)
+        const [x0, y0] = Z[k]
+        const [x1, y1] = Z[k + 1]
+        const ex = x0 + (x1 - x0) * f
+        const ey = y0 + (y1 - y0) * f
+        const dir = x1 > x0 ? 1 : -1
+        const speed = Math.sin(Math.PI * (u >= n ? 1 : u - k))
+        $('trail').setAttribute(
+          'd',
+          t < S.wipe[0]
+            ? ''
+            : 'M' +
+                Z.slice(0, k + 1)
+                  .map((q) => q.join(' '))
+                  .join('L') +
+                `L${ex.toFixed(1)} ${ey.toFixed(1)}`
+        )
+        $('ghost').style.opacity = t < 0 ? 0 : span(t, S.wipe[0], S.wipe[0] + 300)
+        $('smudge').style.opacity =
+          t < 0
+            ? 0
+            : 0.16 * span(t, S.wipe[0], S.wipe[0] + 200) * (1 - span(t, S.sweep[0], S.sweep[1]))
+
+        const er = $('eraser')
+        if (t >= 0 && t < S.exit[1]) {
+          const appear = out(span(t, S.enter[0], S.enter[1]))
+          const lift = span(t, S.exit[0], S.exit[1])
+          const px = t < S.wipe[0] ? Z[0][0] + 40 * (1 - appear) : ex + 30 * lift
+          const py = t < S.wipe[0] ? Z[0][1] - 60 * (1 - appear) : ey - 60 * lift
+          const wiping = t > S.wipe[0] && t < S.wipe[1]
+          er.setAttribute('opacity', appear * (1 - lift))
+          er.setAttribute(
+            'transform',
+            `translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${(wiping ? -dir * 7 * speed : 0).toFixed(1)})`
+          )
+          if (wiping && speed > 0.35 && crumbs.length < 170 && Math.random() < 0.9 * dt) {
+            crumbs.push({
+              x: ex + (Math.random() - 0.5) * 70,
+              y: ey + 20,
+              vx: dir * 0.4 + (Math.random() - 0.5) * 0.8,
+              vy: Math.random() * 0.4,
+              r: 0.7 + Math.random() * 1.4,
+              c: Math.random() < 0.75 ? '#E8553A' : dark ? '#EDE7DC' : '#D9D2C4',
+              floor: 226 + Math.random() * 6,
+              o: 1,
+              el: null
+            })
+          }
+        } else er.setAttribute('opacity', 0)
+        if (t >= 0) crumbStep(t, dt)
+
+        $('bar').style.width = (t < 0 ? 0 : 100 * span(t, 150, S.done)) + '%'
+        const o1 = out(span(t, S.done + 200, S.done + 500))
+        $('foot').style.opacity = t < 0 ? 0 : out(span(t, 100, 400)) * (1 - o1)
+        $('foot').style.transform = `translateY(${-4 * o1}px)`
+        const o2 = out(span(t, S.ready, S.ready + 500))
+        $('ready').style.opacity = t < 0 ? 0 : o2
+        $('ready').style.transform = `translateY(${6 * (1 - o2)}px)`
+        let text = S.ticks[0][1]
+        for (const [at, line] of S.ticks) if (t >= at) text = line
+        setTicker(text, t < 100)
+
+        if (t >= S.fade) document.body.classList.add('leaving')
+        if (!closeSent && t >= S.fade + 400) {
+          closeSent = true
+          post('close')
+        }
+        requestAnimationFrame(frame)
+      }
+
+      window.splash = {
+        status(value) {
+          if (value === 'done') finished = true
+        },
+        link() {},
+        leave() {
+          document.body.classList.add('leaving')
+        }
+      }
+
+      // The window stays hidden until the page is laid out, so it never flashes empty.
+      frame(performance.now())
+      last = null
+      post('ready')
+      requestAnimationFrame(frame)
+    </script>
+  </body>
+</html>

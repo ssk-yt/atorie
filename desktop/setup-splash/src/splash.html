@@ -84,6 +84,7 @@
         right: 44px;
         bottom: 32px;
         will-change: opacity, transform;
+        pointer-events: none;
       }
       h1 {
         font-size: 18px;
@@ -197,6 +198,64 @@
         width: 14px;
         height: 14px;
       }
+      .ask {
+        position: absolute;
+        left: 44px;
+        right: 44px;
+        bottom: 32px;
+        transition:
+          opacity 0.4s ease,
+          transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .ask.gone {
+        opacity: 0;
+        transform: translateY(-4px);
+        pointer-events: none;
+      }
+      .ask h1 {
+        margin-bottom: 6px;
+      }
+      .ask .meta {
+        max-width: 300px;
+        line-height: 1.55;
+      }
+      .acts {
+        position: absolute;
+        right: 0;
+        bottom: 2px;
+        display: flex;
+        gap: 22px;
+        align-items: center;
+      }
+      .acts button {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13.5px;
+        font-weight: 600;
+        font-family: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      .acts button:hover {
+        text-decoration: underline;
+      }
+      .acts svg {
+        width: 14px;
+        height: 14px;
+      }
+      .acts .no {
+        opacity: 0.55;
+      }
+      .acts .go {
+        color: #e8553a;
+      }
+      .dark .acts .go {
+        color: #ff8a66;
+      }
       body.leaving {
         opacity: 0;
         transition: opacity 0.35s ease;
@@ -232,6 +291,26 @@
       </svg>
     </button>
     <div class="art" id="art"></div>
+    <div class="ask gone" id="ask">
+      <h1 id="askTitle"></h1>
+      <div class="meta" id="askMeta"></div>
+      <div class="acts">
+        <button class="no" id="no"></button>
+        <button class="go" id="go">
+          <span id="goText"></span
+          ><svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" />
+          </svg>
+        </button>
+      </div>
+    </div>
     <div class="foot" id="foot">
       <h1 id="title"></h1>
       <div class="bar"><i id="bar"></i></div>
@@ -257,7 +336,13 @@
     <script>
       'use strict'
       // main.rs sets `window.SETUP` before this script runs; these are the mock's.
-      const SETUP = window.SETUP || { mode: 'install', theme: 'dark', from: '0.1.6', to: '0.1.7' }
+      const SETUP = window.SETUP || {
+        mode: 'install',
+        theme: 'dark',
+        from: '0.1.6',
+        to: '0.1.7',
+        running: false
+      }
 
       const ja = (navigator.language || '').toLowerCase().startsWith('ja')
       const TEXT = ja
@@ -270,6 +355,11 @@
             updatedMeta: (v) => `Atorie ${v} を開いています…`,
             open: 'Atorie を開く',
             close: '閉じる',
+            running: 'Atorie が開いています',
+            runningMeta:
+              '続けるには Atorie を閉じます。作業中のものがあれば、先に保存してください。',
+            cancel: 'やめる',
+            closeApp: '閉じて続ける',
             install7: [
               '補助線を引いています',
               '円をとっています',
@@ -290,6 +380,10 @@
             updatedMeta: (v) => `Opening Atorie ${v}…`,
             open: 'Open Atorie',
             close: 'Close',
+            running: 'Atorie is open',
+            runningMeta: 'To go on, Atorie will be closed. Save any work in progress first.',
+            cancel: 'Cancel',
+            closeApp: 'Close and go on',
             install7: [
               'Drawing the guide lines',
               'Setting the compass',
@@ -416,6 +510,29 @@
       $('close').setAttribute('aria-label', TEXT.close)
 
       const post = (message) => window.ipc && window.ipc.postMessage(message)
+
+      // Started while Atorie is open (a new install only; an update closes the app first): ask before
+      // drawing, with only the mark's faint shape behind. "Close and go on" lets the installer close
+      // the app; "Cancel" ends the install before anything goes in.
+      let asking = SETUP.mode === 'install' && SETUP.running === true
+      let leaving = false
+      $('askTitle').textContent = TEXT.running
+      $('askMeta').textContent = TEXT.runningMeta
+      $('no').textContent = TEXT.cancel
+      $('goText').textContent = TEXT.closeApp
+      $('ask').classList.toggle('gone', !asking)
+      $('no').onclick = () => {
+        if (!asking || leaving) return
+        leaving = true
+        document.body.classList.add('leaving')
+        setTimeout(() => post('close'), 350)
+      }
+      $('go').onclick = () => {
+        if (!asking || leaving) return
+        asking = false
+        $('ask').classList.add('gone')
+        post('close-app')
+      }
       $('close').onclick = () => post('close')
       $('link').onclick = () => post('open')
       document.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -471,7 +588,7 @@
       const dots = [...document.querySelectorAll('.c')]
 
       function frame(now) {
-        if (last !== null) {
+        if (last !== null && !asking) {
           // The time the drawing may reach: most of the way while the files go in, all of it once in.
           const cap = installed ? Infinity : c.length * Math.min(0.97, (progress + 30) / 100)
           elapsed = Math.min(elapsed + (now - last), Math.max(elapsed, cap))
@@ -489,8 +606,13 @@
           el.style.opacity = span(t, s - 200, s - 50)
         }
         $('guides').style.opacity = 1 - span(t, c.done, c.done + 600)
-        $('ghost').style.opacity =
-          span(t, c.ghost[0], c.ghost[1]) * (1 - span(t, c.done, c.done + 300))
+        // While asking the mark shows faintly; once answered it fades as the construction begins.
+        $('ghost').style.opacity = asking
+          ? 0.7
+          : Math.max(
+              span(t, c.ghost[0], c.ghost[1]) * (1 - span(t, c.done, c.done + 300)),
+              SETUP.running ? 0.7 * (1 - span(t, 0, 600)) : 0
+            )
         $('sa').style.strokeDashoffset = 1.08 * (1 - piece(t, c.a))
         $('sb').style.strokeDashoffset = 1.15 * (1 - span(t, c.b[0], c.b[1]))
         $('strokes').style.opacity = t < c.done + 250 ? 1 : 0
@@ -498,7 +620,7 @@
         $('bar').style.width = 100 * span(t, c.bar[0], c.bar[1]) + '%'
 
         const o1 = out(span(t, c.done + 200, c.done + 500))
-        $('foot').style.opacity = 1 - o1
+        $('foot').style.opacity = asking ? 0 : 1 - o1
         $('foot').style.transform = `translateY(${-4 * o1}px)`
         const o2 = out(span(t, c.done + c.ready, c.done + c.ready + 500))
         $('ready').style.opacity = o2

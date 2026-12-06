@@ -28,6 +28,7 @@ use windows_sys::core::BOOL;
 use wry::{WebContext, WebViewBuilder};
 
 const HTML: &str = include_str!("splash.html");
+const UNINSTALL_HTML: &str = include_str!("uninstall.html");
 
 /// The window must show within this, or this program ends and the installer shows its own window.
 /// The installer waits 4 s.
@@ -59,6 +60,8 @@ struct Args {
     app: Option<PathBuf>,
     data: Option<PathBuf>,
     icon: Option<PathBuf>,
+    /// Atorie was open when the installer started: the page asks before going on.
+    running: bool,
 }
 
 fn parse_args() -> Args {
@@ -71,6 +74,7 @@ fn parse_args() -> Args {
         app: None,
         data: None,
         icon: None,
+        running: false,
     };
     let mut items = std::env::args().skip(1);
     while let Some(flag) = items.next() {
@@ -84,6 +88,7 @@ fn parse_args() -> Args {
             "--app" => args.app = Some(PathBuf::from(value)),
             "--data" => args.data = Some(PathBuf::from(value)),
             "--icon" => args.icon = Some(PathBuf::from(value)),
+            "--running" => args.running = value == "1",
             _ => {}
         }
     }
@@ -185,6 +190,9 @@ pub fn run() {
                 "close" => {
                     let _ = proxy.send_event(Message::Quit);
                 }
+                // The answers the installer waits for: close the open app and go on, or uninstall,
+                // with or without the settings and sign-in.
+                "close-app" | "uninstall" | "uninstall-data" => write_state(&io, &message),
                 _ => {}
             },
             Event::UserEvent(Message::Status(status)) => {
@@ -222,10 +230,16 @@ fn page(args: &Args) -> String {
         "theme": args.theme,
         "from": args.from,
         "to": args.to,
+        "running": args.running,
     })
     .to_string()
     .replace('<', "\\u003c");
-    HTML.replacen(
+    let html = if args.mode == "uninstall" {
+        UNINSTALL_HTML
+    } else {
+        HTML
+    };
+    html.replacen(
         "<head>",
         &format!("<head><script>window.SETUP = {setup}</script>"),
         1,

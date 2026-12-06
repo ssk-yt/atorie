@@ -2,6 +2,7 @@
 ; crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi), changed where it says "Fork".
 ; Fork (docs/07 §9.2): no pages. Started by hand, it installs in one click, as the passive
 ; installer the updater runs does, and both show `desktop/setup-splash` instead of this window.
+; The uninstaller, started by hand, shows it too, and asks there instead of on its confirm page.
 ; When Tauri's template changes, take the new one and carry these changes over.
 Unicode true
 ManifestDPIAware true
@@ -85,6 +86,10 @@ Var OldMainBinaryName
 Var OneClick
 ; Fork (docs/07 §9.2): the setup splash shows, and this installer's window is out of sight.
 Var SplashUp
+; Fork (docs/07 §9.2): the app was running as the splash started, so the splash asked about it.
+Var AppWasRunning
+; Fork (docs/07 §9.2): the splash's answer (`SplashAwait`).
+Var SplashSays
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -185,15 +190,42 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define /ifndef WS_EX_LAYERED 0x00080000
 !define /ifndef LWA_ALPHA 2
 
-; Fork (docs/07 §9.2): starts the splash and waits up to 4 s for its window. Once it shows, this
-; installer's window stays, as the installer needs it, but invisible and off the taskbar. If it does
-; not show, this window shows as Tauri's does. Defined before the sections, so the splash's bytes
-; come first in the solid archive and unpack at once.
-!define MUI_CUSTOMFUNCTION_GUIINIT SplashStart
-Function SplashStart
-  ${If} ${Silent}
-    Return
+; Fork (docs/07 §9.2): this installer's window, out of sight and off the taskbar while the splash
+; shows, and back if the splash goes before the end.
+!macro SplashHideWindow
+  System::Call 'user32::GetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}) i .r0'
+  IntOp $0 $0 | ${WS_EX_LAYERED}
+  IntOp $0 $0 | ${WS_EX_TOOLWINDOW}
+  System::Call 'user32::SetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}, i r0)'
+  System::Call 'user32::SetLayeredWindowAttributes(p $HWNDPARENT, i 0, i 0, i ${LWA_ALPHA})'
+!macroend
+!macro SplashShowWindow
+  System::Call 'user32::SetLayeredWindowAttributes(p $HWNDPARENT, i 0, i 255, i ${LWA_ALPHA})'
+  System::Call 'user32::GetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}) i .r0'
+  IntOp $1 ${WS_EX_TOOLWINDOW} ~
+  IntOp $0 $0 & $1
+  System::Call 'user32::SetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}, i r0)'
+!macroend
+
+; Fork (docs/07 §9.2): whether the app is running, by asking Restart Manager who holds its file, as
+; `CheckIfAppIsRunning` does. Sets $AppWasRunning to 1 or 0.
+!macro AppRunning executablePath
+  StrCpy $AppWasRunning 0
+  !insertmacro RestartManager_StartSession $R0
+  ${If} $R0 != ""
+    !insertmacro RestartManager_RegisterFile $R0 "${executablePath}"
+    ${If} $0 = 0
+      System::Call 'RSTRTMGR::RmGetList(p R0, *i .r1, *i .r2, p 0, *i .r3) i .r0'
+      ${IfThen} $0 = ${ERROR_MORE_DATA} ${|} StrCpy $AppWasRunning 1 ${|}
+    ${EndIf}
+    !insertmacro RestartManager_EndSession $R0
   ${EndIf}
+!macroend
+
+; Fork (docs/07 §9.2): starts the splash in `mode` and waits up to 4 s for its window. Once it shows,
+; this window stays, as NSIS needs it, but out of sight. If it does not show, this window shows as
+; Tauri's does.
+!macro SplashLaunch MODE ARGS
   InitPluginsDir
   File "/oname=$PLUGINSDIR\atorie-setup-splash.exe" "${SPLASHSRC}"
 
@@ -205,40 +237,71 @@ Function SplashStart
   ${AndIf} $0 = 0
     StrCpy $1 "dark"
   ${EndIf}
-  StrCpy $2 "install"
-  ${IfThen} $UpdateMode = 1 ${|} StrCpy $2 "update" ${|}
-  ReadRegStr $3 SHCTX "${UNINSTKEY}" "DisplayVersion"
 
   Delete "$PLUGINSDIR\splash.out"
   FileOpen $4 "$PLUGINSDIR\splash.in" w
   FileWrite $4 "0"
   FileClose $4
-  Exec '"$PLUGINSDIR\atorie-setup-splash.exe" --mode $2 --theme $1 --from "$3" --to "${VERSION}" --io "$PLUGINSDIR" --app "$INSTDIR\${MAINBINARYNAME}.exe" --data "$LOCALAPPDATA\${BUNDLEID}\setup-splash" --icon "$EXEPATH"'
+  Exec '"$PLUGINSDIR\atorie-setup-splash.exe" --mode ${MODE} --theme $1 ${ARGS} --io "$PLUGINSDIR" --icon "$EXEPATH"'
 
   StrCpy $5 0
-  splash_wait:
+  ${Do}
     Sleep 100
     IntOp $5 $5 + 1
+    StrCpy $6 ""
     ClearErrors
     FileOpen $4 "$PLUGINSDIR\splash.out" r
     ${IfNot} ${Errors}
       FileRead $4 $6
       FileClose $4
-      StrCmp $6 "up" splash_up
-      StrCmp $6 "bye" splash_none
     ${EndIf}
-    IntCmp $5 40 splash_none splash_wait splash_none
-  splash_up:
+    ${If} $6 == "up"
+    ${OrIf} $6 == "bye"
+    ${OrIf} $5 >= 40
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${If} $6 == "up"
     StrCpy $SplashUp 1
-    System::Call 'user32::GetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}) i .r0'
-    IntOp $0 $0 | ${WS_EX_LAYERED}
-    IntOp $0 $0 | ${WS_EX_TOOLWINDOW}
-    System::Call 'user32::SetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}, i r0)'
-    System::Call 'user32::SetLayeredWindowAttributes(p $HWNDPARENT, i 0, i 0, i ${LWA_ALPHA})'
-  splash_none:
+    !insertmacro SplashHideWindow
+  ${EndIf}
+!macroend
+
+; Fork (docs/07 §9.2): the installer's splash. Defined before the sections, so the splash's bytes
+; come first in the solid archive and unpack at once. Started by hand while the app is open, the
+; splash asks to close it before it draws anything.
+!define MUI_CUSTOMFUNCTION_GUIINIT SplashStart
+Function SplashStart
+  ${If} ${Silent}
+    Return
+  ${EndIf}
+  StrCpy $AppWasRunning 0
+  ${If} $OneClick = 1
+  ${AndIf} $UpdateMode <> 1
+    !insertmacro AppRunning "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${EndIf}
+  StrCpy $2 "install"
+  ${IfThen} $UpdateMode = 1 ${|} StrCpy $2 "update" ${|}
+  ReadRegStr $3 SHCTX "${UNINSTKEY}" "DisplayVersion"
+  !insertmacro SplashLaunch "$2" '--from "$3" --to "${VERSION}" --running $AppWasRunning --app "$INSTDIR\${MAINBINARYNAME}.exe" --data "$LOCALAPPDATA\${BUNDLEID}\setup-splash"'
 FunctionEnd
 
-; Fork (docs/07 §9.2): tells the splash how far the install got: 0 to 100, `done`, `launched`, `quit`.
+; Fork (docs/07 §9.2): the uninstaller's splash, which asks before anything goes. Not for the
+; updater's runs (`/UPDATE`, `/P`), which never ask. Its WebView2 data sits in this run's own
+; temporary folder, as the app's data folder may go with the app.
+!define MUI_CUSTOMFUNCTION_UNGUIINIT un.SplashStart
+Function un.SplashStart
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode = 1
+  ${OrIf} $UpdateMode = 1
+    Return
+  ${EndIf}
+  !insertmacro AppRunning "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro SplashLaunch "uninstall" '--running $AppWasRunning --data "$PLUGINSDIR\webview"'
+FunctionEnd
+
+; Fork (docs/07 §9.2): tells the splash how far the install (or uninstall) got: 0 to 100, `done`,
+; `launched`, `quit`.
 !macro SplashState VALUE
   ${If} $SplashUp = 1
     Push $R9
@@ -275,6 +338,34 @@ FunctionEnd
     Pop $1
     Pop $0
   ${EndIf}
+!macroend
+
+; Fork (docs/07 §9.2): waits for the user's answer in the splash: whatever it says next other than
+; `up` and `drawn`, into $SplashSays. `bye` (it closed) is the answer "cancel", as is nothing within
+; 11 minutes; the splash itself gives up after 10.
+!macro SplashAwait
+  Push $0
+  Push $1
+  StrCpy $SplashSays "bye"
+  StrCpy $1 0
+  ${Do}
+    ClearErrors
+    FileOpen $0 "$PLUGINSDIR\splash.out" r
+    ${IfNot} ${Errors}
+      FileRead $0 $SplashSays
+      FileClose $0
+      ${If} $SplashSays != ""
+      ${AndIf} $SplashSays != "up"
+      ${AndIf} $SplashSays != "drawn"
+        ${ExitDo}
+      ${EndIf}
+    ${EndIf}
+    StrCpy $SplashSays "bye"
+    Sleep 100
+    IntOp $1 $1 + 1
+  ${LoopUntil} $1 >= 6600
+  Pop $1
+  Pop $0
 !macroend
 
 ; Installer pages, must be ordered as they appear
@@ -577,7 +668,7 @@ FunctionEnd
 Function un.ConfirmLeave
   SendMessage $DeleteAppDataCheckbox ${BM_GETCHECK} 0 0 $DeleteAppDataCheckboxState
 FunctionEnd
-!define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_PRE un.ConfirmPre
 !insertmacro MUI_UNPAGE_CONFIRM
 
 ; 2. Uninstalling Page
@@ -770,8 +861,17 @@ Section Install
   !endif
 
   ; Fork (docs/07 §9.2): the passive installer closes a running app without asking. Started by
-  ; hand, ask first, so no unsaved work is lost.
-  ${IfThen} $OneClick = 1 ${|} StrCpy $PassiveMode 0 ${|}
+  ; hand, ask first, so no unsaved work is lost: in the splash when it asked ("Cancel" ends the
+  ; install here, before anything goes in), else in Tauri's message box.
+  ${If} $SplashUp = 1
+  ${AndIf} $AppWasRunning = 1
+    !insertmacro SplashAwait
+    ${If} $SplashSays != "close-app"
+      Quit
+    ${EndIf}
+  ${Else}
+    ${IfThen} $OneClick = 1 ${|} StrCpy $PassiveMode 0 ${|}
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   ${IfThen} $OneClick = 1 ${|} StrCpy $PassiveMode 1 ${|}
 
@@ -914,11 +1014,7 @@ Function .onInstFailed
   ${If} $SplashUp = 1
     !insertmacro SplashState "quit"
     StrCpy $SplashUp 0
-    System::Call 'user32::SetLayeredWindowAttributes(p $HWNDPARENT, i 0, i 255, i ${LWA_ALPHA})'
-    System::Call 'user32::GetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}) i .r0'
-    IntOp $1 ${WS_EX_TOOLWINDOW} ~
-    IntOp $0 $0 & $1
-    System::Call 'user32::SetWindowLongW(p $HWNDPARENT, i ${GWL_EXSTYLE}, i r0)'
+    !insertmacro SplashShowWindow
   ${EndIf}
 FunctionEnd
 
@@ -948,7 +1044,28 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
+  ; Fork (docs/07 §9.2): the splash asks in place of the confirm page: "Uninstall", with "settings
+  ; and sign-in too" or without, or "Cancel", which ends the uninstaller here. Waited for here, off
+  ; the window's thread, as the answer may take a while.
+  ${If} $SplashUp = 1
+    !insertmacro SplashAwait
+    ${If} $SplashSays == "uninstall-data"
+      StrCpy $DeleteAppDataCheckboxState 1
+    ${ElseIf} $SplashSays == "uninstall"
+      StrCpy $DeleteAppDataCheckboxState 0
+    ${Else}
+      Quit
+    ${EndIf}
+  ${EndIf}
+
+  ; Fork (docs/07 §9.2): the splash said it closes the open app, so close it without asking again.
+  ; Opened since, it is asked about in Tauri's message box.
+  ${If} $SplashUp = 1
+  ${AndIf} $AppWasRunning = 1
+    StrCpy $PassiveMode 1
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${IfThen} $SplashUp = 1 ${|} StrCpy $PassiveMode 0 ${|}
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
@@ -1057,11 +1174,30 @@ Section Uninstall
   !endif
 
   ; Auto close if passive mode or updating
+  ; Fork (docs/07 §9.2): or with the splash up, as this window is out of sight.
   ${If} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
+  ${OrIf} $SplashUp = 1
     SetAutoClose true
   ${EndIf}
+  !insertmacro SplashState "done"
 SectionEnd
+
+; Fork (docs/07 §9.2): the splash ends its animation (about 9 s from "Uninstall") and leaves; wait
+; for it, up to 20 s, so it ends before this uninstaller removes its folder.
+Function un.onUninstSuccess
+  !insertmacro SplashWait "bye" 200
+FunctionEnd
+
+; Fork (docs/07 §9.2): on a failure, the splash goes and this window comes back, to say what went
+; wrong.
+Function un.onUninstFailed
+  ${If} $SplashUp = 1
+    !insertmacro SplashState "quit"
+    StrCpy $SplashUp 0
+    !insertmacro SplashShowWindow
+  ${EndIf}
+FunctionEnd
 
 Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
@@ -1076,8 +1212,10 @@ FunctionEnd
 Function SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
 FunctionEnd
-Function un.SkipIfPassive
+; Fork (docs/07 §9.2): with the splash up, the splash asks instead of this page (`Section Uninstall`).
+Function un.ConfirmPre
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
+  ${IfThen} $SplashUp = 1  ${|} Abort ${|}
 FunctionEnd
 
 Function CreateOrUpdateStartMenuShortcut
