@@ -162,6 +162,32 @@ describe('useDocumentWorkspace', () => {
     app.unmount()
   })
 
+  test('asks a document without a preview again only once it changes', async () => {
+    const refresh = vi
+      .fn<() => Promise<DocumentWorkspaceItem[]>>()
+      .mockResolvedValueOnce([{ id: 'one', name: 'One', updatedAt: 'first' }])
+      .mockResolvedValueOnce([{ id: 'one', name: 'One', updatedAt: 'first' }])
+      .mockResolvedValueOnce([{ id: 'one', name: 'One', updatedAt: 'second' }])
+    const loadPreview = vi.fn<() => Promise<Uint8Array | null>>().mockResolvedValue(null)
+    const mounted = mountWorkspace({ refresh, loadPreview })
+    await flushTasks()
+
+    mounted.workspace.loadPreview('one')
+    await flushTasks()
+    expect(loadPreview).toHaveBeenCalledTimes(1)
+
+    // Home asks for every listed preview on each refresh; the answer "none" still stands.
+    await mounted.workspace.refresh()
+    mounted.workspace.loadPreview('one')
+    await flushTasks()
+    expect(loadPreview).toHaveBeenCalledTimes(1)
+
+    await mounted.workspace.refresh()
+    await flushTasks()
+    expect(loadPreview).toHaveBeenCalledTimes(2)
+    mounted.unmount()
+  })
+
   test('deduplicates previews, limits concurrency, and revokes URLs on unmount', async () => {
     const loads = new Map<string, Deferred<Uint8Array | null>>()
     const loadPreview = vi.fn((id: string) => {

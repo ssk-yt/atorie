@@ -26,6 +26,10 @@ export function createDocumentPreviews<Item extends DocumentWorkspaceItem>(
   const active = new Set<string>()
   // Previews whose document changed: shown until the new preview replaces them.
   const stale = new Set<string>()
+  // Fork (docs/07 §9.1): documents that answered they have no preview, not asked again until they
+  // change. Home asks for every listed preview on each refresh, and each ask of a Cloud document
+  // without one cost a request and its queries, every minute.
+  const none = new Set<string>()
   const requestedConcurrency = options.previewConcurrency ?? 6
   const concurrency = Number.isFinite(requestedConcurrency)
     ? Math.max(1, Math.floor(requestedConcurrency))
@@ -39,6 +43,7 @@ export function createDocumentPreviews<Item extends DocumentWorkspaceItem>(
 
   function dropURL(id: string): void {
     stale.delete(id)
+    none.delete(id)
     const url = previewUrls.value[id]
     if (!url) return
     URL.revokeObjectURL(url)
@@ -74,9 +79,10 @@ export function createDocumentPreviews<Item extends DocumentWorkspaceItem>(
         clearError(id)
         stale.delete(id)
         replaceURL(id, bytes)
-      } else if (generation === (previewGenerations.get(id) ?? 0) && stale.has(id)) {
+      } else if (generation === (previewGenerations.get(id) ?? 0)) {
         // The design changed and has no preview now, so the old one would be wrong.
-        dropURL(id)
+        if (stale.has(id)) dropURL(id)
+        if (!disposed) none.add(id)
       }
     } catch (error: unknown) {
       if (!disposed && generation === (previewGenerations.get(id) ?? 0)) {
@@ -105,14 +111,21 @@ export function createDocumentPreviews<Item extends DocumentWorkspaceItem>(
       const id = previewQueue.shift()
       if (!id) break
       if (!queued.delete(id)) continue
-      if (active.has(id) || (previewUrls.value[id] && !stale.has(id))) continue
+      if (active.has(id) || none.has(id) || (previewUrls.value[id] && !stale.has(id))) continue
       active.add(id)
       void runLoad(id, previewGenerations.get(id) ?? 0)
     }
   }
 
   function loadPreview(id: string): void {
-    if ((previewUrls.value[id] && !stale.has(id)) || active.has(id) || queued.has(id)) return
+    if (
+      (previewUrls.value[id] && !stale.has(id)) ||
+      none.has(id) ||
+      active.has(id) ||
+      queued.has(id)
+    ) {
+      return
+    }
     clearError(id)
     queued.add(id)
     previewQueue.push(id)
@@ -126,10 +139,12 @@ export function createDocumentPreviews<Item extends DocumentWorkspaceItem>(
       ...Object.keys(previewUrls.value),
       ...active,
       ...queued,
+      ...none,
       ...Object.keys(previewErrors.value)
     ])
     for (const id of trackedIds) {
       if (previous.get(id) === current.get(id)) continue
+      none.delete(id)
       if (!current.has(id)) {
         removeURL(id)
         clearError(id)
@@ -158,6 +173,7 @@ export function createDocumentPreviews<Item extends DocumentWorkspaceItem>(
     previewQueue.length = 0
     queued.clear()
     stale.clear()
+    none.clear()
     previewErrors.value = {}
   }
 

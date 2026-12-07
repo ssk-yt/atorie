@@ -5,7 +5,7 @@ import { defineComponent, h } from 'vue'
 import { createDeferred } from '@open-pencil/std/async'
 import { createTestRenderer, hostNode } from '@open-pencil/test-support/vue/renderer'
 
-import { useAutoRefresh } from '#vue/shared/refresh'
+import { useAutoRefresh, windowInFront } from '#vue/shared/refresh'
 
 const renderer = createTestRenderer()
 
@@ -43,5 +43,30 @@ describe('useAutoRefresh', () => {
     await first
     expect(runs).toBe(2)
     mounted.unmount()
+  })
+
+  test('counts the window in front only while it is visible and focused', () => {
+    const page = { visibilityState: 'visible', focused: false }
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        get visibilityState() {
+          return page.visibilityState
+        },
+        hasFocus: () => page.focused
+      }
+    })
+    try {
+      // Behind other windows, as the desktop app left open on Home is: no interval refresh.
+      expect(windowInFront()).toBe(false)
+      page.focused = true
+      expect(windowInFront()).toBe(true)
+      page.visibilityState = 'hidden'
+      expect(windowInFront()).toBe(false)
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'document', original)
+      else Reflect.deleteProperty(globalThis, 'document')
+    }
   })
 })

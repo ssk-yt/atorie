@@ -3,7 +3,10 @@ import { useEventListener, useIntervalFn } from '@vueuse/core'
 import { IS_BROWSER } from '@open-pencil/core/constants'
 
 export type UseAutoRefreshOptions = {
-  /** How often to refresh while the page is visible, in milliseconds; off when absent or 0. */
+  /**
+   * How often to refresh while the window is in front (visible and focused), in milliseconds;
+   * off when absent or 0.
+   */
   interval?: number
   /** Refresh when the window regains focus. Default true. */
   onFocus?: boolean
@@ -11,11 +14,21 @@ export type UseAutoRefreshOptions = {
   onReconnect?: boolean
 }
 
+/** Whether the window is visible and focused, as an interval refresh needs; true with no page. */
+export function windowInFront(): boolean {
+  if (typeof document === 'undefined') return true
+  return document.visibilityState === 'visible' && document.hasFocus()
+}
+
 /**
  * Keeps something read from elsewhere current: refreshes when the window regains focus, when the
- * browser comes back online, and on an interval while the page is visible. One refresh runs at a
- * time; asking again while one runs refreshes once more after it, so a change made meanwhile is
+ * browser comes back online, and on an interval while the window is in front. One refresh runs at
+ * a time; asking again while one runs refreshes once more after it, so a change made meanwhile is
  * not missed.
+ *
+ * Fork (docs/07 §9.1): the interval waits while the window is visible but not focused, as the
+ * desktop app is behind other windows. Home left open there asked the Cloud every minute all
+ * night, and each ask is queries on a daily allowance; the focus that brings it back refreshes.
  */
 export function useAutoRefresh(run: () => Promise<unknown>, options: UseAutoRefreshOptions = {}) {
   let running: Promise<void> | null = null
@@ -53,9 +66,7 @@ export function useAutoRefresh(run: () => Promise<unknown>, options: UseAutoRefr
   if (options.interval && options.interval > 0) {
     useIntervalFn(
       () => {
-        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-          void invalidate()
-        }
+        if (windowInFront()) void invalidate()
       },
       options.interval,
       { immediate: true, immediateCallback: false }
