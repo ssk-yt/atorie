@@ -1,5 +1,5 @@
 import { joinURL } from 'ufo'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 
 import type { WorkspaceSummary } from '@open-pencil/cloud/contract'
 import { useAutoRefresh } from '@open-pencil/vue/shared/refresh'
@@ -12,6 +12,7 @@ import { cloudServerHost } from './servers/address'
 import { homeCloudServer } from './servers/store'
 import { cloudConnection, refreshCloudConnection } from './sessions/connection'
 import { signOutOfCloud } from './sessions/sign-out'
+import { receivedInvitationsOn, refreshReceivedInvitations } from './sharing/received'
 import { openNewWorkspace } from './workspaces/manage'
 
 /** A workspace Home lists, and whether anyone may open what is in it: the server's gallery. */
@@ -32,7 +33,8 @@ export async function refreshHomeCloud(options: { fresh?: boolean } = {}): Promi
 
 /**
  * The server Home shows: who is signed in to it, and its workspaces, asked again when the window
- * regains focus, when the browser comes back online, and every minute while Home is visible.
+ * regains focus, when the browser comes back online, and every minute while Home is visible; and
+ * the invitations waiting for it.
  */
 export function useHomeCloud() {
   useAutoRefresh(() => refreshHomeCloud(), { interval: HOME_CLOUD_REFRESH_MS })
@@ -42,6 +44,19 @@ export function useHomeCloud() {
   })
   const signedIn = computed(() =>
     connection.value?.state === 'signed-in' ? connection.value : null
+  )
+  const serverId = computed(() => signedIn.value?.server.id ?? null)
+  // Fork (docs/07 §9.1): invitations are asked for when Home shows a server and when the window
+  // regains focus, not every minute: each ask is queries on the database's daily allowance.
+  const invitations = useAutoRefresh(async () => {
+    if (serverId.value) await refreshReceivedInvitations(serverId.value)
+  })
+  watch(
+    serverId,
+    (id) => {
+      if (id) void invitations.invalidate()
+    },
+    { immediate: true }
   )
   return {
     signedIn: computed(() => signedIn.value !== null),
@@ -62,7 +77,9 @@ export function useHomeCloud() {
         public: workspace.id === gallery
       }))
     }),
-    serverId: computed(() => signedIn.value?.server.id ?? null),
+    serverId,
+    /** Fork (docs/07 §9.1): invitations waiting in Shared with you. */
+    invitationCount: computed(() => receivedInvitationsOn(serverId.value).length),
     // Signing back in goes straight to the server Home shows; without one, choose a server.
     connect: () => openCloudConnect({ serverId: homeCloudServer.value?.id }),
     /** The server's own account pages, in the browser. */

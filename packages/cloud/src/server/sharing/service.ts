@@ -12,6 +12,7 @@ import {
   type ResolvedSharePrincipal
 } from './capabilities/service'
 import { createGrantService } from './grants/service'
+import { createReceivedInvitationService } from './invitations/received'
 import { createInvitationService, type WorkspaceInvitationResolver } from './invitations/service'
 
 export type { DocumentShareCapability, ResolvedDocumentShare, ResolvedSharePrincipal }
@@ -33,6 +34,7 @@ export function createDocumentSharingService(
   const capabilities = createCapabilityService(database, options)
   const grants = createGrantService(database)
   const invitations = createInvitationService(database, options)
+  const received = createReceivedInvitationService(database)
 
   return {
     async userProfile(
@@ -94,7 +96,8 @@ export function createDocumentSharingService(
 
     ...capabilities,
     ...grants,
-    ...invitations
+    ...invitations,
+    ...received
   }
 }
 

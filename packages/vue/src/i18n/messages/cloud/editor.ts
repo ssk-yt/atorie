@@ -404,6 +404,30 @@ export const cloudMessageDefaults = {
   homeViewOnlyTip: 'You can view this file',
   homeSharedTip: 'Shared with people outside the workspace',
   homeShared: 'Shared',
+  // Fork (docs/07 §9.1): invitations arrive in Shared with you, not by email.
+  homeInvitations: 'Invitations',
+  homeInvitationCount: count({
+    one: '{count} invitation',
+    many: '{count} invitations'
+  }),
+  homeInvitation: 'Invitation',
+  homeInvitedBy: params('{name}'),
+  homeInviterUnknown: 'Someone',
+  homeInvitationDaysLeft: count({
+    one: '{count} day left',
+    many: '{count} days left'
+  }),
+  homeInvitationEndsToday: 'Ends today',
+  homeInvitationAccept: 'Accept',
+  homeInvitationDecline: 'Decline',
+  homeInvitationAccepted: params('Accepted “{name}”'),
+  homeInvitationDeclined: 'Invitation declined',
+  homeInvitationGone: 'This invitation is no longer open. It was withdrawn or has expired.',
+  homeInvitationFailed: 'Couldn’t answer the invitation. Try again.',
+  homeFiles: 'Files',
+  homeOpen: 'Open',
+  shareInviteArrivesInHome:
+    'No email is sent. Once they sign in with this address, the invitation waits in Shared with you on Home.',
   syncSynced: 'Saved to Cloud',
   syncUploading: 'Uploading changes…',
   syncPending: 'Changes saved on this device, waiting to upload',

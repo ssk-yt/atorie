@@ -48,6 +48,7 @@ const {
     /** Anyone may open what is in it, as in the server's community gallery. */
     public?: boolean
   }[]
+  /** Fork (docs/07 §9.1): invitations waiting in Shared with you. */
   sharedCount?: number
   /** The configured storage bucket, or null when no storage is set up. */
   storage?: { label: string; detail: string } | null
@@ -180,7 +181,14 @@ const workspaceLocations = computed(() =>
           >
             <icon-lucide-users :class="ui.icon()" />
             <span :class="ui.label()">{{ t.homeSharedWithYou }}</span>
-            <span v-if="sharedCount" :class="ui.trailing()">{{ sharedCount }}</span>
+            <!-- Fork (docs/07 §9.1): invitations waiting here, not files. -->
+            <span
+              v-if="sharedCount"
+              class="rounded-full bg-accent px-1.5 text-3xs leading-4 font-semibold text-on-accent tabular-nums"
+              :aria-label="t.homeInvitationCount(sharedCount)"
+            >
+              {{ sharedCount }}
+            </span>
           </button>
           <button
             type="button"

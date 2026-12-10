@@ -197,3 +197,95 @@ describe('document sharing invitations integration', () => {
     }
   })
 })
+
+// Fork (docs/07 §9.1): invitations reach the person they name in Home, without the emailed link.
+describe('received document invitations', () => {
+  const INVITED = { userId: '22222222-2222-4222-8222-222222222222', name: 'Invited' }
+  const UNVERIFIED = { userId: '33333333-3333-4333-8333-333333333333', name: 'Unverified' }
+
+  async function seedReceived() {
+    const context = await seedSharing()
+    await context.runtime.database
+      .insertInto('user')
+      .values([
+        { id: INVITED.userId, name: 'Invited', email: 'Person@Example.com', emailVerified: true },
+        {
+          id: UNVERIFIED.userId,
+          name: 'Unverified',
+          email: 'other@example.com',
+          emailVerified: false
+        }
+      ])
+      .execute()
+    return context
+  }
+
+  test('lists, accepts, and declines what names a verified email, without the token', async () => {
+    const context = await seedReceived()
+    try {
+      const invited = { ...INVITED, email: 'Person@Example.com' }
+      const editing = await context.sharing.createInvitation('owner', context.documentId, {
+        email: 'person@example.com',
+        permission: 'edit'
+      })
+      const viewing = await context.sharing.createInvitation('owner', context.documentId, {
+        email: 'person@example.com',
+        permission: 'view'
+      })
+      const listed = await context.sharing.listReceivedInvitations(invited)
+      expect(listed.map((invitation) => invitation.id).toSorted()).toEqual(
+        [editing.invitation.id, viewing.invitation.id].toSorted()
+      )
+      expect(listed.find((invitation) => invitation.id === editing.invitation.id)).toMatchObject({
+        documentId: context.documentId,
+        documentName: 'Homepage',
+        kind: 'design',
+        permission: 'edit',
+        // The seeded owner is no account, so no name.
+        inviterName: null
+      })
+
+      expect(
+        await context.sharing.acceptReceivedInvitation(invited, editing.invitation.id)
+      ).toMatchObject({
+        kind: 'document',
+        grant: { userId: INVITED.userId, permission: 'edit', createdBy: 'owner' }
+      })
+      await context.sharing.declineReceivedInvitation(invited, viewing.invitation.id)
+      expect(await context.sharing.listReceivedInvitations(invited)).toEqual([])
+      // Declining closes it for the inviter too; the accepted one stays listed as accepted.
+      const remaining = await context.sharing.listInvitations('owner', context.documentId)
+      expect(remaining.map((invitation) => invitation.id)).toEqual([editing.invitation.id])
+      await expect(
+        context.sharing.acceptReceivedInvitation(invited, viewing.invitation.id)
+      ).rejects.toBeInstanceOf(DocumentShareInvalidError)
+    } finally {
+      await context.runtime.close()
+    }
+  })
+
+  test('shows nothing to another email or an unverified one', async () => {
+    const context = await seedReceived()
+    try {
+      const created = await context.sharing.createInvitation('owner', context.documentId, {
+        email: 'other@example.com',
+        permission: 'edit'
+      })
+      const unverified = { ...UNVERIFIED, email: 'other@example.com' }
+      const invited = { ...INVITED, email: 'person@example.com' }
+      expect(await context.sharing.listReceivedInvitations(unverified)).toEqual([])
+      expect(await context.sharing.listReceivedInvitations(invited)).toEqual([])
+      for (const actor of [unverified, invited]) {
+        await expect(
+          context.sharing.acceptReceivedInvitation(actor, created.invitation.id)
+        ).rejects.toBeInstanceOf(DocumentShareInvalidError)
+        await expect(
+          context.sharing.declineReceivedInvitation(actor, created.invitation.id)
+        ).rejects.toBeInstanceOf(DocumentShareInvalidError)
+      }
+      expect(await context.sharing.listInvitations('owner', context.documentId)).toHaveLength(1)
+    } finally {
+      await context.runtime.close()
+    }
+  })
+})

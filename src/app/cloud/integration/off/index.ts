@@ -145,6 +145,7 @@ export function useHomeCloud() {
     account: computed<(CloudAccount & { host: string }) | null>(() => null),
     workspaces: computed<HomeCloudWorkspace[]>(() => []),
     serverId: computed<string | null>(() => null),
+    invitationCount: computed(() => 0),
     connect: noop,
     openAccount: noop,
     newWorkspace: noop,

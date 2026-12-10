@@ -81,6 +81,7 @@ export function useHomeLocations() {
     checking: cloud.checking,
     workspace,
     serverId: cloud.serverId,
+    invitationCount: cloud.invitationCount,
     active: computed(() => toView(location.value)),
     select(next: HomeLocationView) {
       homeLocation.value = fromView(next)

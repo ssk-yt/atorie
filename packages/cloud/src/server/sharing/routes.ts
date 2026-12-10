@@ -52,6 +52,8 @@ export function createDocumentSharingRoutes(
       )
     )
   }
+  // Fork (docs/07 §9.1): `/invitations/received` lists, accepts, and declines the invitations
+  // naming the signed-in person, for Home; the server sends no invitation email.
   return router
     .get('/documents/:documentId/users/:userId', documentUserParams, (context) =>
       sharingRoute(context, async () =>
@@ -203,6 +205,32 @@ export function createDocumentSharingRoutes(
             )
           })
         )
+    )
+    .get('/invitations/received', (context) =>
+      sharingRoute(context, async () =>
+        context.json({
+          invitations: await service.listReceivedInvitations(context.get('actor'))
+        })
+      )
+    )
+    .post('/invitations/received/:invitationId/accept', invitationParams, (context) =>
+      sharingRoute(context, async () =>
+        context.json({
+          accepted: await service.acceptReceivedInvitation(
+            context.get('actor'),
+            context.req.valid('param').invitationId
+          )
+        })
+      )
+    )
+    .post('/invitations/received/:invitationId/decline', invitationParams, (context) =>
+      sharingRoute(context, async () => {
+        await service.declineReceivedInvitation(
+          context.get('actor'),
+          context.req.valid('param').invitationId
+        )
+        return context.body(null, 204)
+      })
     )
     .delete(
       '/documents/:documentId/invitations/:invitationId',

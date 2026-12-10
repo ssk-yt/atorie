@@ -30,9 +30,10 @@ import {
   invitationTokenIsActive,
   recipientHint
 } from '../continuation'
-import { dateString, grantContract, invitationContract } from '../contracts'
+import { dateString, invitationContract } from '../contracts'
 import { hashCapability } from '../crypto'
 import { DocumentShareInvalidError, InvitationDeliveryError } from '../errors'
+import { grantInvitation } from './grant'
 
 /** Workspace invitations share the invitation link; their ids are not document invitations. */
 export type WorkspaceInvitationResolver = {
@@ -273,44 +274,7 @@ export function createInvitationService(
       ) {
         throw new DocumentShareInvalidError()
       }
-      return database.transaction().execute(async (transaction) => {
-        const row = await transaction
-          .insertInto('documentGrant')
-          .values({
-            id: crypto.randomUUID(),
-            documentId: invitation.documentId,
-            userId: actor.userId,
-            permission: invitation.permission,
-            // The grant is the inviter's, so "shared by" names them, not the recipient.
-            createdBy: invitation.invitedBy,
-            revokedAt: null
-          })
-          .onConflict((conflict) =>
-            conflict.columns(['documentId', 'userId']).doUpdateSet({
-              permission: invitation.permission,
-              createdBy: invitation.invitedBy,
-              revokedAt: null,
-              updatedAt: new Date()
-            })
-          )
-          .returning([
-            'id',
-            'documentId',
-            'userId',
-            'permission',
-            'createdBy',
-            'createdAt',
-            'updatedAt'
-          ])
-          .executeTakeFirstOrThrow()
-        await transaction
-          .updateTable('documentInvitation')
-          .set({ acceptedAt: new Date() })
-          .where('id', '=', invitationId)
-          .where('acceptedAt', 'is', null)
-          .execute()
-        return { kind: 'document' as const, grant: grantContract(row) }
-      })
+      return grantInvitation(database, actor.userId, invitation)
     },
 
     async revokeInvitation(

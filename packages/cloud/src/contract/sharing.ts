@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 
 import { collaborationPrincipalSchema } from './collaboration'
-import { documentPermissionSchema, requestImageLinksSchema } from './documents'
+import { documentKindSchema, documentPermissionSchema, requestImageLinksSchema } from './documents'
 import { workspaceRoleSchema } from './workspaces'
 
 export const documentShareSchema = v.object({
@@ -153,6 +153,23 @@ export const documentInvitationSchema = v.object({
   acceptedAt: v.nullable(v.string())
 })
 export type DocumentInvitation = v.InferOutput<typeof documentInvitationSchema>
+
+/**
+ * Fork (docs/07 §9.1): an invitation naming the signed-in person's verified email, as Home lists
+ * it, for a server that sends no invitation email.
+ */
+export const receivedInvitationSchema = v.object({
+  id: v.pipe(v.string(), v.uuid()),
+  documentId: v.pipe(v.string(), v.uuid()),
+  documentName: v.string(),
+  kind: v.optional(documentKindSchema, 'design'),
+  permission: documentPermissionSchema,
+  /** Who invited them; null when that account is gone. */
+  inviterName: v.nullable(v.string()),
+  invitedAt: v.string(),
+  expiresAt: v.string()
+})
+export type ReceivedInvitation = v.InferOutput<typeof receivedInvitationSchema>
 
 export function parseCreateInvitationContinuation(
   input: unknown

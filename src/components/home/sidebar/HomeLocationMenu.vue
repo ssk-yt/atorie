@@ -42,6 +42,7 @@ const {
   checking?: boolean
   account?: HomeCloudAccount | null
   workspaces?: { id: string; name: string; documentCount?: number; attention?: boolean }[]
+  /** Fork (docs/07 §9.1): invitations waiting in Shared with you. */
   sharedCount?: number
   storage?: { label: string; detail: string } | null
 }>()
@@ -132,7 +133,13 @@ const isActive = (location: HomeLocation) =>
                 v-if="isActive({ kind: 'shared', id: 'shared' })"
                 :class="ui.check()"
               />
-              <span v-else-if="sharedCount" :class="ui.count()">{{ sharedCount }}</span>
+              <span
+                v-else-if="sharedCount"
+                class="rounded-full bg-accent px-1.5 text-3xs leading-4 font-semibold text-on-accent tabular-nums"
+                :aria-label="t.homeInvitationCount(sharedCount)"
+              >
+                {{ sharedCount }}
+              </span>
             </DropdownMenuItem>
             <DropdownMenuItem
               :class="menuUI.item({ justify: 'start' })"

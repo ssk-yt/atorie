@@ -134,6 +134,11 @@ function submitInvite() {
           {{ t.shareInvite }}
         </AppButton>
       </form>
+      <!-- Fork (docs/07 §9.1): the server sends no email; say where the invitation goes instead. -->
+      <p v-if="canManage" class="-mt-3 flex items-start gap-1.5 text-3xs text-muted">
+        <icon-lucide-info class="mt-px size-3 shrink-0 text-primary" aria-hidden="true" />
+        <span>{{ t.shareInviteArrivesInHome }}</span>
+      </p>
 
       <section aria-labelledby="share-people-heading">
         <h3 id="share-people-heading" :class="ui.heading()">{{ t.sharePeopleWithAccess }}</h3>

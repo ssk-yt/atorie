@@ -7,6 +7,7 @@ import {
   documentShareSchema,
   invitationContinuationSchema,
   invitationPreviewSchema,
+  receivedInvitationSchema,
   resolvedDocumentShareSchema,
   type AcceptDocumentInvitationInput,
   type CollaborationTicket,
@@ -19,6 +20,7 @@ import {
   type DocumentShare,
   type InvitationPreview,
   type PutDocumentGrantInput,
+  type ReceivedInvitation,
   type ResolveDocumentShareInput,
   fileDocumentReportResponseSchema,
   type FileDocumentReportInput,
@@ -44,6 +46,9 @@ const grantResponseSchema = v.object({ grant: documentGrantSchema })
 const acceptedResponseSchema = v.object({ accepted: acceptedInvitationSchema })
 const invitationPreviewResponseSchema = v.object({ invitation: invitationPreviewSchema })
 const invitationsResponseSchema = v.object({ invitations: v.array(documentInvitationSchema) })
+const receivedInvitationsResponseSchema = v.object({
+  invitations: v.array(receivedInvitationSchema)
+})
 const invitationCapabilityResponseSchema = v.object({
   invitation: documentInvitationSchema,
   token: v.string()
@@ -206,6 +211,33 @@ export function createSharingRequests(
         onDiagnostic
       )
       return response.accepted
+    },
+    /** Fork (docs/07 §9.1): invitations naming the signed-in person's verified email. */
+    async listReceivedInvitations(): Promise<ReceivedInvitation[]> {
+      const response = await parseResponse(
+        client.invitations.received.$get(),
+        receivedInvitationsResponseSchema,
+        onDiagnostic
+      )
+      return response.invitations
+    },
+    /** Fork (docs/07 §9.1): accepts an invitation that names the signed-in person, without its link. */
+    async acceptReceivedInvitation(invitationId: string): Promise<AcceptedInvitation> {
+      const response = await parseResponse(
+        client.invitations.received[':invitationId'].accept.$post({ param: { invitationId } }),
+        acceptedResponseSchema,
+        onDiagnostic
+      )
+      return response.accepted
+    },
+    /** Fork (docs/07 §9.1): declines an invitation that names the signed-in person. */
+    async declineReceivedInvitation(invitationId: string): Promise<void> {
+      await responseBody(
+        await client.invitations.received[':invitationId'].decline.$post({
+          param: { invitationId }
+        }),
+        onDiagnostic
+      )
     },
     async revokeDocumentInvitation(documentId: string, invitationId: string): Promise<void> {
       await responseBody(

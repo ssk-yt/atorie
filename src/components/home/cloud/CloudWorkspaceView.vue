@@ -30,7 +30,8 @@ const {
   usage = null,
   state = 'ready',
   canCreate = false,
-  canDelete = false
+  canDelete = false,
+  quietWhenEmpty = false
 } = defineProps<{
   heading: string
   subtitle?: string
@@ -43,6 +44,8 @@ const {
   canCreate?: boolean
   /** The person may delete the designs listed here. */
   canDelete?: boolean
+  /** Fork (docs/07 §9.1): no empty placeholder, as when invitations above stand in for files. */
+  quietWhenEmpty?: boolean
 }>()
 
 const view = defineModel<'grid' | 'list'>('view', { default: 'grid' })
@@ -173,6 +176,9 @@ const metadata = (document: CloudDocumentRow) =>
       </template>
     </AppAlert>
 
+    <!-- Fork (docs/07 §9.1): what comes before the files, as Shared with you's invitations. -->
+    <slot name="before" />
+
     <div
       v-if="state === 'loading'"
       class="grid grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))]"
@@ -185,6 +191,7 @@ const metadata = (document: CloudDocumentRow) =>
       </div>
     </div>
 
+    <template v-else-if="documents.length === 0 && quietWhenEmpty" />
     <AppPlaceholder
       v-else-if="documents.length === 0"
       size="page"
