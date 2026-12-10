@@ -99,6 +99,8 @@ export type CollaborationRelayOptions = {
    */
   compactAfterUpdates?: number
   compactAfterBytes?: number
+  /** Fork (docs/07 §9.1): a room opening with this many bytes logged folds them at once. */
+  compactOnOpenBytes?: number
   /** How long a room whose last save failed waits before saving again. */
   persistRetryMs?: number
   /** How long a socket may stay open without presenting a ticket. */
@@ -126,9 +128,13 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   let shuttingDown = false
   const persistDelayMs = options.persistDelayMs ?? PERSIST_DELAY_MS
   const persistRetryMs = options.persistRetryMs ?? PERSIST_RETRY_MS
+  // Fork (docs/07 §9.1): every load reads the whole log from the database, and a Cloudflare room
+  // loads each time its object wakes, so the log is kept small: 512 KB rather than upstream's
+  // 4 MB, and one the room opens with folds at once from 64 KB.
   const logLimits = {
     updates: options.compactAfterUpdates ?? 500,
-    bytes: options.compactAfterBytes ?? 4 * 1024 * 1024
+    bytes: options.compactAfterBytes ?? 512 * 1024,
+    openBytes: options.compactOnOpenBytes ?? 64 * 1024
   }
   const maximumRoomBytes = Math.min(
     options.maximumRoomBytes ?? MAX_COLLAB_MESSAGE_BYTES,
@@ -169,7 +175,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   function contentOf(room: Room): Promise<RoomContent> {
     if (room.content) return Promise.resolve(room.content)
     room.loading ??= openRoomLog(options.store, room.identity, logLimits).then(
-      ({ document, log, savedBytes }) => {
+      ({ document, log, savedBytes, folds }) => {
         document.on('update', () => schedulePersist(room))
         // The saved log may hold deletions, so the first time the bound reaches the limit, it is
         // measured.
@@ -178,6 +184,8 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
           if (transaction.deleteSet.clients.size > 0) content.deletedSinceMeasure = true
         })
         room.content = content
+        // Fork (docs/07 §9.1): the next save writes the snapshot the log folds into.
+        if (folds) schedulePersist(room)
         return content
       },
       (error: unknown) => {

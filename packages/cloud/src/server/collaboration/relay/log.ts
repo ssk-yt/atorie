@@ -2,8 +2,11 @@ import * as Y from 'yjs'
 
 import type { CollaborationRoomIdentity, CollaborationStateStore } from './persistence'
 
-/** When a room folds its log into a fresh snapshot: after this many updates or bytes logged. */
-export type RoomLogLimits = { updates: number; bytes: number }
+/**
+ * When a room folds its log into a fresh snapshot: after this many updates or bytes logged, or,
+ * fork (docs/07 §9.1), at once when it opens with at least `openBytes` logged.
+ */
+export type RoomLogLimits = { updates: number; bytes: number; openBytes?: number }
 
 export type RoomLog = {
   /**
@@ -22,7 +25,7 @@ export async function openRoomLog(
   store: CollaborationStateStore,
   room: CollaborationRoomIdentity,
   limits: RoomLogLimits
-): Promise<{ document: Y.Doc; log: RoomLog; savedBytes: number }> {
+): Promise<{ document: Y.Doc; log: RoomLog; savedBytes: number; folds: boolean }> {
   const saved = await store.load(room)
   const document = new Y.Doc()
   if (saved.snapshot) Y.applyUpdate(document, saved.snapshot)
@@ -35,8 +38,16 @@ export async function openRoomLog(
   let sequence = saved.sequence
   let loggedCount = saved.updates.length
   let loggedBytes = saved.updates.reduce((total, update) => total + update.byteLength, 0)
-  /** Set by a failed save, after which only a snapshot is sure to hold the room. */
-  let compactNext = false
+  /**
+   * Set by a failed save, after which only a snapshot is sure to hold the room; and, fork (docs/07
+   * §9.1), by a log the room opened with that is worth folding. A Cloudflare room loads again each
+   * time its object wakes, reading the whole log from the database each time, and an unsaved room
+   * only folds as it closes or reaches the limits; a 3 MB log of a few large saves was read some
+   * 1,500 times in two days, 5 GB against Neon's free monthly transfer.
+   */
+  let compactNext =
+    limits.openBytes !== undefined && loggedCount > 0 && loggedBytes >= limits.openBytes
+  const folds = compactNext
   /** The save in flight; the next one waits for it, so two never claim one sequence. */
   let saving: Promise<void> = Promise.resolve()
 
@@ -75,5 +86,5 @@ export async function openRoomLog(
   const savedBytes =
     (saved.snapshot?.byteLength ?? 0) +
     saved.updates.reduce((total, update) => total + update.byteLength, 0)
-  return { document, log, savedBytes }
+  return { document, log, savedBytes, folds }
 }

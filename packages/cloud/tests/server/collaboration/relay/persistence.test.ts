@@ -94,6 +94,37 @@ describe('collaboration room saves', () => {
     await second.close()
   })
 
+  // Fork (docs/07 §9.1): a Cloudflare room loads its whole log each time its object wakes.
+  test('folds the log a room opens with at once, once it is large enough', async () => {
+    const first = startTestRelay()
+    await type(first.relay, 'a')
+    await until(async () => (await first.store.load(room)).updates.length === 1)
+    await type(first.relay, 'b')
+    await until(async () => (await first.store.load(room)).updates.length === 2)
+
+    const reopen = (compactOnOpenBytes: number) =>
+      createCollaborationRelay({
+        authSecret: relaySecret,
+        store: first.store,
+        maximumMessageBytes: 1_048_576,
+        maximumConnectionsPerRoom: 100,
+        persistDelayMs: 0,
+        compactOnOpenBytes
+      })
+    // A log under the bound stays as it is, so a room that only opens writes nothing.
+    const small = reopen(1_000_000)
+    expect([...(await textIn(small))].toSorted()).toEqual(['a', 'b'])
+    expect((await first.store.load(room)).updates).toHaveLength(2)
+
+    const large = reopen(1)
+    expect([...(await textIn(large))].toSorted()).toEqual(['a', 'b'])
+    await until(async () => (await first.store.load(room)).snapshot !== null)
+    expect((await first.store.load(room)).updates).toEqual([])
+    await small.close()
+    await large.close()
+    await first.relay.close()
+  })
+
   test('writes a snapshot after a save whose result is unknown, never the same sequence twice', async () => {
     const memory = memoryStateStore()
     let failNextAppend = true
