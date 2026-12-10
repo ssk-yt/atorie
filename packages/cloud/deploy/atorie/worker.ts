@@ -1,6 +1,7 @@
 import { createCloudflareCloud } from '@open-pencil/cloud/runtime/cloudflare'
 
 import config from './openpencil-cloud.toml'
+import { usagePage, type UsageEnv } from './usage'
 
 const cloud = createCloudflareCloud(config)
 
@@ -52,10 +53,19 @@ export default {
   ...cloud.worker,
   fetch(
     request: Request,
-    env: Record<string, unknown> & { RELEASES: ReleaseBucket },
+    env: Record<string, unknown> & UsageEnv & { RELEASES: ReleaseBucket },
     context: never
   ) {
     const url = new URL(request.url)
+    if (url.pathname === '/usage' && request.method === 'GET')
+      return usagePage(request, env, async () => {
+        const ready = await cloud.worker.fetch?.(
+          new Request(new URL('/ready', url)) as never,
+          env as never,
+          context
+        )
+        return ready ?? new Response(null, { status: 500 })
+      })
     if (
       url.pathname.startsWith(DOWNLOADS) &&
       (request.method === 'GET' || request.method === 'HEAD')

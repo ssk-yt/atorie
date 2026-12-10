@@ -42,6 +42,9 @@
   // Cleanup runs hourly: each run takes 30-70 ms of CPU, and nothing it does is in a hurry. No
   // email is sent, sign-in being Google's; with email, failed sends wait for it to be retried.
   "triggers": { "crons": ["17 * * * *"] },
+  // The usage page (usage.ts) also reads USAGE_PASSWORD, NEON_API_KEY, NEON_PROJECT_ID,
+  // USAGE_CLOUDFLARE_TOKEN (analytics read only) and USAGE_CLOUDFLARE_ACCOUNT_ID. They are optional:
+  // without USAGE_PASSWORD there is no page, and a section without its keys says which are missing.
   "secrets": {
     "required": [
       "BETTER_AUTH_SECRET",
