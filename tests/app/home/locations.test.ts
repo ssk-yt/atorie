@@ -10,7 +10,9 @@ import { useHomeLocations } from '@/app/home/locations'
 /** Home's places, as a component would hold them; stopped after each test, as unmounting does. */
 let scope = effectScope()
 function homeLocations() {
-  return scope.run(() => useHomeLocations())!
+  const places = scope.run(() => useHomeLocations())
+  if (!places) throw new Error('the scope was stopped')
+  return places
 }
 
 afterEach(() => {
