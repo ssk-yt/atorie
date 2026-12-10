@@ -1,11 +1,21 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
+import { effectScope } from 'vue'
+
 import { addCloudServer, cloudServers, removeCloudServer } from '@/app/cloud/servers/store'
 import { cloudConnections, type CloudSessionState } from '@/app/cloud/sessions/connection'
 import { homeLocation } from '@/app/home/location'
 import { useHomeLocations } from '@/app/home/locations'
 
+/** Home's places, as a component would hold them; stopped after each test, as unmounting does. */
+let scope = effectScope()
+function homeLocations() {
+  return scope.run(() => useHomeLocations())!
+}
+
 afterEach(() => {
+  scope.stop()
+  scope = effectScope()
   for (const server of cloudServers.value) removeCloudServer(server.id)
   cloudConnections.value = {}
   homeLocation.value = { kind: 'recent' }
@@ -23,7 +33,7 @@ describe('Home locations', () => {
     const server = await addCloudServer({ kind: 'self-hosted', url: 'design.acme.example' })
     homeLocation.value = { kind: 'workspace', id: 'design-team' }
     connect(server.id, 'checking')
-    const places = useHomeLocations()
+    const places = homeLocations()
 
     expect(places.checking.value).toBe(true)
     expect(places.settling.value).toBe(true)
@@ -39,7 +49,7 @@ describe('Home locations', () => {
   test('show Recent and storage at once, since neither needs the session', async () => {
     const server = await addCloudServer({ kind: 'self-hosted', url: 'design.acme.example' })
     connect(server.id, 'checking')
-    const places = useHomeLocations()
+    const places = homeLocations()
     for (const chosen of [{ kind: 'recent' }, { kind: 'storage' }] as const) {
       homeLocation.value = chosen
       expect(places.settling.value).toBe(false)
