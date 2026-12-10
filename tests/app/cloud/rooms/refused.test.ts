@@ -7,6 +7,7 @@ import { fetchStub } from '@open-pencil/test-support/fetch' /** A Cloud tab's st
 
 import {
   cloudRoomsRefused,
+  cloudRoomsTooLarge,
   leaveRefusedRoom,
   rejoinRefusedRoom,
   startCloudRoom
@@ -61,6 +62,18 @@ describe('a tab the relay refused', () => {
     expect([...cloudRoomsRefused.value].filter((refused) => refused === store)).toHaveLength(1)
     await rejoinRefusedRoom(store)
     expect(cloudRoomsRefused.value.has(store)).toBe(false)
+  })
+
+  test('says when it was for the document’s size, as long as the latest refusal says so', async () => {
+    const { store } = tab({ stored: false })
+    leaveRefusedRoom(store, { permission: 'edit', canSave: true }, { tooLarge: true })
+    expect(cloudRoomsRefused.value.has(store)).toBe(true)
+    expect(cloudRoomsTooLarge.value.has(store)).toBe(true)
+    leaveRefusedRoom(store, { permission: 'edit', canSave: true })
+    expect(cloudRoomsTooLarge.value.has(store)).toBe(false)
+    leaveRefusedRoom(store, { permission: 'edit', canSave: true }, { tooLarge: true })
+    await rejoinRefusedRoom(store)
+    expect(cloudRoomsTooLarge.value.has(store)).toBe(false)
   })
 })
 

@@ -83,6 +83,7 @@ function room(
   let tickets = 0
   let restored = 0
   const errors: unknown[] = []
+  const refusals: { tooLarge: boolean }[] = []
   const join = createCloudRelayJoin({
     url: 'wss://cloud.example.com/api/collaboration/relay',
     ticket: async () => {
@@ -102,7 +103,8 @@ function room(
     onError: (_message, error) => errors.push(error),
     onRestored: () => {
       restored += 1
-    }
+    },
+    onRefused: (refusal) => refusals.push(refusal)
   })
   const transport = join('cloud:room:0')
   const joined: string[] = []
@@ -115,6 +117,7 @@ function room(
     joined,
     left,
     errors,
+    refusals,
     tickets: () => tickets,
     restored: () => restored
   }
@@ -231,9 +234,13 @@ describe('Cloud relay transport', () => {
     await transport.leave()
   })
 
-  test('stops when the relay refuses the ticket or the room', async () => {
-    for (const code of [RELAY_CLOSE.unauthorized, RELAY_CLOSE.roomFull]) {
-      const { sockets, errors } = room()
+  test('stops when the relay refuses the ticket or the room, saying whether for its size', async () => {
+    for (const code of [
+      RELAY_CLOSE.unauthorized,
+      RELAY_CLOSE.roomFull,
+      RELAY_CLOSE.messageTooLarge
+    ]) {
+      const { sockets, errors, refusals } = room()
       await settle()
       sockets[0]?.open()
       sockets[0]?.close(code, 'refused')
@@ -243,6 +250,7 @@ describe('Cloud relay transport', () => {
       await settle()
       expect(sockets).toHaveLength(1)
       expect(errors).toEqual(['refused'])
+      expect(refusals).toEqual([{ tooLarge: code === RELAY_CLOSE.messageTooLarge }])
     }
   })
 

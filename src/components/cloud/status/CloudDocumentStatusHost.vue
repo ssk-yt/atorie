@@ -20,6 +20,7 @@ import {
   cloudRoomPermissions,
   cloudRoomsAtStorageLimit,
   cloudRoomsRefused,
+  cloudRoomsTooLarge,
   rejoinRefusedRoom
 } from '@/app/cloud/rooms/live'
 import { showCloudServerOnHome } from '@/app/cloud/servers/store'
@@ -57,6 +58,7 @@ const billingURL = computed(() => {
   return target?.discovery.billing ? joinURL(target.server.url, CLOUD_ACCOUNT_PLAN_PATH) : null
 })
 const notLive = computed(() => cloudRoomsRefused.value.has(store))
+const tooLarge = computed(() => cloudRoomsTooLarge.value.has(store))
 /** A tab opened from a link without an account has no Cloud file of its own to report on. */
 const guestLink = computed(() => cloudGuestLinkTabs.value.get(store) ?? null)
 /** Rejoining shows the document as the server holds it, so it waits for this tab's edits. */
@@ -162,6 +164,7 @@ function retry() {
       :at-storage-limit="atStorageLimit"
       :can-manage-plan="billingURL !== null"
       :not-live="notLive"
+      :too-large="tooLarge"
       :can-rejoin="canRejoin"
       @resolve="openConflict"
       @rejoin="rejoinRefusedRoom(store)"

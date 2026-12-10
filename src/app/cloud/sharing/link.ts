@@ -188,7 +188,8 @@ async function joinShareRoom(
           void joinShareRoom(store, link, client, input)
         },
         // A guest has no account to save with, so leaving is all a refusal changes.
-        onRefused: () => leaveRefusedRoom(store, { permission: first.permission, canSave: false })
+        onRefused: (refusal) =>
+          leaveRefusedRoom(store, { permission: first.permission, canSave: false }, refusal)
       }
     ),
     permission: first.permission,

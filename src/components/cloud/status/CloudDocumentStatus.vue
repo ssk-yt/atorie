@@ -27,6 +27,7 @@ const {
   atStorageLimit = false,
   canManagePlan = false,
   notLive = false,
+  tooLarge = false,
   canRejoin = false
 } = defineProps<{
   state: CloudSyncState
@@ -40,6 +41,8 @@ const {
   canManagePlan?: boolean
   /** The server ended this tab's live session; a conflict or failed save still shows first. */
   notLive?: boolean
+  /** Fork (docs/07 §9.1): the session ended because the document outgrew its room. */
+  tooLarge?: boolean
   /** Whether rejoining loses nothing, which holds once the tab's changes are saved. */
   canRejoin?: boolean
 }>()
@@ -74,6 +77,9 @@ const popover = usePopoverUI({ content: 'w-72 p-3' })
 const t = useCloudMessages()
 const summary = computed(() => {
   const m = t.value
+  if (showsNotLive.value && tooLarge) {
+    return { label: m.statusTooLarge, detail: m.statusTooLargeDetail }
+  }
   if (showsNotLive.value) return { label: m.statusNotLive, detail: m.statusNotLiveDetail }
   if (viewOnly && atStorageLimit) {
     return { label: m.statusStorageFull, detail: m.statusStorageFullDetail }
@@ -167,7 +173,7 @@ const summary = computed(() => {
             {{ t.statusManagePlan }}
           </AppButton>
           <AppButton
-            v-else-if="showsNotLive && canRejoin"
+            v-else-if="showsNotLive && canRejoin && !tooLarge"
             size="sm"
             color="primary"
             variant="solid"

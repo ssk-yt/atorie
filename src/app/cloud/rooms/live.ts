@@ -44,6 +44,8 @@ export const cloudRoomPermissions = shallowRef<ReadonlyMap<EditorStore, 'edit' |
 export const cloudRoomsAtStorageLimit = shallowRef<ReadonlySet<EditorStore>>(new Set())
 /** Tabs the relay turned away for good, for the status beside the name; they do not rejoin on their own. */
 export const cloudRoomsRefused = shallowRef<ReadonlySet<EditorStore>>(new Set())
+/** Fork (docs/07 §9.1): refused tabs whose document outgrew its room, which no rejoin changes. */
+export const cloudRoomsTooLarge = shallowRef<ReadonlySet<EditorStore>>(new Set())
 const starting = new WeakSet<EditorStore>()
 
 function setPermission(store: EditorStore, permission: 'edit' | 'view' | null) {
@@ -322,7 +324,7 @@ export function cloudRelayTransport(
   url: string,
   first: CollaborationTicket,
   next: () => Promise<CollaborationTicket>,
-  events: { onRestored?: () => void; onRefused?: () => void } = {}
+  events: { onRestored?: () => void; onRefused?: (refusal: { tooLarge: boolean }) => void } = {}
 ): JoinCollabRoom {
   let unused: CollaborationTicket | null = first
   return createCloudRelayJoin({
@@ -366,6 +368,15 @@ function setRefused(store: EditorStore, refused: boolean) {
     )
   } else next.delete(store)
   cloudRoomsRefused.value = next
+  if (!refused) setTooLarge(store, false)
+}
+
+function setTooLarge(store: EditorStore, tooLarge: boolean) {
+  if (cloudRoomsTooLarge.value.has(store) === tooLarge) return
+  const next = new Set(cloudRoomsTooLarge.value)
+  if (tooLarge) next.add(store)
+  else next.delete(store)
+  cloudRoomsTooLarge.value = next
 }
 
 /**
@@ -376,9 +387,11 @@ function setRefused(store: EditorStore, refused: boolean) {
  */
 export function leaveRefusedRoom(
   store: EditorStore,
-  room: { permission: 'edit' | 'view'; canSave: boolean }
+  room: { permission: 'edit' | 'view'; canSave: boolean },
+  refusal: { tooLarge: boolean } = { tooLarge: false }
 ): void {
   setRefused(store, true)
+  setTooLarge(store, refusal.tooLarge)
   leaveCloudRoom(store)
   if (room.permission === 'view') {
     store.setReadOnly(true)
@@ -462,7 +475,8 @@ export async function startCloudRoom(store: EditorStore): Promise<void> {
       roomId: first.roomId,
       transport: cloudRelayTransport(first.serverURL, first, nextTicket, {
         onRestored: restart,
-        onRefused: () => leaveRefusedRoom(store, { permission: first.permission, canSave: true })
+        onRefused: (refusal) =>
+          leaveRefusedRoom(store, { permission: first.permission, canSave: true }, refusal)
       }),
       permission: first.permission,
       readOnly: first.readOnly,

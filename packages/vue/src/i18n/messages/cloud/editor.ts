@@ -223,6 +223,10 @@ export const cloudMessageDefaults = {
   statusNotLiveDetail:
     'The server ended this tab’s live session, so edits no longer pass between it and others. Rejoin to see the latest version.',
   statusRejoin: 'Rejoin',
+  // Fork (docs/07 §9.1): a room refused for its size, which no rejoin changes.
+  statusTooLarge: 'Too large to edit live',
+  statusTooLargeDetail:
+    'This file is larger than a live session can hold, so edits don’t pass between you and others, and rejoining won’t change that. To keep editing, choose Export as .fig in the menu and open the file in the desktop app.',
   statusSavedTo: params('Saved to {workspace}'),
   statusSavedAgo: params('Saved {time}'),
   statusUpToDate: 'Up to date',

@@ -41,9 +41,10 @@ export type CloudRelayOptions = {
   onRestored?: () => void
   /**
    * The relay turned this peer away for good, and reconnecting cannot help: its ticket or the
-   * room refused it, or it sent what the relay will not take.
+   * room refused it, or it sent what the relay will not take. `tooLarge` says it was the size:
+   * the document or one change outgrew what the room holds, which no rejoin changes.
    */
-  onRefused?: () => void
+  onRefused?: (refusal: { tooLarge: boolean }) => void
   createSocket?: (url: string) => WebSocket
   /** Whether the relay answers the heartbeat, as its tickets say; an older one turns a ping away. */
   heartbeat?: boolean
@@ -272,7 +273,7 @@ function joinCloudRelayRoom(roomId: string, options: CloudRelayOptions): CollabR
       }
       if (FINAL_CLOSE_CODES.has(event.code)) {
         report('The collaboration relay refused this peer:', event.reason || event.code)
-        options.onRefused?.()
+        options.onRefused?.({ tooLarge: event.code === RELAY_CLOSE.messageTooLarge })
         return
       }
       reconnect()
