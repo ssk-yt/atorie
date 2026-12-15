@@ -19,10 +19,8 @@ export type UsageEnv = {
   USAGE_CLOUDFLARE_ACCOUNT_ID?: string
 }
 
-/** Neon's free plan, per project and month. */
-const NEON_TRANSFER_BYTES = 5e9
-const NEON_COMPUTE_HOURS = 100
-/** Launch's price per CU-hour, to say what the month's compute would cost there. */
+/** Neon's Launch plan (since 2026-12-15): the public transfer a month includes, and compute's price. */
+const NEON_TRANSFER_BYTES = 500e9
 const LAUNCH_PER_CU_HOUR = 0.106
 
 const SCRIPT = 'atorie-cloud'
@@ -308,23 +306,23 @@ function neonSection(neon: Neon | string, cloudflare: Cloudflare | string): stri
   const start = Date.parse(neon.periodStart)
   const end = Date.parse(neon.periodEnd)
   const elapsed = Math.min(1, Math.max(0, (Date.now() - start) / (end - start)))
+  // The month so far, stretched to the whole period: rough while little of it has passed.
+  const projected = elapsed > 0.02 ? hours / elapsed : undefined
+  const outlook =
+    projected === undefined
+      ? ''
+      : ` <span class="muted">(このペースなら月末に約 $${(projected * LAUNCH_PER_CU_HOUR).toFixed(2)})</span>`
   return `${meter(
     '転送量',
     bytes(neon.transferBytes),
     bytes(NEON_TRANSFER_BYTES),
     neon.transferBytes / NEON_TRANSFER_BYTES,
-    '超えると DB が止まる'
+    '料金に含まれる分。超えた分は課金'
   )}
-${meter(
-  'コンピュート',
-  `${hours.toFixed(1)} CU 時間`,
-  `${NEON_COMPUTE_HOURS} CU 時間`,
-  hours / NEON_COMPUTE_HOURS,
-  `Launch なら約 $${(hours * LAUNCH_PER_CU_HOUR).toFixed(2)}`
-)}
 <dl>
+  <dt>コンピュート</dt><dd>${hours.toFixed(2)} CU 時間 · 約 $${(hours * LAUNCH_PER_CU_HOUR).toFixed(2)}${outlook}</dd>
   <dt>期間</dt><dd>${when(neon.periodStart)} 〜 ${when(neon.periodEnd)} (${(elapsed * 100).toFixed(0)}% 経過)</dd>
-  <dt>書き込み</dt><dd>${bytes(neon.writtenBytes)}</dd>
+  <dt>書き込み</dt><dd>${bytes(neon.writtenBytes)} <span class="muted">(ストレージ代は含まない。請求額は Neon のコンソールで)</span></dd>
   <dt>最後に動いた時刻</dt><dd>${neon.lastActive ? when(neon.lastActive) : '-'}</dd>
 </dl>`
 }
@@ -430,7 +428,7 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
 <p class="status"><span class="dot ${up ? 'good' : 'critical'}"></span>Cloud: ${
     up ? '動いている' : `止まっている (/ready: ${escape(String(ready))})`
   }</p>
-<h2>Neon (無料プラン、今月)</h2>
+<h2>Neon (Launch、今月)</h2>
 ${neonSection(neon, cloudflare)}
 <h2>Neon からの応答量 (直近 48 時間)</h2>
 ${typeof cloudflare === 'string' ? problem(cloudflare) : hoursChart(cloudflare.hours)}
