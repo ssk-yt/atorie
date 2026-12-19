@@ -231,7 +231,14 @@ function queryOptions(
     // Atorie's own skills, and only those the agent turns on (04 §3.3).
     plugins: [{ type: 'local', path: pluginPath(), skipMcpDiscovery: true }],
     skills: input.skills,
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions },
+    // Not recorded in the session: a resumed conversation would keep the instructions it began
+    // with, whatever was saved since (04 §3.3).
+    systemPrompt: {
+      type: 'preset',
+      preset: 'claude_code',
+      append: input.instructions,
+      snapshot: false
+    },
     tools: BUILT_IN_TOOLS,
     allowedTools: input.allowedTools,
     disallowedTools: NEVER,

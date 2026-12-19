@@ -59,6 +59,8 @@ export interface Warm {
   mode: PermissionMode
   /** The skills it was started with, as the CLI names them; fixed for the process's life. */
   skills: string[]
+  /** The agent's instructions it was started with, the document's own among them; fixed too. */
+  instructions: string
   sessionId: string
   cwd: string
   /** The transcript when it started; empty means no turn has run yet. */

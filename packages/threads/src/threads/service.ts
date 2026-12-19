@@ -347,7 +347,8 @@ export function createThreadService(options: ThreadServiceOptions) {
       throw new RPCError(RPC_ERROR.busy, 'This thread is already running', { reason: 'running' })
     await requireCLI(options.cliStatus)
     const channel = channelOf(documentId)
-    const agent = await readAgent(channel, documentId, record.agent)
+    // Refused here, while the sender can hear it, when the agent is gone.
+    await readAgent(channel, documentId, record.agent)
     const runId = newRunId()
     const ticket = scheduler.admit(record.id, (reason) => {
       void setState(channel, documentId, record.id, 'pending', waitReason(reason)).catch(
@@ -378,6 +379,8 @@ export function createThreadService(options: ThreadServiceOptions) {
         return // Taken out of the line.
       }
       try {
+        // As it is now: its instructions may have been saved while this run waited.
+        const agent = await readAgent(channel, documentId, record.agent)
         await begin({ documentId, record, agent, active }, author, message, settings, how)
       } catch (error) {
         await failBefore(documentId, record.id, runId, error)

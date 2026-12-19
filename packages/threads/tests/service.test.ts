@@ -511,6 +511,44 @@ describe('one CLI per thread', () => {
     }
   })
 
+  test('instructions saved while the thread is up reach its next message (fork)', async () => {
+    const minute = 60_000
+    const { notifications, inputs, opened, service } = setup(undefined, {
+      grace: { visible: minute, hidden: minute, closed: minute }
+    })
+    const { instructions } = AGENT
+    try {
+      await service.create({
+        documentId: DOC,
+        id: ID,
+        agent: AGENT.id,
+        anchors: [],
+        origin: { kind: 'user', by: 'sskyt' },
+        title: 'Variants',
+        author: 'sskyt',
+        firstMessage: { text: 'first' }
+      })
+      await settle(notifications)
+
+      AGENT.instructions = `${instructions}\n\nDelete the variants not chosen.`
+      await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'pick' } })
+      await settle(notifications, 2)
+      expect(opened).toHaveLength(2)
+      expect(inputs[1]?.instructions).toContain('Delete the variants not chosen.')
+      // The same conversation, resumed.
+      expect(inputs[1]?.resume).toBe(true)
+      expect(inputs[1]?.sessionId).toBe(inputs[0]?.sessionId)
+
+      await service.send({ documentId: DOC, id: ID, author: 'sskyt', message: { text: 'same' } })
+      await settle(notifications, 3)
+      // Kept up while nothing changed.
+      expect(opened).toHaveLength(2)
+    } finally {
+      AGENT.instructions = instructions
+      await service.closeAll()
+    }
+  })
+
   test('typing and sending at once start one process, not two', async () => {
     const minute = 60_000
     const { notifications, opened, service } = setup(undefined, {

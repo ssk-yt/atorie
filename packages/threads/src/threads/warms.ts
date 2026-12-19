@@ -105,6 +105,7 @@ export function createWarms(deps: {
       effort,
       mode: wanted.mode,
       skills,
+      instructions: agent.instructions,
       sessionId,
       cwd,
       history,
@@ -187,9 +188,10 @@ export function createWarms(deps: {
 
   /**
    * The thread's CLI for this message: the one already up, brought in line with the settings, or
-   * a new one. Effort and skills are fixed when a process starts, so a new effort, or a skill
-   * turned on or off for the agent, starts a new one, which resumes the same conversation (fork:
-   * a thread already up kept the skills it started with).
+   * a new one. Effort, skills and instructions are fixed when a process starts, so a new effort, a
+   * skill turned on or off for the agent, or instructions saved since (the workspace's or the
+   * document's) start a new one, which resumes the same conversation (fork: a thread already up
+   * kept the skills and instructions it started with).
    */
   async function warmFor(
     documentId: string,
@@ -207,6 +209,7 @@ export function createWarms(deps: {
       (warm.closed ||
         warm.documentId !== documentId ||
         warm.effort !== effort ||
+        warm.instructions !== agent.instructions ||
         !sameSkills(warm.skills, skills))
     ) {
       await closeWarm(warm)
