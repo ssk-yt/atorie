@@ -171,6 +171,7 @@ function undockAndOpen() {
         : 'flex w-96 flex-col overflow-hidden rounded-lg border border-border bg-panel text-xs text-surface shadow-2xl data-[focused]:ring-2 data-[focused]:ring-accent/60'
     "
     :data-focused="focused || undefined"
+    :data-holds-thread="thread.id"
     @pointerdown="emit('focusWindow')"
   >
     <header

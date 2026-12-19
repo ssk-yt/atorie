@@ -20,11 +20,13 @@ export function shownLines(
   agentName: string,
   restores: readonly DocRestore[]
 ): MockLine[] {
-  const run = live.runs.get(record.id)
+  const going = live.runs.get(record.id)
+  const run = going && live.hiddenRuns.has(going.runId) ? undefined : going
+  const kept = lines.filter((line) => !line.runId || !live.hiddenRuns.has(line.runId))
   const graph = useActiveEditorStoreRef().value?.graph
   const layerName = (id: string) => graph?.getNode(id)?.name
   const context = { layerName, modelLabel, imageURL: blobURL, comment: commentRef, restores }
-  const shown = displayLines(lines, agentName, context).filter(
+  const shown = displayLines(kept, agentName, context).filter(
     (line) => !run || line.runId !== run.runId
   )
   for (const line of shown) {

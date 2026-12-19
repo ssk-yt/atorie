@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onClickOutside } from '@vueuse/core'
+import { onClickOutside, useEventListener } from '@vueuse/core'
 import { computed, markRaw, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 
 import { colorToHex } from '@open-pencil/scene-graph/color'
+import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 
 import { useCollabIdentity } from '@/app/collab/identity'
 import { useCollab } from '@/app/collab/use'
@@ -11,14 +12,15 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
 import { sendBlockedReason } from '@/app/threads/live/availability'
 import { placeWindow, typingLive } from '@/app/threads/live/hints'
+import { interruptLive } from '@/app/threads/live/interrupt'
 import {
   chooseLiveSetting,
-  interruptLive,
   liveModels,
   liveSession,
   menuModels,
   modelLabel
 } from '@/app/threads/live/session'
+import { stopThread } from '@/app/threads/live/takeback'
 import { liveMe } from '@/app/threads/live/undo'
 import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
@@ -102,6 +104,11 @@ const openMenu = ref<'model' | 'effort' | 'mode' | 'all' | null>(null)
 const menus = useTemplateRef<HTMLElement>('menus')
 onClickOutside(menus, () => {
   openMenu.value = null
+})
+// Open, it has the keys: Escape closes it rather than stop the thread or clear the selection.
+useOverlayOpen(() => openMenu.value !== null)
+useEventListener('keydown', (event) => {
+  if (event.key === 'Escape') openMenu.value = null
 })
 const showContext = ref(false)
 
@@ -359,6 +366,12 @@ function onKeydown(event: KeyboardEvent) {
   if (event.isComposing) return
   const count = suggestions.value.length
   if (count === 0) {
+    // Escape stops what is going, or takes back a message sent by mistake; an open menu first.
+    if (event.key === 'Escape' && !openMenu.value && threadsLive && stopThread(thread)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     // Enter sends, Shift+Enter starts a new line, as in the comment box.
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()

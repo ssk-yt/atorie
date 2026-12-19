@@ -32,11 +32,12 @@ const TOKENS_PER_CHAR = 50
 const SCRIPTED_WINDOW = 200_000
 
 /**
- * One thing a scripted agent does: say some text, or call a tool and get its result. A `live` step
- * calls the OpenPencil tool on the thread's MCP server for real, when it has one.
+ * One thing a scripted agent does: say some text, call a tool and get its result, or think for a
+ * while with nothing to show. A `live` step calls the OpenPencil tool on the thread's MCP server for real, when it has one.
  */
 export type ScriptStep =
   | { say: string }
+  | { thinkMs: number }
   | { tool: string; input: Record<string, unknown>; result?: string; ok?: boolean; live?: boolean }
 
 /**
@@ -123,6 +124,17 @@ function scriptedSession(
   }
 }
 
+/** Waits `ms`, or until the turn is stopped. */
+function think(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
 /** One turn of the script; `history` grows with what it writes. */
 async function runTurn(
   script: Script,
@@ -159,6 +171,10 @@ async function runTurn(
   await write('user', [{ type: 'text', text: turn.prompt }])
   for (const step of script(turn.prompt, before, session.instructions)) {
     if (signal.aborted) return { result: 'interrupted' }
+    if ('thinkMs' in step) {
+      await think(step.thinkMs, signal)
+      continue
+    }
     if ('say' in step) {
       const messageId = crypto.randomUUID()
       for (const word of step.say.split(/(?<=\s)/)) {

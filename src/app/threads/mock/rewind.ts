@@ -7,15 +7,17 @@
  * so it forgets the turn too.
  */
 import { compact } from 'es-toolkit'
-import { reactive } from 'vue'
+import { reactive, toRaw } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
 
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
+import { noteSent } from '@/app/threads/live/sent'
 import { forgetSending, sendLive } from '@/app/threads/live/session'
-import { refusedAsLocked } from '@/app/threads/live/takeover'
+import { live } from '@/app/threads/live/state'
+import { refusedAsBusy, refusedAsLocked } from '@/app/threads/live/takeover'
 import {
   liveConflicts,
   liveExchange,
@@ -28,6 +30,7 @@ import {
   AGENTS,
   mockUI,
   type MockChange,
+  type MockDraft,
   type MockLayerRef,
   type MockLine,
   type MockThread
@@ -163,11 +166,33 @@ export function refuseAsLocked(threadId: string) {
   }, REFUSAL_MS)
 }
 
+/** The message returns to the composer, before anything written there since. */
+function returnDraft(threadId: string, draft: MockDraft) {
+  const since = mockUI.drafts.get(threadId)
+  if (!since?.text && !since?.attachments.length && !since?.comments.length) {
+    mockUI.drafts.set(threadId, draft)
+    return
+  }
+  mockUI.drafts.set(threadId, {
+    text: compact([draft.text, since.text]).join('\n'),
+    attachments: [...draft.attachments, ...since.attachments],
+    comments: [...draft.comments, ...since.comments],
+    excludedLayers: draft.excludedLayers
+  })
+}
+
+/** The layers a message was about are selected again, unless they still are. */
+function reselect(layers: MockLayerRef[]) {
+  const store = getActiveEditorStoreOrNull()
+  const ids = layers.map((layer) => layer.id).filter((id) => store?.graph.getNode(id))
+  if (store && ids.some((id) => !store.state.selectedIds.has(id))) store.select(ids)
+}
+
 /** Sending a message with what goes with it: it joins the conversation, and can be undone. */
 export function send(thread: MockThread, author: string, layers: MockLayerRef[]) {
   const draft = mockUI.drafts.get(thread.id)
   if (!draft || (!draft.text.trim() && draft.attachments.length === 0)) return
-  undoneOnce.delete(thread.id)
+  const undone = undoneOnce.delete(thread.id)
   const store = getActiveEditorStoreOrNull()
   if (threadsLive && store) {
     // The Companion runs it; the transcript brings the message back once it is written.
@@ -179,19 +204,49 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
     const before = thread.state
     thread.lines.push(shown)
     thread.state = 'active'
-    sendLive(store, thread, author, text, layers, attached).catch((error: unknown) => {
-      forgetSending(thread.id)
-      if (refusedAsLocked(error)) {
-        // Another machine took it first: the message goes back to the composer, unsent.
-        const at = thread.lines.indexOf(shown)
-        if (at !== -1) thread.lines.splice(at, 1)
-        thread.state = before
-        mockUI.drafts.set(thread.id, draft)
-        refuseAsLocked(thread.id)
-        return
+    const choices = live.choices.get(thread.id)
+    const unsend = () => {
+      thread.lines = thread.lines.filter((line) => toRaw(line) !== shown)
+      thread.state = before
+      returnDraft(thread.id, draft)
+    }
+    const abort = new AbortController()
+    const accepted = sendLive(store, thread, author, text, layers, attached, abort.signal).catch(
+      (error: unknown) => {
+        // Taken back on its way (`stopThread`), which put it in the composer already.
+        if (abort.signal.aborted) return null
+        forgetSending(thread.id)
+        if (refusedAsLocked(error)) {
+          // Another machine took it first: the message goes back to the composer, unsent.
+          unsend()
+          refuseAsLocked(thread.id)
+          return null
+        }
+        if (refusedAsBusy(error)) {
+          unsend()
+          toast.info('エージェントが動いている間は送れないので、指示を入力欄に戻しました')
+          return null
+        }
+        thread.state = 'error'
+        thread.stateDetail = errorMessage(error)
+        return null
       }
-      thread.state = 'error'
-      thread.stateDetail = errorMessage(error)
+    )
+    noteSent(thread.id, {
+      store,
+      author,
+      abort,
+      accepted,
+      putBack() {
+        unsend()
+        reselect(layers)
+        if (undone) undoneOnce.add(thread.id)
+        // What was chosen for it goes with it again, unless chosen anew.
+        void (async () => {
+          await accepted
+          if (choices && !live.choices.has(thread.id)) live.choices.set(thread.id, choices)
+        })()
+      }
     })
     return
   }

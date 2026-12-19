@@ -73,6 +73,8 @@ export const echoScript: Script = (prompt, history, instructions) => {
     ]
   const relay = relaySteps(prompt, instructions)
   if (relay) return relay
+  // Its message is taken in, and nothing of its reply shows for a while.
+  if (prompt.includes('じっくり考えて')) return [{ thinkMs: 20_000 }, { say: '考えました。' }]
   // A real edit through the MCP server, which undoing the exchange takes back.
   if (prompt.includes('四角を作って'))
     return [

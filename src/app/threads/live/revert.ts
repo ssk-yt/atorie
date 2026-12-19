@@ -160,3 +160,22 @@ export async function revertExchange(
   })
   return { message: exchange.message.attachments ?? { text: '' }, result }
 }
+
+/**
+ * Takes back a run stopped before its message reached the transcript: what the Companion noted of
+ * it leaves, and its record, if it has one, says it was taken back.
+ */
+export function dropUnansweredRun(
+  room: ThreadsRoom,
+  threadId: string,
+  runId: string,
+  me: string
+): void {
+  const from = room.lines(threadId).find((line) => line.runId === runId)?.uuid
+  const run = room.run(runId)
+  room.doc.transact(() => {
+    if (from) room.truncateLines(threadId, from)
+    if (run)
+      room.putRun({ ...run, reverted: { at: new Date().toISOString(), by: me, conflicts: 0 } })
+  })
+}

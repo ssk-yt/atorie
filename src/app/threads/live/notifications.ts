@@ -13,6 +13,7 @@ import { restThreadAgentNow } from './resting'
 import { openedThreadsRoom, type ThreadsRoom } from './room'
 import { beginRun, endRun } from './runs'
 import { setRunning } from './scheduler'
+import { forgetSent, sentMessages } from './sent'
 import { live, type LiveRun } from './state'
 import {
   publishThreadStream,
@@ -231,6 +232,7 @@ export function listen(client: CompanionClient, refresh: () => void) {
     const ended = v.safeParse(runEndedSchema, params)
     if (!at?.runId) return
     restThreadAgentNow(at.threadId)
+    forgetSent(at.threadId, at.runId)
     const threads = room(at.documentId)
     if (ended.success) {
       if (threads) {
@@ -260,6 +262,7 @@ export function listen(client: CompanionClient, refresh: () => void) {
   client.on('thread.lockLost', (params) => {
     const lost = v.safeParse(lockLostSchema, params)
     if (!lost.success) return
+    sentMessages.delete(lost.output.threadId)
     const threads = room(lost.output.documentId)
     if (!threads) return
     const title = threads.thread(lost.output.threadId)?.title ?? 'スレッド'

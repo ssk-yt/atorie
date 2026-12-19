@@ -45,6 +45,7 @@ import { PEER_ID } from './peer'
 import { forgetThreadsRoom, openThreadsRoom, type ThreadsRoom } from './room'
 import { agentsSettled, settleAgents } from './roster'
 import { followScheduler, setRunning } from './scheduler'
+import { acceptedRun, takenBack } from './sent'
 import { shareThreads } from './sharing'
 import { shownLines } from './shown'
 import { live } from './state'
@@ -202,6 +203,11 @@ function refresh() {
     (thread) => unsentThreads.has(thread.id) && !recorded.has(thread.id)
   )
   replaceItems(MOCK_THREADS, [unsent, next].flat())
+}
+
+/** Shows the open document's threads again, after what a tab hides of them changed. */
+export function refreshLive() {
+  refresh()
 }
 
 /** The open room, when this person only reads it: this device keeps none of it once left. */
@@ -410,7 +416,8 @@ export async function companionFor(documentId: string): Promise<CompanionClient 
 
 /**
  * Sends a person's message (05 §5.6): a thread not sent yet is created in the document's threads
- * and its first run starts; a thread that exists gets its next turn.
+ * and its first run starts; a thread that exists gets its next turn. Resolves with the run the
+ * Companion gave it. `signal` holds it back while the Companion has not been asked.
  */
 export async function sendLive(
   store: EditorStore,
@@ -421,10 +428,13 @@ export async function sendLive(
   attached: { attachments: MockAttachment[]; comments: MockCommentRef[] } = {
     attachments: [],
     comments: []
-  }
-) {
+  },
+  signal?: AbortSignal
+): Promise<string | null> {
   if (!threadsRunIn(store)) throw new Error('この文書ではスレッドを動かせません')
   live.sending.set(thread.id, { role: 'user', author, text, layers, ...attached })
+  // One just taken back leaves the thread first.
+  await takenBack(thread.id)
   const documentId = ensureThreadsDocumentId(store)
   if (live.documentId !== documentId) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
@@ -447,9 +457,11 @@ export async function sendLive(
   // Only editors send (03 §2.8); in Cloud, runs and threads name the account (03 §5.3).
   const permission = store.state.hostRestrictions.readOnly ? 'view' : 'edit'
   const account = noticeAccount()
+  signal?.throwIfAborted()
   await versionBeforeSending(store, opened, record, thread)
+  signal?.throwIfAborted()
   if (record) {
-    await client.request('threads.send', {
+    const answer = await client.request('threads.send', {
       documentId,
       id: thread.id,
       author,
@@ -460,13 +472,13 @@ export async function sendLive(
     })
     void noticeSent(record, thread.id, text)
     live.choices.delete(thread.id)
-    return
+    return acceptedRun(answer)
   }
   const agent =
     opened.agents().find((candidate) => candidate.name === thread.agent.name) ??
     opened.agents().at(0)
   if (!agent) throw new Error('エージェントがありません')
-  await client.request('threads.create', {
+  const answer = await client.request('threads.create', {
     documentId,
     id: v.parse(threadIdSchema, thread.id),
     agent: agent.id,
@@ -484,6 +496,7 @@ export async function sendLive(
   live.choices.delete(thread.id)
   // Only now is it kept in the document's threads; until then it showed from here.
   unsentThreads.delete(thread.id)
+  return acceptedRun(answer)
 }
 
 /**
@@ -531,27 +544,6 @@ export async function respondLive(
 /** A message that failed to send stops showing as sent. */
 export function forgetSending(threadId: string) {
   live.sending.delete(threadId)
-}
-
-/** Stops the thread's run (05 §5.6, the stop button). */
-export async function interruptLive(thread: MockThread) {
-  const client = await companion()
-  if (client && live.documentId)
-    await client.request('threads.interrupt', { documentId: live.documentId, id: thread.id })
-}
-
-/**
- * Stops every run on this machine, in any document, and those waiting for their turn (fork,
- * `threads.interruptAll`); how many it stopped.
- */
-export async function interruptAllLive(): Promise<number> {
-  const client = await companion()
-  if (!client) return 0
-  const answer = v.safeParse(
-    v.object({ stopped: v.number() }),
-    await client.request('threads.interruptAll', {})
-  )
-  return answer.success ? answer.output.stopped : 0
 }
 
 export { liveModels, liveSkills, menuModels, modelLabel } from './models'

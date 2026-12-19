@@ -60,6 +60,8 @@ interface RunLog {
 
 /** Runs going now, by thread. */
 const logs = new Map<string, RunLog>()
+/** Every run this page heard start. */
+const began = new Set<string>()
 /** Changes of runs that ended here, read from IndexedDB once. */
 const kept = new Map<string, RunChanges>()
 
@@ -87,6 +89,7 @@ export function beginRun(
   // Sent again after a reconnect: the run already has its log.
   if (logs.get(threadId)?.runId === run.runId) return
   const record = room?.thread(threadId)
+  began.add(run.runId)
   logs.set(threadId, {
     ...run,
     threadBefore: record ? { title: record.title, summary: record.summary } : undefined,
@@ -141,6 +144,11 @@ export async function keptRunChanges(runId: string): Promise<RunChanges | null> 
   const stored = await (await database.open()).get('changes', runId)
   if (stored) kept.set(runId, stored)
   return stored ?? null
+}
+
+/** Whether this page heard the run start, so its record comes when it ends. */
+export function beganHere(runId: string): boolean {
+  return began.has(runId)
 }
 
 /** Whether a thread's run is going on this machine now. */

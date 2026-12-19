@@ -26,6 +26,8 @@ export const live = reactive({
    * seconds later, and until then it shows from here, so sending never looks lost.
    */
   sending: new Map<string, MockLine>(),
+  /** Runs of messages being taken back (`takeback.ts`): nothing of them shows while they stop. */
+  hiddenRuns: new Set<string>(),
   /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
   permissions: new Map<string, LivePermission[]>(),
   /** Model, effort and mode chosen in a composer, sent with the thread's next message. */

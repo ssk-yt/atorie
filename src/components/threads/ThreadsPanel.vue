@@ -6,8 +6,9 @@ import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { threadsRunIn } from '@/app/threads/live/access'
 import { editAgentHere } from '@/app/threads/live/agents'
+import { interruptAllLive } from '@/app/threads/live/interrupt'
 import { startThreadsForOpenComments } from '@/app/threads/live/mentions'
-import { interruptAllLive, liveRoom, useLiveThreads } from '@/app/threads/live/session'
+import { liveRoom, useLiveThreads } from '@/app/threads/live/session'
 import { liveMe } from '@/app/threads/live/undo'
 import { agentDefs, editAgent, threadConfig } from '@/app/threads/mock/agents'
 import { archiveWithUndo, restoreArchived } from '@/app/threads/mock/archive'
@@ -366,6 +367,7 @@ async function open(thread: MockThread) {
           class="group/row cursor-pointer border-b border-border/60 px-3 py-2 hover:bg-hover data-[highlight]:bg-panel-selected-muted data-[focused]:bg-panel-selected-muted"
           :data-highlight="highlighted.has(thread.id) || undefined"
           :data-focused="mockUI.focused === thread.id || undefined"
+          :data-holds-thread="thread.id"
           :data-dim="thread.state === 'pending' || undefined"
           @click="open(thread)"
         >

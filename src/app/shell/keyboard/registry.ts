@@ -12,6 +12,7 @@ import { setSnappingPreference } from '@/app/settings/preferences/apply'
 import type { KeyboardShortcutOptions } from '@/app/shell/keyboard/types'
 import { createSaveMenuActions } from '@/app/shell/menu/save-actions'
 import { appMenuShortcut } from '@/app/shell/menu/shortcut'
+import { stopHeldThread, useHeldThread } from '@/app/threads/held'
 
 /**
  * The app's keys beside the editor's: files, tabs, panels, and app-wide toggles. Saving is global,
@@ -131,6 +132,8 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
       global: true
     },
     { id: 'open-file', keys: menuKeys('open'), run: options.openFileDialog },
+    // A thread just sent to or pressed stops, when it has something going (05 §5.6).
+    { id: 'stop-held-thread', keys: 'Escape', run: () => stopHeldThread() },
     // An open comment card takes Escape first; with none open the editor's Escape runs.
     { id: 'close-comment-card', keys: 'Escape', run: () => useComments().closeCard() }
   ]
@@ -138,5 +141,6 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
 
 /** The editor's keyboard from the SDK, with the app's own keys added. */
 export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
+  useHeldThread()
   useEditorKeyboard({ shortcuts: appShortcuts(options) })
 }

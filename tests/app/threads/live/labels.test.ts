@@ -54,6 +54,16 @@ describe('the mark of a thread someone stopped', () => {
     expect(shownState(record('complete'), opened)).toBe('complete')
   })
 
+  test('is what the run before says once the stopped one was taken back', async () => {
+    const opened = await room()
+    opened.putRun(run(1, 'success'))
+    opened.putRun({
+      ...run(2, 'interrupted'),
+      reverted: { at: '2026-12-05T00:00:00.000Z', by: 'me', conflicts: 0 }
+    })
+    expect(shownState(record('complete'), opened)).toBe('complete')
+  })
+
   test('leaves every other state as it is', async () => {
     const opened = await room()
     opened.putRun(run(1, 'interrupted'))

@@ -21,6 +21,13 @@ export function refusedAsLocked(error: unknown): boolean {
   return v.is(lockedSchema, error)
 }
 
+const busySchema = v.object({ code: v.literal(RPC_ERROR.busy) })
+
+/** Whether the Companion refused because the thread runs on this machine now (`-32003`). */
+export function refusedAsBusy(error: unknown): boolean {
+  return v.is(busySchema, error)
+}
+
 /** In Cloud, who takes the thread: the account, and its name for the lock to show (03 §5.3). */
 function taker(): { account?: string; author?: string } {
   const account = noticeAccount()

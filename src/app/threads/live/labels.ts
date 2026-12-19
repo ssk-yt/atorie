@@ -32,11 +32,13 @@ export const COPIED_REASON = 'copied'
 
 /**
  * A thread's state as its mark shows it (fork): one whose last run someone stopped is complete in
- * the shared record, which older apps read, but is shown apart so it is not taken as done.
+ * the shared record, which older apps read, but is shown apart so it is not taken as done. A run
+ * taken back left nothing, so the one before it says.
  */
 export function shownState(record: ThreadRecord, room: ThreadsRoom | null): MockThreadState {
   if (record.state !== 'complete') return record.state
-  return room?.runs(record.id).at(-1)?.result === 'interrupted' ? 'stopped' : 'complete'
+  const last = room?.runs(record.id).findLast((run) => !run.reverted)
+  return last?.result === 'interrupted' ? 'stopped' : 'complete'
 }
 
 export function stateDetail(record: ThreadRecord): string {
