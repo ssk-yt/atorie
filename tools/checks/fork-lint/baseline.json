@@ -1,4 +1,28 @@
 {
+  "packages/threads/src/runners/inbox.ts": {
+    "typescript(no-unnecessary-condition)": 1
+  },
+  "packages/threads/src/runners/scripted.ts": {
+    "typescript(no-unnecessary-condition)": 2
+  },
+  "packages/threads/src/store/db.ts": {
+    "typescript(no-unnecessary-condition)": 1
+  },
+  "packages/threads/src/threads/models.ts": {
+    "typescript(no-unnecessary-condition)": 1
+  },
+  "packages/threads/src/threads/permissions.ts": {
+    "typescript(no-unnecessary-condition)": 1
+  },
+  "packages/threads/src/threads/process-io.ts": {
+    "typescript(unbound-method)": 2
+  },
+  "packages/threads/src/threads/service.ts": {
+    "typescript(unbound-method)": 4
+  },
+  "packages/threads/src/threads/warms.ts": {
+    "typescript(unbound-method)": 1
+  },
   "src/app/threads/mock/agents.ts": {
     "typescript(no-unnecessary-condition)": 1
   },

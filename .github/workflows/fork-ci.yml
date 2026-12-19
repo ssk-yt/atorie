@@ -2,10 +2,14 @@ name: Fork CI
 
 # The fork's own checks. Upstream's workflows stay in the tree, so merges from upstream stay small,
 # but are disabled on this repository: they assume upstream's merge queue, images, and secrets.
+#
+# A private repository's minutes are limited, and one run takes about 37, so pushes to `threads` are
+# checked on the development machine instead (`tools/dev/local-ci/run.sh`, docs/dev-machine.md §6).
+# To run these as well: `git push origin threads:ci`.
 
 on:
   push:
-    branches: [main, threads]
+    branches: [main, ci]
   pull_request:
 
 permissions:

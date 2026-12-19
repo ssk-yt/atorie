@@ -4,10 +4,14 @@
  * repository, then the type-aware pass over the sources) and fails only on
  * findings beyond `baseline.json`, the debt the threads mock carries until it is replaced (its Tip
  * labels move into i18n when the components are wired, 07 §5). `--update` writes the current
- * findings as the new baseline; the baseline should only ever shrink.
+ * findings as the new baseline; the baseline should only ever shrink. `--changed <commit>` reads only
+ * the files changed since then, for a machine too small for the whole repository
+ * (`tools/dev/local-ci/run.sh`).
  */
 import { join } from 'node:path'
 
+import { Glob } from 'bun'
+import { compact } from 'es-toolkit'
 import * as v from 'valibot'
 
 import { resolveWorkspaceRoot } from '@open-pencil/package-artifacts-tools'
@@ -25,20 +29,48 @@ import {
 const root = await resolveWorkspaceRoot(import.meta.dir)
 const baselinePath = join(root, 'tools/checks/fork-lint/baseline.json')
 const update = process.argv.includes('--update')
+const changedAt = process.argv.indexOf('--changed')
+const since = changedAt === -1 ? undefined : process.argv[changedAt + 1]
+if (changedAt !== -1 && (!since || update)) {
+  console.error('--changed takes a commit, and cannot go with --update')
+  process.exit(1)
+}
 
-/** The arguments `lint:structure` and `lint` give Oxlint (`package.json`), with JSON output. */
+/**
+ * The arguments `lint:structure` and `lint` give Oxlint (`package.json`), with JSON output. No shell
+ * expands a pattern here, and Oxlint finds nothing under one left as it is.
+ */
 const PASSES = [
   ['.'],
   [
     '--type-aware',
     '--type-check',
     'src',
-    'packages/*/src',
+    ...new Glob('packages/*/src').scanSync({ cwd: root, onlyFiles: false }),
     'packages/docs/.vitepress/theme/landing',
     '--ignore-pattern',
     'packages/test-support/**'
   ]
 ]
+
+function git(...args: string[]): string[] {
+  const run = Bun.spawnSync(['git', ...args], { cwd: root, stdout: 'pipe', stderr: 'inherit' })
+  if (run.exitCode !== 0) process.exit(1)
+  return compact(run.stdout.toString().split('\n'))
+}
+
+/** The same passes over the files changed since `commit`, those not yet committed among them. */
+function changedPasses(commit: string) {
+  const files = [
+    ...git('diff', '--name-only', '--diff-filter=d', commit),
+    ...git('ls-files', '--others', '--exclude-standard')
+  ].filter((file) => /\.([cm]?[jt]sx?|vue)$/.test(file))
+  const sources = files.filter((file) =>
+    /^(src|packages\/(?!test-support\/)[^/]+\/src)\//.test(file)
+  )
+  const passes = [files, sources.length > 0 ? ['--type-aware', '--type-check', ...sources] : []]
+  return { files: new Set(files), passes: passes.filter((pass) => pass.length > 0) }
+}
 
 function lintPass(args: string[]): Diagnostic[] {
   const run = Bun.spawnSync(
@@ -60,7 +92,8 @@ function lintPass(args: string[]): Diagnostic[] {
   return report.output.diagnostics
 }
 
-const diagnostics = mergeDiagnostics(PASSES.map(lintPass))
+const changed = since ? changedPasses(since) : undefined
+const diagnostics = mergeDiagnostics((changed?.passes ?? PASSES).map(lintPass))
 const found = countFindings(diagnostics)
 
 if (update) {
@@ -79,6 +112,8 @@ const baseline = (await file.exists())
 const { exceeded, shrunk } = compareWithBaseline(found, baseline)
 
 for (const { file: name, rule, allowed, found: count } of shrunk) {
+  // A file not read has no findings to compare.
+  if (changed && !changed.files.has(name)) continue
   console.log(
     `Fixed: ${name} ${rule} (${allowed} → ${count}); run with --update to lower the baseline.`
   )
