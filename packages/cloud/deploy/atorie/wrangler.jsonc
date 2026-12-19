@@ -39,9 +39,12 @@
     "bindings": [{ "name": "RELAY", "class_name": "CollaborationRelayObject" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CollaborationRelayObject"] }],
-  // Cleanup runs hourly: each run takes 30-70 ms of CPU, and nothing it does is in a hurry. No
-  // email is sent, sign-in being Google's; with email, failed sends wait for it to be retried.
-  "triggers": { "crons": ["17 * * * *"] },
+  // Cleanup runs once a day, at 21:17 in Japan: everything it clears waits a day or longer
+  // (deleted documents 30 days, old revisions and rate limits 24 hours, thread notices 90 days),
+  // and each run wakes Neon, which then bills its five minutes before it sleeps again; hourly,
+  // that was most of an idle month's compute (2026-12-19). No email is sent, sign-in being
+  // Google's; with email, failed sends wait for this run to be retried, and it should run oftener.
+  "triggers": { "crons": ["17 12 * * *"] },
   // The usage page (usage.ts) also reads USAGE_PASSWORD, NEON_API_KEY, NEON_PROJECT_ID,
   // USAGE_CLOUDFLARE_TOKEN (analytics read only) and USAGE_CLOUDFLARE_ACCOUNT_ID. They are optional:
   // without USAGE_PASSWORD there is no page, and a section without its keys says which are missing.
