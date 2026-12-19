@@ -331,6 +331,9 @@ function followCaret() {
 function syncScroll() {
   if (backdrop.value && input.value) backdrop.value.scrollTop = input.value.scrollTop
 }
+// The words being composed reach the layer behind only once confirmed. The input has scrolled to
+// them by then and says so no more, so the layer follows it when its words are in.
+watch([text, composing], syncScroll, { flush: 'post' })
 
 /** Picks a suggestion: a person goes into the text, a comment above it (its `#query` leaves). */
 function pick(choice: Suggestion) {
@@ -522,12 +525,13 @@ function shortCount(n: number) {
 
     <ThreadTakeover v-if="takeable" :thread="thread" :taken="sendAfterTakeover" />
 
-    <!-- Mentions are drawn behind the input, which shows only its caret over them -->
+    <!-- Mentions are drawn behind the input, which shows only its caret over them. Both keep room
+         for the scrollbar, so their lines break at the same place. -->
     <div class="relative rounded-lg bg-input">
       <div
         ref="backdrop"
         aria-hidden="true"
-        class="pointer-events-none absolute inset-0 overflow-hidden rounded-lg border border-transparent px-2 py-1.5 text-xs break-words whitespace-pre-wrap text-surface"
+        class="pointer-events-none absolute inset-0 overflow-hidden rounded-lg [scrollbar-gutter:stable] border border-transparent px-2 py-1.5 text-xs break-words whitespace-pre-wrap text-surface"
         :class="composing ? 'invisible' : ''"
       >
         <template v-for="(segment, i) in segments" :key="i">
@@ -555,7 +559,7 @@ function shortCount(n: number) {
       <textarea
         ref="input"
         v-model="text"
-        class="relative block min-h-10 w-full resize-none rounded-lg border border-border bg-transparent px-2 py-1.5 text-xs break-words caret-surface outline-none placeholder:text-muted focus:border-panel-focus"
+        class="relative block min-h-10 w-full resize-none rounded-lg [scrollbar-gutter:stable] border border-border bg-transparent px-2 py-1.5 text-xs break-words caret-surface outline-none placeholder:text-muted focus:border-panel-focus"
         :class="composing ? 'text-surface' : 'text-transparent'"
         rows="2"
         :placeholder="'指示を入力(@ でエージェント・メンバー、# でコメント、/ でコマンド)'"
