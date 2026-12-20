@@ -1,4 +1,9 @@
-import type { DocRestore, ThreadRecord, TranscriptLine } from '@open-pencil/threads/protocol'
+import {
+  COMPACTING,
+  type DocRestore,
+  type ThreadRecord,
+  type TranscriptLine
+} from '@open-pencil/threads/protocol'
 
 import { useActiveEditorStoreRef } from '@/app/editor/active-store'
 import type { MockLine } from '@/app/threads/mock/store'
@@ -29,15 +34,23 @@ export function shownLines(
   const shown = displayLines(kept, agentName, context).filter(
     (line) => !run || line.runId !== run.runId
   )
-  for (const line of shown) {
-    const duration = line.runId ? live.durations.get(line.runId) : undefined
+  const timed = new Set<string>()
+  // Under the last part of a reply: the CLI summarizing on the way splits it.
+  for (const line of shown.toReversed()) {
+    if (line.role !== 'assistant' || !line.runId || timed.has(line.runId)) continue
+    timed.add(line.runId)
+    const duration = live.durations.get(line.runId)
     if (duration !== undefined) line.elapsed = seconds(duration)
   }
+  const compacting = record.state === 'active' && record.stateReason === COMPACTING
+  let next: MockLine | null = null
   const sending = live.sending.get(record.id)
   if (sending) {
     // Shown until the transcript has it: the last message from the same person with the same words.
     const arrived = shown.findLast((line) => line.role === 'user' && line.author === sending.author)
     if (arrived?.text === sending.text) live.sending.delete(record.id)
+    // Sent while the conversation is summarized: it goes after that.
+    else if (compacting) next = sending
     else shown.push(sending)
   }
   if (run) {
@@ -50,5 +63,7 @@ export function shownLines(
       runId: run.runId
     })
   }
+  if (compacting) shown.push({ role: 'system', author: '', compaction: 'running' })
+  if (next) shown.push(next)
   return shown
 }

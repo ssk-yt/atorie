@@ -1,3 +1,4 @@
+import { COMPACTING } from '#threads/protocol/compaction'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   runnerSchema,
@@ -21,7 +22,7 @@ import * as v from 'valibot'
 
 import { offloadEntry } from './blobs'
 import { nodeIdsOf, type documentIO, type DocumentChannel } from './context'
-import { noticeLine, shareableLines } from './lines'
+import { carriedBytes, noticeLine, shareableLines } from './lines'
 import { decide, denialMessage, OPENPENCIL_PREFIX, type PermissionRequests } from './permissions'
 import type { Records } from './records'
 
@@ -44,6 +45,8 @@ export interface Turn {
   /** The person's own line is not in the transcript yet. */
   humanPending: boolean
   started: number
+  /** The agent has answered; its CLI now summarizes the conversation (`compaction.ts`). */
+  compacting?: boolean
 }
 
 /** A thread's CLI process, kept between turns (02 §2.2). */
@@ -70,6 +73,10 @@ export interface Warm {
   io: ReturnType<typeof documentIO>
   /** The last shared line, which the next links to (see `shareableLines`). */
   tip: string | null
+  /** Bytes of conversation the CLI goes on from (`carriedBytes`). */
+  carried: number
+  /** Summarizing did not help: not tried again in this process. */
+  compactFailed?: boolean
   turn: Turn | null
   /** Lines the CLI wrote while no turn ran, as it starts: they belong to the next turn. */
   early: SessionEntry[]
@@ -104,7 +111,8 @@ export function createProcessIO(options: {
       inputTokens: before.inputTokens + report.inputTokens,
       outputTokens: before.outputTokens + report.outputTokens,
       costUsd: before.costUsd + report.costUsd,
-      runs: before.runs + 1,
+      // Summarizing the conversation is part of the run it ends.
+      runs: before.runs + (warm.turn?.compacting ? 0 : 1),
       contextUsed: report.contextUsed,
       contextWindow: report.contextWindow
     }
@@ -215,6 +223,7 @@ export function createProcessIO(options: {
       options.lockLost(warm, held.success ? held.output.runner : null)
       return
     }
+    warm.carried = carriedBytes(lines, warm.carried)
     if (lines.some((line) => line.author !== undefined)) turn.humanPending = false
     for (const line of lines) {
       options.broadcast({
@@ -253,6 +262,13 @@ export function createProcessIO(options: {
             params: { documentId, threadId, runId, callId, ok, summary }
           })
         ),
+      compacting: (on: boolean) =>
+        forTurn((runId) => {
+          const reason = on ? COMPACTING : undefined
+          void setState(warm.channel, documentId, threadId, 'active', reason, { run: runId }).catch(
+            () => undefined
+          )
+        }),
       usage: (report: RunUsage) => forTurn((runId) => recordUsage(warm, runId, report)),
       rateLimit: options.noteLimit
     }

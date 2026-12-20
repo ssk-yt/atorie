@@ -52,6 +52,8 @@ export interface ThreadServiceOptions {
   scheduler?: Scheduler
   /** How long a CLI stays up after a turn; tests shorten it. */
   grace?: Partial<typeof GRACE_MS>
+  /** How long a conversation may grow before its CLI summarizes it, in bytes; tests shorten it. */
+  compactOverBytes?: number
   /** This machine's own record (06 §3): settings, what was allowed, processes, events. */
   store?: ThreadsStore
   /**

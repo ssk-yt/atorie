@@ -85,6 +85,8 @@ const companion = createCompanion({
         })
       }
     : {}),
+  // The browser tests have a conversation summarized without writing megabytes.
+  compactOverBytes: Number(process.env.ATORIE_THREADS_COMPACT_OVER_BYTES) || undefined,
   workRoot,
   store,
   mcp: mcpURL ? { url: mcpURL, token: process.env.ATORIE_MCP_TOKEN || null } : null,

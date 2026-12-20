@@ -49,6 +49,13 @@ function textOf(content: unknown): string {
     .join('')
 }
 
+/** The CLI says when it starts summarizing the conversation, and how that went. */
+function reportCompaction(message: SDKMessage, events: RunEvents) {
+  if (message.type !== 'system' || message.subtype !== 'status') return
+  if (message.status === 'compacting') events.compacting(true)
+  else if (message.compact_result) events.compacting(false)
+}
+
 function reportMessage(message: SDKMessage, events: RunEvents) {
   if (message.type === 'stream_event') {
     const event: unknown = message.event
@@ -82,8 +89,13 @@ function reportMessage(message: SDKMessage, events: RunEvents) {
 
 const num = (value: unknown) => (typeof value === 'number' ? value : 0)
 
-/** The context after an assistant message: everything it read, cached or not, and what it wrote. */
+/**
+ * The context after an assistant message: everything it read, cached or not, and what it wrote; or
+ * after the CLI summarized the conversation, what is left of it.
+ */
 function contextOf(message: SDKMessage): number | null {
+  if (message.type === 'system' && message.subtype === 'compact_boundary')
+    return message.compact_metadata.post_tokens ?? null
   if (message.type !== 'assistant') return null
   const usage: unknown = message.message.usage
   if (!isRecord(usage)) return null
@@ -95,8 +107,11 @@ function contextOf(message: SDKMessage): number | null {
   )
 }
 
-/** The run's totals from its result, with the context the last turn left. */
-function usageOf(message: SDKMessage, contextUsed: number): RunUsage | null {
+/**
+ * The run's totals from its result, with the context the last turn left. The CLI gives the cost
+ * since it started; `spent` is what it had given before this run.
+ */
+function usageOf(message: SDKMessage, contextUsed: number, spent: number): RunUsage | null {
   if (message.type !== 'result') return null
   const usage: Record<string, unknown> = isRecord(message.usage) ? message.usage : {}
   let contextWindow = 0
@@ -108,7 +123,7 @@ function usageOf(message: SDKMessage, contextUsed: number): RunUsage | null {
       num(usage.cache_read_input_tokens) +
       num(usage.cache_creation_input_tokens),
     outputTokens: num(usage.output_tokens),
-    costUsd: message.total_cost_usd,
+    costUsd: Math.max(0, message.total_cost_usd - spent),
     contextUsed,
     contextWindow
   }
@@ -314,6 +329,7 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
   // Set by `send`, so typed here rather than narrowed from its first value.
   let turn = null as { finish(result: RunResult): void; interrupted: boolean } | null
   let contextUsed = 0
+  let spent = 0
   const finish = (result: RunResult) => {
     const current = turn
     turn = null
@@ -323,10 +339,12 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
     try {
       for await (const message of stream) {
         reportMessage(message, options.events)
+        reportCompaction(message, options.events)
         for (const limit of rateLimitsOf(message)) options.events.rateLimit(limit)
         contextUsed = contextOf(message) ?? contextUsed
-        const usage = usageOf(message, contextUsed)
+        const usage = usageOf(message, contextUsed, spent)
         if (usage) options.events.usage(usage)
+        if (message.type === 'result') spent = message.total_cost_usd
         const result = resultOf(message, turn?.interrupted ?? false)
         if (result) finish(result)
       }

@@ -73,6 +73,8 @@ export interface RunEvents {
   delta(messageId: string, kind: 'text' | 'thinking', text: string): void
   toolCalled(callId: string, name: string, input: unknown): void
   toolResult(callId: string, ok: boolean, summary: string): void
+  /** The CLI starts summarizing the conversation, on its own or asked to, or is done with it. */
+  compacting(on: boolean): void
   /** What the run used, once it ends, and how full the context is after it (05 §5.5). */
   usage(report: RunUsage): void
   /** A usage limit changed (05 §3.1). */

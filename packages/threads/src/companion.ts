@@ -66,6 +66,8 @@ export interface CompanionOptions {
   /** How long a runner must be silent before a takeover, and the takeover's wait; tests shorten them. */
   takeoverAfterMs?: number
   lockSettleMs?: number
+  /** How long a conversation may grow before its CLI summarizes it, in bytes; tests shorten it. */
+  compactOverBytes?: number
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -207,7 +209,8 @@ export function createCompanion(options: CompanionOptions = {}) {
         awaitChannel,
         outOfStep: wentOutOfStep,
         takeoverAfterMs: options.takeoverAfterMs,
-        lockSettleMs: options.lockSettleMs
+        lockSettleMs: options.lockSettleMs,
+        compactOverBytes: options.compactOverBytes
       })
     : null
 

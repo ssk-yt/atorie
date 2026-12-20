@@ -53,6 +53,27 @@ describe('a thread transcript as the window shows it', () => {
     ])
   })
 
+  test('marks where the CLI summarized the conversation, and shows nothing of the summary', () => {
+    const boundary = line('system', undefined)
+    boundary.raw = JSON.stringify({ type: 'system', subtype: 'compact_boundary' })
+    const shown = displayLines(
+      [
+        line('user', 'one', { author: 'sskyt' }),
+        line('assistant', [{ type: 'text', text: 'before' }]),
+        boundary,
+        line('user', 'This session is being continued from a previous conversation.'),
+        line('assistant', [{ type: 'text', text: 'after' }])
+      ],
+      'designer'
+    )
+    expect(shown.map((entry) => entry.compaction ?? entry.text)).toEqual([
+      'one',
+      'before',
+      'done',
+      'after'
+    ])
+  })
+
   test('starts a new reply for the next run', () => {
     const shown = displayLines(
       [

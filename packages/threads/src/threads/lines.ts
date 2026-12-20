@@ -1,3 +1,4 @@
+import { isCompactBoundary } from '#threads/protocol/compaction'
 import {
   MAX_LINE_BYTES,
   type CLIName,
@@ -125,4 +126,17 @@ export function unansweredLine(
   }
   if (person.via) line.via = person.via
   return line
+}
+
+/**
+ * How much of the conversation the CLI goes on from, in bytes as the app sends it: `before`, and
+ * `lines` after it, counted from the CLI's last summary.
+ */
+export function carriedBytes(lines: readonly TranscriptLine[], before = 0): number {
+  let bytes = before
+  for (const line of lines) {
+    if (isCompactBoundary(line)) bytes = 0
+    bytes += Buffer.byteLength(JSON.stringify(line)) + 1
+  }
+  return bytes
 }

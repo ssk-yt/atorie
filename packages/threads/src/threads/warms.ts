@@ -20,7 +20,7 @@ import {
   type DocumentChannel
 } from './context'
 import { claudeSessionId } from './ids'
-import { chainTip, sessionEntries } from './lines'
+import { carriedBytes, chainTip, sessionEntries } from './lines'
 import type { createModelPicker } from './models'
 import { GRACE_MS, type ThreadServiceOptions } from './options'
 import { ALWAYS_ASK, OPENPENCIL_PREFIX } from './permissions'
@@ -113,6 +113,7 @@ export function createWarms(deps: {
       readOnly,
       io,
       tip: chainTip(history),
+      carried: carriedBytes(history),
       turn: null,
       early: [],
       grace: null,
@@ -143,6 +144,7 @@ export function createWarms(deps: {
           delta: (...args) => events.delta(...args),
           toolCalled: (...args) => events.toolCalled(...args),
           toolResult: (...args) => events.toolResult(...args),
+          compacting: (on) => events.compacting(on),
           usage: (report) => events.usage(report),
           rateLimit: deps.noteLimit
         }

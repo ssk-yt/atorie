@@ -48,6 +48,8 @@ export type Script = (prompt: string, history: SessionEntry[], instructions: str
 
 /** How long the scripted agent waits between pieces, so streaming can be seen and tested. */
 const STEP_MS = 20
+/** How many such waits summarizing the conversation takes: long enough for a browser test to see. */
+const COMPACT_STEPS = 150
 
 type ToolStep = Extract<ScriptStep, { tool: string }>
 
@@ -167,6 +169,25 @@ async function runTurn(
     parentUuid = uuid
     history.push(entry)
     await session.transcript.append([entry])
+  }
+  if (turn.prompt === '/compact') {
+    // As Claude Code does: a boundary, then the summary it goes on from.
+    const boundary: SessionEntry = {
+      type: 'system',
+      subtype: 'compact_boundary',
+      uuid: crypto.randomUUID(),
+      parentUuid: null,
+      timestamp: new Date().toISOString()
+    }
+    parentUuid = boundary.uuid ?? null
+    events.compacting(true)
+    await think(stepMs * COMPACT_STEPS, signal)
+    events.compacting(false)
+    if (signal.aborted) return { result: 'interrupted' }
+    history.splice(0, history.length, boundary)
+    await session.transcript.append([boundary])
+    await write('user', [{ type: 'text', text: 'Summary of the conversation so far.' }])
+    return { result: 'success' }
   }
   await write('user', [{ type: 'text', text: turn.prompt }])
   for (const step of script(turn.prompt, before, session.instructions)) {

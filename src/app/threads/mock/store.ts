@@ -61,6 +61,8 @@ export interface MockLine {
   layers?: MockLayerRef[]
   /** Comments it pointed to. */
   comments?: MockCommentRef[]
+  /** The agent's CLI summarized the conversation here, or is doing it now. */
+  compaction?: 'running' | 'done'
 }
 
 export interface MockAttachment {

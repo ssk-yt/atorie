@@ -17,6 +17,7 @@ import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/typ
 import * as v from 'valibot'
 
 import { composeMessage } from './attachments'
+import { createCompaction } from './compaction'
 import { keep, rateLimitParams } from './events'
 import { newRunId } from './ids'
 import { createLocks, type Peer } from './locks'
@@ -121,6 +122,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     noteLimit
   })
   const { noteFallback, written } = io
+  const compactIfLong = createCompaction(options.compactOverBytes)
 
   let bundled: Promise<SkillInfo[]> | null = null
   /** The bundled skills, read once. */
@@ -216,7 +218,9 @@ export function createThreadService(options: ThreadServiceOptions) {
     log(record.id, `turn ${runId} sent to the CLI`)
     const handle = warm.session.send({ prompt, images })
     active.handle = handle
-    await finish(warm, runId, await handle.done)
+    const outcome = await handle.done
+    await compactIfLong(warm, active, outcome)
+    await finish(warm, runId, outcome)
   }
 
   async function finish(warm: Warm, runId: string, outcome: RunResult) {
@@ -332,7 +336,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     settings: RunSettings | undefined,
     how: RunHow
   ): Promise<{ runId?: string; queued?: true }> {
-    if (runs.has(record.id) && how.mode === 'queue') {
+    const summarizing = warms.get(record.id)?.turn?.compacting
+    if (runs.has(record.id) && (how.mode === 'queue' || summarizing)) {
       // Sent as the run ends, with the thread as it is then.
       const later = () => {
         void (async () => {

@@ -26,6 +26,7 @@ import Tip from '@/components/ui/overlay/Tip.vue'
 
 import AgentPickerMenu from './AgentPickerMenu.vue'
 import Avatar from './Avatar.vue'
+import CompactionMark from './CompactionMark.vue'
 import MentionText from './MentionText.vue'
 import MessageContext from './MessageContext.vue'
 import RelatedThreadChip from './RelatedThreadChip.vue'
@@ -367,8 +368,9 @@ function undockAndOpen() {
           class="group/line -mx-1.5 flex gap-2 rounded-md px-1.5 transition-colors duration-700"
           :class="isFlashed(line.text) ? 'bg-accent/20 ring-1 ring-accent/60' : ''"
         >
+          <CompactionMark v-if="line.compaction" :running="line.compaction === 'running'" />
           <Avatar
-            v-if="line.role === 'assistant'"
+            v-else-if="line.role === 'assistant'"
             :name="line.author"
             :color="agentColor(line.author)"
             ai
@@ -380,7 +382,7 @@ function undockAndOpen() {
             :color="agentColor(line.author)"
           />
           <span v-else class="size-5 shrink-0" />
-          <div class="min-w-0 flex-1 flex flex-col gap-1.5">
+          <div v-if="!line.compaction" class="min-w-0 flex-1 flex flex-col gap-1.5">
             <p v-if="line.role === 'system'" class="text-2xs text-muted">
               <MentionText :text="line.text ?? ''" />
             </p>

@@ -1,3 +1,4 @@
+export { COMPACTING, isCompactBoundary } from './compaction'
 export { AppClosedError, RPC_ERROR, RPCError } from './errors'
 export {
   APP_GONE_MS,

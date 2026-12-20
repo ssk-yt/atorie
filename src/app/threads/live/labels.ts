@@ -1,5 +1,5 @@
 import { colorToHex } from '@open-pencil/scene-graph/color'
-import { RUNNER_LOST, type ThreadRecord } from '@open-pencil/threads/protocol'
+import { COMPACTING, RUNNER_LOST, type ThreadRecord } from '@open-pencil/threads/protocol'
 
 import type { MockThreadState } from '@/app/threads/mock/store'
 
@@ -45,6 +45,7 @@ export function stateDetail(record: ThreadRecord): string {
   const reason = record.stateReason
   // Its run stopped with the machine running it gone, or taken over (01 FR-H11).
   if (reason === RUNNER_LOST) return '実行していたマシンが離れたので止まりました'
+  if (reason === COMPACTING) return 'コンテキストを圧縮中'
   if (reason === COPIED_REASON) return '複製したため止めました'
   if (reason?.startsWith(PERMISSION_REASON))
     return `${reason.slice(PERMISSION_REASON.length)} の許可を待っています`

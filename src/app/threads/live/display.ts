@@ -1,6 +1,11 @@
 import * as v from 'valibot'
 
-import { restoreTime, type DocRestore, type TranscriptLine } from '@open-pencil/threads/protocol'
+import {
+  isCompactBoundary,
+  restoreTime,
+  type DocRestore,
+  type TranscriptLine
+} from '@open-pencil/threads/protocol'
 
 import type { MockCommentRef, MockLine, MockToolCall } from '@/app/threads/mock/store'
 
@@ -208,6 +213,11 @@ export function displayLines(
       continue
     }
     if (line.cli !== 'claude') continue
+    if (isCompactBoundary(line)) {
+      reply = null
+      shown.push({ role: 'system', author: '', compaction: 'done', runId: line.runId })
+      continue
+    }
     const blocks = blocksOf(line.raw)
     if (line.type === 'user' && line.author !== undefined) {
       reply = null
