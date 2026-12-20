@@ -88,6 +88,14 @@ export function readRoomName(meta: YMeta): string | undefined {
   return result.success ? result.output : undefined
 }
 
+/**
+ * Whether the room held a layer that someone deleted, rather than never having had it: Yjs keeps
+ * the key of an entry deleted from a map, through saving and loading.
+ */
+export function wasDeletedFromRoom(ynodes: YNodes, id: string): boolean {
+  return !ynodes.has(id) && ynodes._map.has(id)
+}
+
 export function writeRoomName(meta: YMeta, name: string): void {
   if (name.length > 0 && meta.get(NAME_KEY) !== name) meta.set(NAME_KEY, name)
 }

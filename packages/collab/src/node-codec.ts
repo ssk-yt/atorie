@@ -1,4 +1,4 @@
-import { cloneDeep, isPlainObject, omit } from 'es-toolkit'
+import { cloneDeep, isEqual, isPlainObject, omit, omitBy } from 'es-toolkit'
 import * as v from 'valibot'
 
 import type { Fill, GeometryPath, SceneNode, SourceMetadata } from '@open-pencil/scene-graph'
@@ -16,6 +16,7 @@ import {
 } from '@open-pencil/scene-graph/primitives'
 
 import { writeRecord, type YFields } from './records'
+import { ROOM_FIELD_DEFAULTS } from './room-defaults'
 import { ORDER_KEY_FIELD, PAGE_FIELD, PARENTS_FIELD } from './shared-tree/fields'
 
 const DERIVED_NODE_FIELDS = new Set<keyof SceneNode>(['textPicture'])
@@ -32,6 +33,23 @@ const TREE_FIELDS = new Set<string>([
 ])
 type YjsNodeLike = {
   entries(): IterableIterator<[string, unknown]>
+  has(key: string): boolean
+}
+
+/**
+ * A layer's own ID, which its key in the room already says. Apps from before light layers wrote it
+ * with every other field, so a map without it is a light layer's: the fields it leaves out are
+ * `ROOM_FIELD_DEFAULTS`. In a map that has it, a field left out is one its writer did not know.
+ */
+const FULL_LAYER_FIELD = 'id'
+const TEXT_SHAPES_FIELD = 'derivedTextGlyphs'
+/** What a glyph's position, size, and field names take beside its outline. */
+const GLYPH_FIELD_BYTES = 100
+/** The text's shapes again, as its `.fig` had them, which saving makes from the ones above. */
+const RAW_TEXT_SHAPES = 'derivedTextData'
+
+function isLightLayer(ynode: Pick<YjsNodeLike, 'has'>): boolean {
+  return !ynode.has(FULL_LAYER_FIELD)
 }
 
 /**
@@ -59,13 +77,89 @@ export const DOCUMENT_NODE_FIELDS: readonly (keyof SceneNode)[] = ['pluginData']
 export function syncEncodedNodeToYMap(
   node: SceneNode,
   ynode: YFields,
-  omitted: readonly (keyof SceneNode)[] = []
+  {
+    omitted = [],
+    shapesInFile = false,
+    reshaped = false
+  }: {
+    omitted?: readonly (keyof SceneNode)[]
+    /**
+     * Whether a text's shapes are those of the document's file, which everyone in the room opened.
+     * Unless the room holds the text's shapes already, they are left for each to take from there.
+     */
+    shapesInFile?: boolean
+    /** Whether the text's shapes changed since its file was read, which leaves the file's behind. */
+    reshaped?: boolean
+  } = {}
 ): void {
   for (const key of DERIVED_NODE_FIELDS) {
     if (ynode.has(key)) ynode.delete(key)
   }
+  let fields = omit(encodeNodeForYjs(node), omitted)
+  if (node.derivedTextGlyphs?.length) {
+    if (shapesInFile && !ynode.has(TEXT_SHAPES_FIELD)) {
+      fields = { ...omit(fields, [TEXT_SHAPES_FIELD]), source: withoutTextShapes(node.source) }
+    } else if (
+      reshaped ||
+      (ynode.has(TEXT_SHAPES_FIELD) && !holdsFileShapes(ynode.get('source')))
+    ) {
+      // The file's copy describes the text as it was; saving makes the file's shapes from these.
+      fields = { ...fields, source: withoutTextShapes(node.source) }
+    }
+  }
+  if (isLightLayer(ynode)) {
+    // Once written, a field stays: it says so when its value goes back to the default.
+    fields = omitBy(
+      fields,
+      (value, key) =>
+        key === FULL_LAYER_FIELD ||
+        (!ynode.has(key) &&
+          Object.hasOwn(ROOM_FIELD_DEFAULTS, key) &&
+          isEqual(value, ROOM_FIELD_DEFAULTS[key]))
+    )
+  }
   // The tree's fields live beside the layer's own, so fields the layer lacks are left alone.
-  writeRecord(ynode, omit(encodeNodeForYjs(node), omitted), { drop: false })
+  writeRecord(ynode, fields, { drop: false })
+}
+
+function holdsFileShapes(source: unknown): boolean {
+  if (!isPlainObject(source)) return false
+  const { fig } = source as Partial<SourceMetadata>
+  return fig?.rawNodeFields !== undefined && RAW_TEXT_SHAPES in fig.rawNodeFields
+}
+
+function withoutTextShapes(source: SourceMetadata): SourceMetadata {
+  const { rawNodeFields } = source.fig
+  if (!(RAW_TEXT_SHAPES in rawNodeFields)) return source
+  return {
+    ...source,
+    fig: { ...source.fig, rawNodeFields: omit(rawNodeFields, [RAW_TEXT_SHAPES]) }
+  }
+}
+
+/**
+ * `source` as a room holds it, with the shapes `node` has from the document's file when the room
+ * leaves them there.
+ */
+export function withFileTextShapes(
+  source: SourceMetadata,
+  ynode: Pick<YjsNodeLike, 'has'>,
+  node: SceneNode
+): SourceMetadata {
+  const shapes: unknown = node.source.fig.rawNodeFields[RAW_TEXT_SHAPES]
+  if (ynode.has(TEXT_SHAPES_FIELD) || shapes === undefined) return source
+  const rawNodeFields = { ...source.fig.rawNodeFields, [RAW_TEXT_SHAPES]: shapes }
+  return { ...source, fig: { ...source.fig, rawNodeFields } }
+}
+
+/** About how many bytes a layer's text shapes take in a room, both copies of them. */
+export function textShapeBytes(node: SceneNode): number {
+  const copies = RAW_TEXT_SHAPES in node.source.fig.rawNodeFields ? 2 : 1
+  let bytes = 0
+  for (const glyph of node.derivedTextGlyphs ?? []) {
+    bytes += glyph.commandsBlob.byteLength + GLYPH_FIELD_BYTES
+  }
+  return bytes * copies
 }
 
 /**
@@ -80,6 +174,12 @@ export function decodeNodeFromYjs(ynode: YjsNodeLike): Partial<SceneNode> {
     if (DERIVED_NODE_FIELDS.has(key as keyof SceneNode) || TREE_FIELDS.has(key)) continue
     // eslint-disable-next-line unicorn/prefer-structured-clone -- copies a byte array view's own bytes, not its whole buffer.
     props[key] = cloneDeep(value)
+  }
+
+  if (isLightLayer(ynode) && ynode.has('type')) {
+    for (const [key, value] of Object.entries(ROOM_FIELD_DEFAULTS)) {
+      if (!ynode.has(key)) props[key] = structuredClone(value)
+    }
   }
 
   props.source = normalizeSourceMetadata(props.source)

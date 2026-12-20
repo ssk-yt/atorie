@@ -37,6 +37,8 @@ export interface LocalEdit {
    * layout: what the document already held, which a room that holds the layer does not need.
    */
   loaded: Set<string>
+  /** Texts whose shapes the edit made or changed, so they are no longer those of the file. */
+  reshaped: Set<string>
 }
 
 export function createLocalEdit(): LocalEdit {
@@ -46,7 +48,8 @@ export function createLocalEdit(): LocalEdit {
     reordered: new Set(),
     previousParents: new Set(),
     deleted: new Set(),
-    loaded: new Set()
+    loaded: new Set(),
+    reshaped: new Set()
   }
 }
 
@@ -64,7 +67,7 @@ export function mergeLocalEdit(into: LocalEdit, edit: LocalEdit): void {
 export function dropLoadedLayers(edit: LocalEdit, isMissing: (id: string) => boolean): void {
   for (const id of edit.loaded) {
     if (isMissing(id)) continue
-    for (const ids of [edit.changed, edit.placed, edit.reordered]) ids.delete(id)
+    for (const ids of [edit.changed, edit.placed, edit.reordered, edit.reshaped]) ids.delete(id)
   }
   edit.loaded.clear()
 }

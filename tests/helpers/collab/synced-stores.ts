@@ -24,6 +24,8 @@ export type SyncedStoreOptions = {
   connectImmediately?: boolean
   /** Sync local graph edits to Yjs through graph events, as a collab session does. */
   bindGraphEvents?: boolean
+  /** Both peers opened the document's stored file, as a Cloud document's tabs do. */
+  fromStoredFile?: boolean
 }
 
 export function createSyncedStores(options: SyncedStoreOptions = {}) {
@@ -50,7 +52,8 @@ export function createSyncedStores(options: SyncedStoreOptions = {}) {
     setSuppressYjsEvents: (value) => {
       hostSuppressYjsEvents = value
     },
-    onApplied: followRoomPages(hostStore)
+    onApplied: followRoomPages(hostStore),
+    fromStoredFile: options.fromStoredFile
   })
   const peerSync = createYjsGraphSync({
     getEditor: () => peerEditor,
@@ -60,7 +63,8 @@ export function createSyncedStores(options: SyncedStoreOptions = {}) {
     setSuppressYjsEvents: (value) => {
       peerSuppressYjsEvents = value
     },
-    onApplied: followRoomPages(peerStore)
+    onApplied: followRoomPages(peerStore),
+    fromStoredFile: options.fromStoredFile
   })
 
   registerYjsObservers({

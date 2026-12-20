@@ -14,3 +14,4 @@ export {
   type YNodes
 } from './shared-tree/fields'
 export { bindVariableSync } from './variables'
+export { ROOM_FIELD_DEFAULTS } from './room-defaults'

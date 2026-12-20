@@ -6,11 +6,18 @@ import { siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
 import { layerImageHashes } from '@open-pencil/scene-graph/transfer'
 
 import type { CollabEditor } from './editor'
-import { decodeNodeFromYjs, DOCUMENT_NODE_FIELDS, syncEncodedNodeToYMap } from './node-codec'
+import {
+  decodeNodeFromYjs,
+  DOCUMENT_NODE_FIELDS,
+  syncEncodedNodeToYMap,
+  textShapeBytes,
+  withFileTextShapes
+} from './node-codec'
 import {
   claimRoot,
   markTreeFormat,
   readRoot,
+  wasDeletedFromRoom,
   writeOrderKey,
   writePage,
   writeParentEntry,
@@ -33,6 +40,13 @@ import {
 } from './shared-tree/sync'
 
 type YImages = Y.Map<Uint8Array>
+
+/**
+ * How much of a stored document's text shapes its room takes. Past this they stay in the file,
+ * which everyone in the room has opened: a room holds 20 MiB (`CLOUDFLARE_MAXIMUM_ROOM_BYTES`), and
+ * the shapes of 850 texts took 70, so a room started from that file was refused.
+ */
+const MAX_FILE_SHAPE_BYTES = 8 * 1024 * 1024
 
 type GraphBindingOptions = {
   editor: CollabEditor
@@ -61,6 +75,8 @@ type YjsGraphSyncOptions = {
   /** Takes an image a layer uses to share some other way; false writes its bytes into the room. */
   shareImage?: (name: string, bytes: Uint8Array) => boolean
   setSuppressYjsEvents: (value: boolean) => void
+  /** Whether everyone in the room opens the document's stored file, as a Cloud document's do. */
+  fromStoredFile?: boolean
   /**
    * Called after the room's layers reach the graph, which may have removed some, such as the page
    * the editor shows.
@@ -98,12 +114,12 @@ export function bindCollabGraphEvents({
     editor.graph.isApplyingImportedState || editor.graph.isApplyingDerivedLayout
 
   /** Records a layer loading or an edit changed; an edit counts whichever of them came first. */
-  function recordLayer(id: string, update: (pending: LocalEdit) => void) {
+  function recordLayer(id: string, update: (pending: LocalEdit, loading: boolean) => void) {
     const loading = isLoading()
     record((pending) => {
       if (!loading) pending.loaded.delete(id)
       else if (!pending.changed.has(id) && !pending.placed.has(id)) pending.loaded.add(id)
-      update(pending)
+      update(pending, loading)
     })
   }
 
@@ -115,11 +131,12 @@ export function bindCollabGraphEvents({
 
   const unbinds = [
     editor.onEditorEvent('node:updated', (id, changes) =>
-      recordLayer(id, (pending) => {
+      recordLayer(id, (pending, loading) => {
         // A direct parentId write, as a checkpoint restore makes, syncs as a move when it
         // differs from the shared tree; a childIds write re-keys the children out of order.
         pending.changed.add(id)
         if ('childIds' in changes) pending.reordered.add(id)
+        if (!loading && changes.derivedTextGlyphs?.length) pending.reshaped.add(id)
       })
     ),
     editor.onEditorEvent('node:created', (node) =>
@@ -209,9 +226,12 @@ export function createYjsGraphSync({
   getYimages,
   shareImage,
   setSuppressYjsEvents,
-  onApplied
+  onApplied,
+  fromStoredFile = false
 }: YjsGraphSyncOptions) {
   let shared: SharedTree | null = null
+  /** The text shapes this peer has put in the room from the document's file. */
+  let fileShapeBytes = 0
   /** Edits made before this peer knew the room's root, which the room did not take. */
   let heldBack = createLocalEdit()
 
@@ -222,7 +242,23 @@ export function createYjsGraphSync({
     return shared
   }
 
-  function writeNode(graph: SceneGraph, ynodes: YNodes, nodeId: string): void {
+  /** Whether the text shapes of layers new to the room, from the document's file, stay there. */
+  function keepShapesInFile(graph: SceneGraph, layerIds: Iterable<string>): boolean {
+    if (!fromStoredFile) return false
+    for (const id of layerIds) {
+      const node = graph.getNode(id)
+      if (node) fileShapeBytes += textShapeBytes(node)
+    }
+    return fileShapeBytes > MAX_FILE_SHAPE_BYTES
+  }
+
+  function writeNode(
+    graph: SceneGraph,
+    ynodes: YNodes,
+    nodeId: string,
+    shapesInFile: boolean,
+    reshaped = false
+  ): void {
     const node = graph.getNode(nodeId)
     if (!node) return
     let ynode = ynodes.get(nodeId)
@@ -230,7 +266,8 @@ export function createYjsGraphSync({
       ynode = new Y.Map()
       ynodes.set(nodeId, ynode)
     }
-    syncEncodedNodeToYMap(node, ynode, nodeId === graph.rootId ? DOCUMENT_NODE_FIELDS : [])
+    const omitted = nodeId === graph.rootId ? DOCUMENT_NODE_FIELDS : []
+    syncEncodedNodeToYMap(node, ynode, { omitted, shapesInFile, reshaped })
 
     const localYimages = getYimages()
     if (!localYimages) return
@@ -245,6 +282,22 @@ export function createYjsGraphSync({
     }
   }
 
+  /**
+   * Removes the layers an older file brought back after they were deleted in the room. One that
+   * holds a layer the room has stays, and is only this tab's.
+   */
+  function dropDeletedLayers(graph: SceneGraph, deleted: ReadonlySet<string>) {
+    const holdsOthers = (id: string): boolean =>
+      (graph.getNode(id)?.childIds ?? []).some((child) => !deleted.has(child) || holdsOthers(child))
+    const gone = [...deleted].filter((id) => graph.getNode(id) && !holdsOthers(id))
+    if (gone.length === 0) return
+    // What the tab loads and unloads is no edit of its own.
+    graph.applyImportedStateDuring(() => {
+      for (const id of gone) graph.deleteNode(id)
+    })
+    onApplied?.()
+  }
+
   /** Writes one local edit: changed layers' fields, deletions, and where layers now sit. */
   function syncLocalEdit(edit: LocalEdit) {
     const graph = getEditor().graph
@@ -252,7 +305,18 @@ export function createYjsGraphSync({
     const ynodes = getYnodes()
     if (!ydoc || !ynodes) return
     const tree = sharedTreeOf(ydoc)
-    dropLoadedLayers(edit, (id) => tree.rootId !== null && !ynodes.has(id))
+    const loaded = new Set(edit.loaded)
+    const deleted = new Set([...loaded].filter((id) => wasDeletedFromRoom(ynodes, id)))
+    const isMissing = (id: string) => tree.rootId !== null && !ynodes.has(id) && !deleted.has(id)
+    dropLoadedLayers(edit, isMissing)
+    dropDeletedLayers(graph, deleted)
+    const arriving = [...edit.changed].filter((id) => loaded.has(id))
+    const keepArriving = arriving.length > 0 && keepShapesInFile(graph, arriving)
+    // Shapes the room does not hold were left in the file, until an edit makes others.
+    const shapesInFile = (id: string) =>
+      ynodes.has(id) ? !edit.reshaped.has(id) : keepArriving && loaded.has(id)
+    const write = (id: string) =>
+      writeNode(graph, ynodes, id, shapesInFile(id), edit.reshaped.has(id))
     if (tree.rootId === null) mergeLocalEdit(heldBack, edit)
     setSuppressYjsEvents(true)
     try {
@@ -268,8 +332,8 @@ export function createYjsGraphSync({
           tree.tree.deleteLayer(id)
         }
         keepSharedLayers(tree, graph, edit)
-        for (const id of edit.changed) writeNode(graph, ynodes, id)
-        for (const id of edit.placed) if (!ynodes.has(id)) writeNode(graph, ynodes, id)
+        for (const id of edit.changed) write(id)
+        for (const id of edit.placed) if (!ynodes.has(id)) write(id)
         writeLocalPlacement(tree, graph, ynodes, ydoc.getMap('meta'), edit)
       })
     } catch (error) {
@@ -297,7 +361,9 @@ export function createYjsGraphSync({
     setSuppressYjsEvents(true)
     try {
       ydoc.transact(() => {
-        for (const node of graph.getAllNodes()) writeNode(graph, ynodes, node.id)
+        const ids = Array.from(graph.getAllNodes(), (node) => node.id)
+        const shapesInFile = keepShapesInFile(graph, ids)
+        for (const id of ids) writeNode(graph, ynodes, id, shapesInFile)
         for (const node of graph.getAllNodes()) {
           const ynode = ynodes.get(node.id)
           if (!ynode) continue
@@ -375,6 +441,7 @@ export function createYjsGraphSync({
       // same is no change, so it neither marks the document unsaved nor costs a redraw. The text
       // picture is a cache the decoder clears, so it goes along only with a real change.
       const { textPicture, ...fields } = props
+      if (fields.source) fields.source = withFileTextShapes(fields.source, ynode, node)
       const changes = pickBy(fields, (value, key) => !isEqual(Reflect.get(node, key), value))
       if (!isEmptyObject(changes)) graph.updateNode(nodeId, { ...changes, textPicture })
       return

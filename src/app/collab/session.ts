@@ -208,6 +208,7 @@ export function openRoomSession({
   )
 
   const sync = createYjsGraphSync({
+    fromStoredFile: holdsDocument,
     getEditor: () => editor,
     getYdoc: () => (disposed ? null : ydoc),
     getYnodes: () => (disposed ? null : ynodes),
