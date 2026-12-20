@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 
 import {
   createCloudServer,
+  SANDBOX_FRAME_HEADERS,
   SITE_CONTENT_SECURITY_POLICY,
   type SiteFiles
 } from '#cloud/runtime/site/server'
@@ -10,6 +11,7 @@ import type { CloudErrorContext } from '#cloud/server'
 const files: Record<string, string> = {
   '/cloud.html': '<!doctype html><title>Portal</title>',
   '/index.html': '<!doctype html><title>Editor</title>',
+  '/sandbox-frame.html': '<!doctype html><title>Frame</title>',
   '/assets/cloud-abc.js': 'export {}',
   '/favicon.svg': '<svg/>'
 }
@@ -54,6 +56,18 @@ describe('Cloud server', () => {
       expect(page.headers.get('Content-Security-Policy')).toBe(SITE_CONTENT_SECURITY_POLICY)
       expect(page.headers.get('Cache-Control')).toBe('no-cache')
     }
+  })
+
+  test('serves the page sandboxed code runs in with an opaque origin, framed by the site alone', async () => {
+    const page = await navigate('/sandbox-frame.html')
+    expect(await page.text()).toContain('Frame')
+    expect(page.headers.get('Content-Security-Policy')).toBe(
+      SANDBOX_FRAME_HEADERS['Content-Security-Policy']
+    )
+    // A policy for scripts here would be the layers' own too, and stop their inline code.
+    expect(SANDBOX_FRAME_HEADERS['Content-Security-Policy']).toBe(
+      "sandbox allow-scripts; frame-ancestors 'self'"
+    )
   })
 
   test('names only its origin to other sites, so a form posted to one still has an Origin', async () => {

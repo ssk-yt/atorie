@@ -9,6 +9,7 @@ import {
 } from '@open-pencil/design-jsx'
 import { errorMessage } from '@open-pencil/std/errors'
 
+import { loadSandboxedFrame } from '@/app/code/frame-page'
 import { sandboxDocument } from '@/app/code/sandbox/document'
 import frameScript from '@/app/code/sandbox/frame.ts?script'
 import {
@@ -53,8 +54,7 @@ export async function evaluateDesignJSX(
   const validationLimits = resolveDesignJSXValidationLimits(limits)
   const iframe = document.createElement('iframe')
   iframe.hidden = true
-  iframe.setAttribute('sandbox', 'allow-scripts')
-  iframe.srcdoc = sandboxDocument(frameScript)
+  loadSandboxedFrame(iframe, sandboxDocument(frameScript))
   document.body.append(iframe)
 
   return new Promise((resolve) => {

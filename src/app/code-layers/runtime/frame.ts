@@ -4,7 +4,9 @@ import type { CodeLayer, ParamValue } from '@open-pencil/scene-graph/code-layers
 import { parseDataURL } from '@open-pencil/scene-graph/images'
 import { createDeferred } from '@open-pencil/std/async'
 import { errorMessage } from '@open-pencil/std/errors'
-import { SECOND_MS, withDeadline } from '@open-pencil/std/timing'
+import { DEADLINE_MS, SECOND_MS, withDeadline } from '@open-pencil/std/timing'
+
+import { loadSandboxedFrame } from '@/app/code/frame-page'
 
 import { codeLayerDocument } from './document'
 import {
@@ -61,14 +63,13 @@ export function mountCodeLayerFrame(
   handlers: { onError?: (message: string) => void } = {}
 ): CodeLayerFrame {
   const element = document.createElement('iframe')
-  element.setAttribute('sandbox', 'allow-scripts')
   element.setAttribute('aria-hidden', 'true')
   element.tabIndex = -1
   element.style.cssText = `border:0;display:block;width:${size.width}px;height:${size.height}px;pointer-events:none;background:transparent`
-  element.srcdoc = codeLayerDocument(layer)
 
   const channel = new MessageChannel()
   const logs: CodeLayerLog[] = []
+  const loaded = createDeferred<undefined>()
   const readied = createDeferred<undefined>()
   let captured: ((message: Extract<CodeLayerFrameMessage, { type: 'captured' }>) => void) | null =
     null
@@ -107,7 +108,7 @@ export function mountCodeLayerFrame(
   element.addEventListener(
     'load',
     () => {
-      element.contentWindow?.postMessage(CODE_LAYER_CONNECT, '*', [channel.port2])
+      loaded.resolve(undefined)
       send({
         type: 'init',
         params: { ...layer.params },
@@ -117,16 +118,26 @@ export function mountCodeLayerFrame(
     },
     { once: true }
   )
+  loadSandboxedFrame(element, codeLayerDocument(layer), {
+    hello: CODE_LAYER_CONNECT,
+    port: channel.port2
+  })
   container.append(element)
 
-  const ready: Promise<void> = withDeadline(READY_DEADLINE_MS, () => readied.promise).then(
-    () => undefined,
-    (error: unknown) => {
-      throw error instanceof Error && error.name === 'TimeoutError'
-        ? new Error(`The code did not call ofl.ready() within ${READY_DEADLINE_MS / SECOND_MS} s`)
-        : error
-    }
-  )
+  // The code's own time starts once the page it goes into has come from the server.
+  const ready: Promise<void> = withDeadline(DEADLINE_MS.request, () => loaded.promise)
+    .catch(() => {
+      throw new Error('The page the code runs in did not load')
+    })
+    .then(() => withDeadline(READY_DEADLINE_MS, () => readied.promise))
+    .then(
+      () => undefined,
+      (error: unknown) => {
+        throw error instanceof Error && error.name === 'TimeoutError'
+          ? new Error(`The code did not call ofl.ready() within ${READY_DEADLINE_MS / SECOND_MS} s`)
+          : error
+      }
+    )
   // A frame nobody awaits does not report an unhandled rejection.
   ready.catch(() => undefined)
 

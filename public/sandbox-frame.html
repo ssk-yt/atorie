@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The page sandboxed code is written into (fork, docs/03 §7; `src/app/code/frame-page.ts`). -->
+    <script>
+      // Only inside a sandboxed frame, whose origin is opaque: nothing written here reaches the site.
+      if (self.origin === 'null' && parent !== self)
+        addEventListener('message', function take(event) {
+          if (event.source !== parent || typeof event.data?.html !== 'string') return
+          removeEventListener('message', take)
+          const { html, hello } = event.data
+          document.open()
+          document.write(html)
+          document.close()
+          if (event.ports.length > 0) postMessage(hello, '*', [...event.ports])
+        })
+    </script>
+  </head>
+  <body></body>
+</html>

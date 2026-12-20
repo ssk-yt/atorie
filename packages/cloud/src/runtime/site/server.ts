@@ -40,6 +40,19 @@ export const SITE_CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'"
 ].join('; ')
 
+/**
+ * The page the editor writes sandboxed code into: code layers and design JSX (fork, docs/03 §7).
+ * Framed only by the site, and always with an opaque origin, its inline scripts may run; what each
+ * document may reach is the policy written into it. The editor's own policy would stop them all.
+ */
+const SANDBOX_FRAME_PAGE = '/sandbox-frame.html'
+export const SANDBOX_FRAME_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'public, max-age=3600',
+  'Content-Security-Policy': "sandbox allow-scripts; frame-ancestors 'self'",
+  'X-Content-Type-Options': 'nosniff'
+}
+
 const PAGE_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'Cache-Control': 'no-cache',
@@ -108,6 +121,10 @@ export function createCloudServer(
       await next()
       if (c.res.status !== 404) return
       const file = await site(c.req.path, c.req.raw)
+      if (file && c.req.path === SANDBOX_FRAME_PAGE) {
+        c.res = new Response(file.body, { headers: SANDBOX_FRAME_HEADERS })
+        return
+      }
       if (file) {
         c.res = file.type.startsWith('text/html')
           ? new Response(file.body, { headers: PAGE_HEADERS })

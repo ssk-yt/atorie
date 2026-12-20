@@ -6,6 +6,13 @@
   X-Content-Type-Options: nosniff
   X-Robots-Tag: noindex, nofollow, noarchive
 
+# The page sandboxed code runs in, as the Worker gives it (SANDBOX_FRAME_HEADERS in server.ts).
+/sandbox-frame.html
+  Cache-Control: public, max-age=3600
+  Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow, noarchive
+
 # The icons and the web app manifest: their names stay, so an hour, as the Worker gives them.
 /brand/*
   Cache-Control: public, max-age=3600
