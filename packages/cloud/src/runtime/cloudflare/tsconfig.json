@@ -18,5 +18,5 @@
     }
   },
   "include": ["./**/*.ts", "../../../deploy/**/*.ts"],
-  "exclude": ["../../../deploy/generated"]
+  "exclude": ["../../../deploy/generated", "../../../deploy/**/*.test.ts"]
 }

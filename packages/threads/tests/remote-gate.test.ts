@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
 import { createCompanion } from '#threads/companion'
-import { startRemoteGate } from '#threads/server/remote-gate'
+import { helloResultSchema } from '#threads/protocol/schema'
+import { BRIDGE_PATH, startRemoteGate } from '#threads/server/remote-gate'
 import { startCompanionServer } from '#threads/server/socket'
+import * as v from 'valibot'
 
 const TOKEN = 'a'.repeat(64)
 const LOGIN = 'someone@github'
@@ -83,5 +85,14 @@ describe('a Companion reached from another device', () => {
     const status = await fetch(`http://127.0.0.1:${port}/companion`).then((answer) => answer.status)
     globalThis.Response = own
     expect(status).toBe(403)
+  })
+
+  test('the editor takes the bridge behind the gate, and no other address off this machine', () => {
+    const { bridge } = helloResultSchema.entries
+    const takes = (url: string) => v.is(bridge, { url, token: TOKEN })
+    expect(takes('ws://127.0.0.1:40123')).toBe(true)
+    expect(takes(`wss://machine.tailnet.ts.net:23730${BRIDGE_PATH}`)).toBe(true)
+    expect(takes(`ws://machine.tailnet.ts.net:23730${BRIDGE_PATH}`)).toBe(false)
+    expect(takes('wss://machine.tailnet.ts.net:23730/elsewhere')).toBe(false)
   })
 })

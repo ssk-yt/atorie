@@ -58,6 +58,7 @@ export const cliStatusSchema = v.object({
 })
 export type CLIStatus = v.InferOutput<typeof cliStatusSchema>
 
+const BRIDGE_URL = /^(ws:\/\/127\.0\.0\.1:\d{2,5}|wss:\/\/[\w.-]+:\d{2,5}\/bridge)$/
 export const helloResultSchema = v.object({
   protocol: v.number(),
   companionVersion: v.string(),
@@ -68,13 +69,12 @@ export const helloResultSchema = v.object({
   /** Its operating system as Node names it (`win32`, `darwin`, `linux`), for install steps. */
   platform: v.optional(v.string()),
   /**
-   * The MCP server a Companion on a person's own machine serves, for an editor that has none of
-   * its own (one opened from the web): where the editor joins it, and the token it registers
-   * with. The editor says it joined with `companion.useBridge`.
+   * The MCP server a Companion serves for an editor with none of its own: where the editor joins
+   * it, here or behind the gate, and its token. `companion.useBridge` says the editor joined.
    */
   bridge: v.optional(
     v.object({
-      url: v.pipe(v.string(), v.regex(/^ws:\/\/127\.0\.0\.1:\d{2,5}$/)),
+      url: v.pipe(v.string(), v.regex(BRIDGE_URL)),
       token: v.pipe(v.string(), v.regex(/^[0-9a-f]{32,128}$/))
     })
   )

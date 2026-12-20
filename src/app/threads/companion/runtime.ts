@@ -176,11 +176,14 @@ export async function startCompanion(identity: {
     if (isTauri()) reconnectLater(identity)
     return null
   }
+  let connected: CompanionClient | null = null
   try {
-    const connected = await connectCompanion(
+    connected = await connectCompanion(
       endpoint.url,
       endpoint.token,
       () => {
+        // One that failed before it was taken up is tried again below.
+        if (client !== connected) return
         client = null
         companionRuntime.bridge = null
         companionRuntime.status = 'unavailable'
@@ -211,6 +214,7 @@ export async function startCompanion(identity: {
     watchFocus()
     return connected
   } catch (error) {
+    connected?.close()
     const mismatch = error instanceof RPCError && error.code === RPC_ERROR.protocolMismatch
     companionRuntime.status = mismatch ? 'mismatch' : 'unavailable'
     const detail = errorMessage(error)
