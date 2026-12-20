@@ -9,6 +9,8 @@ import {
   rpcResponseSchema
 } from '@open-pencil/threads/protocol'
 
+import { companionFrameBytes } from '@/app/threads/live/carry'
+
 /** A notification from the Companion: a JSON-RPC request without an id (03 §2.6). */
 const notificationSchema = v.object({
   jsonrpc: v.literal('2.0'),
@@ -88,7 +90,15 @@ export function connectCompanion(
         return
       }
       try {
-        socket.send(JSON.stringify({ jsonrpc: '2.0', id, result: (await handler(params)) ?? null }))
+        const frame = JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          result: (await handler(params)) ?? null
+        })
+        // The Companion closes the connection on a frame past its limit, and every run with it.
+        if (new TextEncoder().encode(frame).length > companionFrameBytes())
+          throw new Error(`The answer to ${method} is too large for this Companion`)
+        socket.send(frame)
       } catch (error) {
         // A refusal the handler meant, such as a lock another run holds or a copy out of step
         // with its room (03 §2.3), keeps its code and data for the Companion to act on.

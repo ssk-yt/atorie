@@ -10,8 +10,12 @@ import * as v from 'valibot'
 
 import { DEADLINE_MS } from '@open-pencil/std/timing'
 
-/** The most a frame from the app may hold; a thread message with its attachments listed fits. */
-export const MAX_FRAME_BYTES = 4 * 1024 * 1024
+/**
+ * The most a frame from the app may hold, which hello tells it: a whole conversation is one frame
+ * (`data.lines.load`), as is an attachment of 20 MB in base64 (`data.blob.get`). Past it, the
+ * connection closes.
+ */
+export const MAX_FRAME_BYTES = 64 * 1024 * 1024
 
 /** A method handler; what it returns (or resolves to) is the JSON-RPC result, what it throws as RPCError its error. */
 export type MethodHandler = (params: unknown, connection: Connection) => unknown

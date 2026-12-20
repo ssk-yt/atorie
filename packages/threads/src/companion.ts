@@ -24,7 +24,7 @@ import { threadsTakeoverParamsSchema } from '#threads/protocol/takeover/schema'
 import type { Runner } from '#threads/runners/types'
 import type { EditorBridge } from '#threads/server/editor-bridge'
 import { COMPANION_BUILD } from '#threads/server/self-update'
-import type { Connection, MethodHandler } from '#threads/server/socket'
+import { MAX_FRAME_BYTES, type Connection, type MethodHandler } from '#threads/server/socket'
 import type { ThreadsStore } from '#threads/store/db'
 import type { DocumentChannel } from '#threads/threads/context'
 import type { Peer } from '#threads/threads/locks'
@@ -242,7 +242,10 @@ export function createCompanion(options: CompanionOptions = {}) {
           protocol: PROTOCOL_VERSION,
           companionVersion: COMPANION_VERSION,
           clis: await currentCLIs(),
-          limits: { maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL },
+          limits: {
+            maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL,
+            maxFrameBytes: MAX_FRAME_BYTES
+          },
           machine: hostname(),
           platform: process.platform,
           bridge: served && !ownMCP ? served.bridge : undefined

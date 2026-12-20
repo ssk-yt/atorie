@@ -16,6 +16,7 @@ import {
 import { makeFigmaFromStore } from '@/app/automation/bridge/figma-factory'
 
 import { getBlobBase64, putBlobBase64 } from './blobs'
+import { companionFrameBytes, linesToCarry } from './carry'
 import { threadsDocumentStore } from './documents'
 import { silentFor } from './liveness'
 import { openThreadsRoom } from './room'
@@ -115,7 +116,8 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   },
   async 'data.lines.load'(params) {
     const { threadId } = v.parse(threadLinesSchema, params)
-    return { lines: (await room(params)).lines(threadId) }
+    const lines = (await room(params)).lines(threadId)
+    return { lines: linesToCarry(lines, companionFrameBytes()) }
   },
   async 'data.lines.append'(params) {
     const { threadId, lines, run } = v.parse(linesAppendParamsSchema, params)

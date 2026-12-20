@@ -13,6 +13,7 @@ import {
 } from '@open-pencil/threads/protocol'
 
 import { isTauri } from '@/app/tauri/env'
+import { noteFrameBytes } from '@/app/threads/live/carry'
 import { DATA_HANDLERS } from '@/app/threads/live/data-handlers'
 
 import { connectCompanion, type CompanionClient } from './client'
@@ -154,6 +155,7 @@ export async function startCompanion(identity: {
     )
     const answer = await connected.request('companion.hello', helloParams(identity))
     companionRuntime.hello = v.parse(helloResultSchema, answer)
+    noteFrameBytes(companionRuntime.hello.limits.maxFrameBytes ?? null)
     helloIdentity = identity
     // A Companion on this machine edits through the editor's own MCP server, wherever it is; an
     // editor without one, opened from the web, joins the one the Companion serves.

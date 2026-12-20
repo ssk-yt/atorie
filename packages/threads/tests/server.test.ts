@@ -3,7 +3,7 @@ import { hostname } from 'node:os'
 
 import { createCompanion } from '#threads/companion'
 import { helloResultSchema, PROTOCOL_VERSION } from '#threads/protocol/schema'
-import { startCompanionServer, type CompanionServer } from '#threads/server/socket'
+import { MAX_FRAME_BYTES, startCompanionServer, type CompanionServer } from '#threads/server/socket'
 import * as v from 'valibot'
 
 const TOKEN = 'test-token'
@@ -95,7 +95,7 @@ describe('Companion socket', () => {
           claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' },
           codex: NO_CLI
         },
-        limits: { maxParallel: 3 },
+        limits: { maxParallel: 3, maxFrameBytes: MAX_FRAME_BYTES },
         machine: hostname(),
         platform: process.platform
       }

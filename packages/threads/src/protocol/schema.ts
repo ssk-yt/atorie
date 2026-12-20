@@ -62,7 +62,7 @@ export const helloResultSchema = v.object({
   protocol: v.number(),
   companionVersion: v.string(),
   clis: v.object({ claude: cliStatusSchema, codex: cliStatusSchema }),
-  limits: v.object({ maxParallel: v.number() }),
+  limits: v.object({ maxParallel: v.number(), maxFrameBytes: v.optional(v.number()) }),
   /** The name of the computer the Companion runs on; Companions built before it leave it out. */
   machine: v.optional(v.string()),
   /** Its operating system as Node names it (`win32`, `darwin`, `linux`), for install steps. */
