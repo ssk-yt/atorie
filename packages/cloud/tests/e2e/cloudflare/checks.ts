@@ -143,9 +143,9 @@ for (const path of ['/health', '/ready', '/.well-known/openpencil']) {
   check(response.ok, `${path} answered HTTP ${response.status}`)
 }
 for (const [path, title] of [
-  ['/auth/sign-in', 'OpenPencil Cloud'],
-  ['/', 'OpenPencil'],
-  ['/documents/missing', 'OpenPencil']
+  ['/auth/sign-in', 'Atorie Cloud'],
+  ['/', 'Atorie'],
+  ['/documents/missing', 'Atorie']
 ]) {
   const page = await fetch(`${base}${path}`, { headers: { Accept: 'text/html' } })
   check(
