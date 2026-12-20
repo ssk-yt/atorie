@@ -57,6 +57,13 @@ export function encodeSyncReply(document: Y.Doc, stateVector: Uint8Array): Uint8
   return deflateSync(Y.encodeStateAsUpdateV2(document, stateVector))
 }
 
+/** The same reply from a document held as one V1 update, which the relay never builds (fork). */
+export function encodeRoomReply(state: Uint8Array, stateVector: Uint8Array): Uint8Array {
+  const known = Y.decodeStateVector(stateVector).size > 0
+  const missing = known ? Y.diffUpdate(state, stateVector) : state
+  return deflateSync(Y.convertUpdateFormatV1ToV2(missing))
+}
+
 /**
  * Compressed input is inflated this much at a time, so a reply stops within a step of passing
  * the limit: deflate expands at most about 1,032 times, so a step can overshoot by about 16 MB.

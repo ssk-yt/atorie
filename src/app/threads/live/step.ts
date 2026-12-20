@@ -16,9 +16,20 @@ import type { ThreadsRoomLink } from './access'
 /** How often the page looks at its clock; a gap far longer means the machine slept. */
 const TICK_MS = 2 * SECOND_MS
 const SLEPT_MS = 15 * SECOND_MS
+/** How long a message waits for the copy to be in step before it is given back. */
+const SEND_WAIT_MS = 15 * SECOND_MS
 
 /** Documents in Cloud whose copy is not in step now. */
 const outOfStep = new Set<string>()
+/** What waits for a document's copy to be in step, by document. */
+const waiting = new Map<string, Set<() => void>>()
+
+function nowInStep(documentId: string): boolean {
+  const was = outOfStep.delete(documentId)
+  for (const go of waiting.get(documentId) ?? []) go()
+  waiting.delete(documentId)
+  return was
+}
 /** The rooms followed, with when the page last looked at its clock for each. */
 const followed = new Map<string, { link: ThreadsRoomLink; lastTick: number }>()
 
@@ -47,6 +58,27 @@ export function isInStep(documentId: string): boolean {
   return !outOfStep.has(documentId)
 }
 
+/**
+ * Resolves once the document's copy is in step with its room, as it is again moments after a
+ * dropped connection; rejects with words for the person when it stays out of step.
+ */
+export function whenInStep(documentId: string, timeoutMs = SEND_WAIT_MS): Promise<void> {
+  if (isInStep(documentId)) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const waiters = waiting.get(documentId) ?? new Set()
+    waiting.set(documentId, waiters)
+    const timer = setTimeout(() => {
+      waiters.delete(go)
+      reject(new Error('Cloud と同期できていません。少し待ってから送り直してください'))
+    }, timeoutMs)
+    const go = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    waiters.add(go)
+  })
+}
+
 /** A Cloud document opens: out of step until its room joins and its server answers. */
 export function awaitStep(documentId: string): void {
   outOfStep.add(documentId)
@@ -54,7 +86,7 @@ export function awaitStep(documentId: string): void {
 
 /** The document has no room here, or is no longer open: nothing to keep in step with. */
 export function forgetStep(documentId: string): void {
-  outOfStep.delete(documentId)
+  nowInStep(documentId)
 }
 
 /**
@@ -72,8 +104,7 @@ export function followStep(
       outOfStep.add(documentId)
       return
     }
-    const was = outOfStep.delete(documentId)
-    if (was) back()
+    if (nowInStep(documentId)) back()
   })
   followed.set(documentId, { link, lastTick: Date.now() })
   const { pause } = useIntervalFn(() => wokeUp(documentId), TICK_MS)
@@ -81,6 +112,6 @@ export function followStep(
     stopListening()
     pause()
     followed.delete(documentId)
-    outOfStep.delete(documentId)
+    nowInStep(documentId)
   }
 }

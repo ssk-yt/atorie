@@ -7,7 +7,6 @@ import {
   type RelayServerFrame
 } from '#cloud/contract'
 import { logCloud, loggedError } from '#cloud/server/logging'
-import * as Y from 'yjs'
 
 import { DEADLINE_MS, SECOND_MS } from '@open-pencil/std/timing'
 
@@ -175,13 +174,13 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   function contentOf(room: Room): Promise<RoomContent> {
     if (room.content) return Promise.resolve(room.content)
     room.loading ??= openRoomLog(options.store, room.identity, logLimits).then(
-      ({ document, log, savedBytes, folds }) => {
-        document.on('update', () => schedulePersist(room))
+      ({ document, log, folds }) => {
+        document.onUpdate(() => schedulePersist(room))
         // The saved log may hold deletions, so the first time the bound reaches the limit, it is
         // measured.
-        const content: RoomContent = { document, log, bytes: savedBytes, deletedSinceMeasure: true }
-        document.on('afterTransaction', (transaction: Y.Transaction) => {
-          if (transaction.deleteSet.clients.size > 0) content.deletedSinceMeasure = true
+        const content: RoomContent = { document, log, grownSinceMeasure: true }
+        document.onUpdate(() => {
+          content.grownSinceMeasure = true
         })
         room.content = content
         // Fork (docs/07 §9.1): the next save writes the snapshot the log folds into.
@@ -392,17 +391,14 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
         type: 'message',
         namespace: COLLAB_ACTIONS.syncStep1,
         from: RELAY_SERVER_PEER,
-        payload: Y.encodeStateVector(document)
+        payload: document.stateVector()
       })
     }
     return peer
   }
 
   async function saveAndClose(room: Room) {
-    if ((await persist(room, true)) || shuttingDown) {
-      room.content?.document.destroy()
-      return
-    }
+    if ((await persist(room, true)) || shuttingDown) return
     // The room holds edits the store doesn't have: keep it for whoever joins next, and save
     // again later, closing it once a save lands while nobody is in it.
     rooms.set(room.id, room)
@@ -498,7 +494,6 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
           peer.socket.close(RELAY_CLOSE.restored, 'The document was restored')
         }
         room.peers.clear()
-        room.content?.document.destroy()
       }
     },
 

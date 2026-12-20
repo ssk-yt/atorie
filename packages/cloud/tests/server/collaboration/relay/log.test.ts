@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
 import { memoryStateStore, until } from '#cloud-tests/helpers/relay'
+import type { RoomDocument } from '#cloud/server/collaboration/relay/document'
 import { openRoomLog } from '#cloud/server/collaboration/relay/log'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 
 const room = { documentId: crypto.randomUUID(), roomEpoch: 0 }
 const limits = { updates: 3, bytes: 1 << 20 }
@@ -11,8 +12,20 @@ async function openLog(store = memoryStateStore().store, logLimits = limits) {
   return { ...(await openRoomLog(store, room, logLimits)), store }
 }
 
-function type(document: Y.Doc, text: string) {
-  document.getText('t').insert(document.getText('t').length, text)
+/** An editor's copy of the room's document. */
+function copyOf(document: RoomDocument) {
+  const copy = new Y.Doc()
+  Y.applyUpdate(copy, document.fold())
+  return copy
+}
+
+const textOf = (document: RoomDocument) => copyOf(document).getText('t').toString()
+
+function type(document: RoomDocument, text: string) {
+  const editor = copyOf(document)
+  const before = Y.encodeStateVector(editor)
+  editor.getText('t').insert(editor.getText('t').length, text)
+  document.apply(Y.encodeStateAsUpdate(editor, before))
 }
 
 describe('room log', () => {
@@ -47,7 +60,7 @@ describe('room log', () => {
     expect(closed.updates).toEqual([])
 
     const reopened = await openRoomLog(store, room, limits)
-    expect(reopened.document.getText('t').toString()).toBe('abcde')
+    expect(textOf(reopened.document)).toBe('abcde')
   })
 
   test('keeps a refused save for the next one, which writes a snapshot', async () => {
@@ -68,9 +81,7 @@ describe('room log', () => {
     const saved = await memory.store.load(room)
     expect(saved.updates).toEqual([])
     expect(saved.snapshot).not.toBeNull()
-    expect((await openRoomLog(memory.store, room, limits)).document.getText('t').toString()).toBe(
-      'ab'
-    )
+    expect(textOf((await openRoomLog(memory.store, room, limits)).document)).toBe('ab')
   })
 
   test('covers an append whose result is unknown, so the next append takes a fresh sequence', async () => {
@@ -96,9 +107,7 @@ describe('room log', () => {
     const saved = await memory.store.load(room)
     expect(saved.sequence).toBe(2)
     expect(saved.updates).toHaveLength(1)
-    expect((await openRoomLog(memory.store, room, limits)).document.getText('t').toString()).toBe(
-      'abc'
-    )
+    expect(textOf((await openRoomLog(memory.store, room, limits)).document)).toBe('abc')
   })
 
   test('runs one save at a time, so two never claim one sequence', async () => {
@@ -129,6 +138,6 @@ describe('room log', () => {
     await Promise.all([first, second])
     expect(sequences).toEqual([1, 2])
     const reopened = await openRoomLog(memory.store, room, limits)
-    expect(reopened.document.getText('t').toString()).toBe('ab')
+    expect(textOf(reopened.document)).toBe('ab')
   })
 })

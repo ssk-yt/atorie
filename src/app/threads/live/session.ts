@@ -49,7 +49,7 @@ import { acceptedRun, takenBack } from './sent'
 import { shareThreads } from './sharing'
 import { shownLines } from './shown'
 import { live } from './state'
-import { awaitStep, forgetStep } from './step'
+import { awaitStep, forgetStep, whenInStep } from './step'
 import { unsentThreads } from './unsent'
 import { versionBeforeSending } from './versions'
 import { shareWorkspaceAgents } from './workspace-agents'
@@ -440,6 +440,8 @@ export async function sendLive(
   const opened = openThreadsRoom(documentId)
   await opened.ready
   await agentsSettled(opened)
+  // The Companion reads the thread through this page, which answers only while in step.
+  await whenInStep(documentId)
   const client = await companionFor(documentId)
   if (!client) throw new Error('Companion に接続できません')
   const message: OutgoingMessage = {

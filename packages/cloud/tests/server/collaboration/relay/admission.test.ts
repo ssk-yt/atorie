@@ -185,7 +185,8 @@ describe('collaboration relay admission', () => {
     const text = ghost.getText('t')
     text.insert(0, 'x'.repeat(1_000))
     for (let sent = 0; sent < 500 && alice.closed === null; sent++) {
-      text.delete(sent % 2 === 0 ? 0 : text.length - 1, 1)
+      // Every other letter, so the deletions never join into one.
+      text.delete(sent, 1)
       // Everything the ghost deleted, and none of its content.
       const deletions = Y.diffUpdateV2(Y.encodeStateAsUpdateV2(ghost), Y.encodeStateVector(ghost))
       alice.send({

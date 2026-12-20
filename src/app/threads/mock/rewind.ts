@@ -227,8 +227,9 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
           toast.info('エージェントが動いている間は送れないので、指示を入力欄に戻しました')
           return null
         }
-        thread.state = 'error'
-        thread.stateDetail = errorMessage(error)
+        // Never lost: left in the conversation it would go with the next change to the threads.
+        unsend()
+        toast.error(`送れなかったので、指示を入力欄に戻しました: ${errorMessage(error)}`)
         return null
       }
     )

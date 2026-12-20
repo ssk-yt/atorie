@@ -41,11 +41,12 @@ export type CollaborationRelayObjectClass = new (
 const documentIdSchema = v.pipe(v.string(), v.uuid())
 
 /**
- * The most a room's document may hold on Cloudflare. A Durable Object has 128 MB of memory for
- * the document, the update joining it, and the snapshot written from it, so a room past this is
- * turned away and its editors save without one.
+ * The most a room's document may hold on Cloudflare, as a V1 update. A Durable Object has 128 MB
+ * of memory for the document, the update joining it, the copies merging makes, and the document's
+ * other room, so a room past this is turned away and its editors save without one (fork: 20 MB
+ * rather than upstream's 32, which ran the object out of memory instead of being refused).
  */
-export const CLOUDFLARE_MAXIMUM_ROOM_BYTES = 32 * 1024 * 1024
+export const CLOUDFLARE_MAXIMUM_ROOM_BYTES = 20 * 1024 * 1024
 
 /**
  * The document's relay object. With a jurisdiction, objects are created and keep their storage

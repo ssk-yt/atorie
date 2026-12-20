@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 
+import { openRoomDocument, type RoomDocument } from './document'
 import type { CollaborationRoomIdentity, CollaborationStateStore } from './persistence'
 
 /**
@@ -25,15 +26,13 @@ export async function openRoomLog(
   store: CollaborationStateStore,
   room: CollaborationRoomIdentity,
   limits: RoomLogLimits
-): Promise<{ document: Y.Doc; log: RoomLog; savedBytes: number; folds: boolean }> {
+): Promise<{ document: RoomDocument; log: RoomLog; folds: boolean }> {
   const saved = await store.load(room)
-  const document = new Y.Doc()
-  if (saved.snapshot) Y.applyUpdate(document, saved.snapshot)
-  for (const update of saved.updates) Y.applyUpdate(document, update)
+  const document = openRoomDocument(saved.snapshot, saved.updates)
 
   /** Updates since the last save, which the next one logs. */
   let pending: Uint8Array[] = []
-  document.on('update', (update: Uint8Array) => pending.push(update))
+  document.onUpdate((update) => pending.push(update))
   /** The last sequence a save may have written: an append that failed may still have landed. */
   let sequence = saved.sequence
   let loggedCount = saved.updates.length
@@ -61,7 +60,7 @@ export async function openRoomLog(
     const batch = pending
     pending = []
     if (compact) {
-      await store.compact(room, sequence, Y.encodeStateAsUpdate(document))
+      await store.compact(room, sequence, document.fold())
       loggedCount = 0
       loggedBytes = 0
       compactNext = false
@@ -83,8 +82,5 @@ export async function openRoomLog(
       return run
     }
   }
-  const savedBytes =
-    (saved.snapshot?.byteLength ?? 0) +
-    saved.updates.reduce((total, update) => total + update.byteLength, 0)
-  return { document, log, savedBytes, folds }
+  return { document, log, folds }
 }

@@ -1,7 +1,6 @@
 import {
   COLLAB_ACTIONS,
   decodeRoomUpdate,
-  encodeSyncReply,
   RELAY_CLOSE,
   RELAY_SERVER_PEER,
   relayServerMessages,
@@ -10,20 +9,20 @@ import {
 import * as Y from 'yjs'
 
 import type { RelayPeer, RelaySocket } from './connection'
+import type { RoomDocument } from './document'
 import type { RoomLog } from './log'
 import type { CollaborationRoomIdentity } from './persistence'
 
 /**
- * A room's document and the log its saves go to, loaded when a message first needs them, with an
- * upper bound on the document's size: what was saved plus every update since. The bound is
- * measured again only once it reaches `maximumRoomBytes` after something was deleted, since only
- * a deletion can leave the document smaller than the bound.
+ * A room's document and the log its saves go to, loaded when a message first needs them. The
+ * document knows an upper bound on its size: what was saved plus every update since. The bound is
+ * measured again, by folding the document, only once it reaches `maximumRoomBytes` after something
+ * changed.
  */
 export type RoomContent = {
-  document: Y.Doc
+  document: RoomDocument
   log: RoomLog
-  bytes: number
-  deletedSinceMeasure: boolean
+  grownSinceMeasure: boolean
 }
 
 export type Room = {
@@ -65,32 +64,21 @@ export function needsDocument(namespace: string, target: string | null): boolean
   return target === RELAY_SERVER_PEER && namespace === COLLAB_ACTIONS.syncStep1
 }
 
-/** Whether `update` adds nothing and deletes only content `document` already holds. */
-function deletesOnlyKnown(document: Y.Doc, update: Uint8Array): boolean {
-  const { from, to } = Y.parseUpdateMetaV2(update)
-  if (![...to].every(([client, clock]) => from.get(client) === clock)) return false
-  const { ds } = Y.decodeUpdateV2(update)
-  for (const [client, deletions] of ds.clients) {
-    const held = Y.getState(document.store, client)
-    if (deletions.some((deletion) => deletion.clock + deletion.len > held)) return false
-  }
-  return true
-}
-
 /**
  * Whether the room's document stays within `limit` after `update`. An update that only deletes
  * what the room holds shrinks it, so it always fits; one that deletes what the room has not
  * received waits in the document, so it counts like any other. Otherwise the bound grows by the
- * update; past the limit, the document is measured only if a deletion may have shrunk it since
- * the last measure, so edits near the limit never encode the whole document each time.
+ * update; past the limit, the document is folded only if it changed since the last time, so edits
+ * refused near the limit never fold the whole document each time.
  */
 function fits(content: RoomContent, update: Uint8Array, limit: number): boolean {
-  if (deletesOnlyKnown(content.document, update)) return true
-  if (content.bytes + update.byteLength <= limit) return true
-  if (!content.deletedSinceMeasure) return false
-  content.bytes = Y.encodeStateAsUpdateV2(content.document).byteLength
-  content.deletedSinceMeasure = false
-  return content.bytes + update.byteLength <= limit
+  const { document } = content
+  if (document.onlyDeletesKnown(update)) return true
+  if (document.bytes + update.byteLength <= limit) return true
+  if (!content.grownSinceMeasure) return false
+  document.fold()
+  content.grownSinceMeasure = false
+  return document.bytes + update.byteLength <= limit
 }
 
 /**
@@ -105,18 +93,17 @@ export function applyToRoom(
   payload: Uint8Array,
   limit: number
 ): boolean {
-  const { document } = content
   try {
-    const update = decodeRoomUpdate(payload, {
+    const sent = decodeRoomUpdate(payload, {
       limit,
       compressed: namespace === COLLAB_ACTIONS.syncReply
     })
+    const update = sent && Y.convertUpdateFormatV2ToV1(sent)
     if (!update || !fits(content, update, limit)) {
       peer.socket.close(RELAY_CLOSE.messageTooLarge, 'Collaboration update is too large')
       return false
     }
-    Y.applyUpdateV2(document, update, peer.id)
-    content.bytes += update.byteLength
+    content.document.apply(update)
     return true
   } catch {
     peer.socket.close(RELAY_CLOSE.protocol, 'Malformed document update')
@@ -138,7 +125,7 @@ export function answerAsServer(
   if (namespace === COLLAB_ACTIONS.syncStep1) {
     let reply: Uint8Array
     try {
-      reply = encodeSyncReply(content.document, payload)
+      reply = content.document.reply(payload)
     } catch {
       peer.socket.close(RELAY_CLOSE.protocol, 'Malformed state vector')
       return
