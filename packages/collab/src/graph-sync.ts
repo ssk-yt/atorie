@@ -21,6 +21,7 @@ import {
   applySharedTree,
   createLocalEdit,
   createSharedTree,
+  dropLoadedLayers,
   isLocalEditEmpty,
   keepSharedLayers,
   mergeLocalEdit,
@@ -92,6 +93,20 @@ export function bindCollabGraphEvents({
     update(edit)
   }
 
+  /** Whether the graph is taking what its file holds, or laying that out, rather than an edit. */
+  const isLoading = () =>
+    editor.graph.isApplyingImportedState || editor.graph.isApplyingDerivedLayout
+
+  /** Records a layer loading or an edit changed; an edit counts whichever of them came first. */
+  function recordLayer(id: string, update: (pending: LocalEdit) => void) {
+    const loading = isLoading()
+    record((pending) => {
+      if (!loading) pending.loaded.delete(id)
+      else if (!pending.changed.has(id) && !pending.placed.has(id)) pending.loaded.add(id)
+      update(pending)
+    })
+  }
+
   function flush() {
     const pending = edit
     edit = createLocalEdit()
@@ -100,7 +115,7 @@ export function bindCollabGraphEvents({
 
   const unbinds = [
     editor.onEditorEvent('node:updated', (id, changes) =>
-      record((pending) => {
+      recordLayer(id, (pending) => {
         // A direct parentId write, as a checkpoint restore makes, syncs as a move when it
         // differs from the shared tree; a childIds write re-keys the children out of order.
         pending.changed.add(id)
@@ -108,25 +123,28 @@ export function bindCollabGraphEvents({
       })
     ),
     editor.onEditorEvent('node:created', (node) =>
-      record((pending) => {
+      recordLayer(node.id, (pending) => {
         pending.changed.add(node.id)
         pending.placed.add(node.id)
       })
     ),
     editor.onEditorEvent('node:reparented', (nodeId, oldParentId) =>
-      record((pending) => {
+      recordLayer(nodeId, (pending) => {
         pending.changed.add(nodeId)
         pending.placed.add(nodeId)
         if (oldParentId) pending.previousParents.add(oldParentId)
       })
     ),
     editor.onEditorEvent('node:reordered', (nodeId, _parentId, _index, previousParentId) =>
-      record((pending) => {
+      recordLayer(nodeId, (pending) => {
         pending.placed.add(nodeId)
         if (previousParentId) pending.previousParents.add(previousParentId)
       })
     ),
-    editor.onEditorEvent('node:deleted', (id) => record((pending) => pending.deleted.add(id)))
+    editor.onEditorEvent('node:deleted', (id) => {
+      // A load that is undone takes back its own layers, not the room's.
+      if (!isLoading()) record((pending) => pending.deleted.add(id))
+    })
   ]
   return () => {
     // An edit made just before leaving still reaches the room.
@@ -234,6 +252,7 @@ export function createYjsGraphSync({
     const ynodes = getYnodes()
     if (!ydoc || !ynodes) return
     const tree = sharedTreeOf(ydoc)
+    dropLoadedLayers(edit, (id) => tree.rootId !== null && !ynodes.has(id))
     if (tree.rootId === null) mergeLocalEdit(heldBack, edit)
     setSuppressYjsEvents(true)
     try {

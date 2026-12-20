@@ -32,6 +32,11 @@ export interface LocalEdit {
   /** Parents layers left; displaced layers on their paths are re-recorded. */
   previousParents: Set<string>
   deleted: Set<string>
+  /**
+   * Layers only loading touched, as a page's layers arriving from the opened file and their
+   * layout: what the document already held, which a room that holds the layer does not need.
+   */
+  loaded: Set<string>
 }
 
 export function createLocalEdit(): LocalEdit {
@@ -40,7 +45,8 @@ export function createLocalEdit(): LocalEdit {
     placed: new Set(),
     reordered: new Set(),
     previousParents: new Set(),
-    deleted: new Set()
+    deleted: new Set(),
+    loaded: new Set()
   }
 }
 
@@ -49,6 +55,18 @@ export function mergeLocalEdit(into: LocalEdit, edit: LocalEdit): void {
   for (const key of Object.keys(into) as (keyof LocalEdit)[]) {
     for (const id of edit[key]) into[key].add(id)
   }
+}
+
+/**
+ * Leaves out of an edit the layers it only loaded, except those a room that has its document lacks:
+ * whoever shared it may not have had their page loaded yet. `isMissing` says which those are.
+ */
+export function dropLoadedLayers(edit: LocalEdit, isMissing: (id: string) => boolean): void {
+  for (const id of edit.loaded) {
+    if (isMissing(id)) continue
+    for (const ids of [edit.changed, edit.placed, edit.reordered]) ids.delete(id)
+  }
+  edit.loaded.clear()
 }
 
 export function isLocalEditEmpty(edit: LocalEdit): boolean {
