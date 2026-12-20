@@ -1,6 +1,6 @@
-import { useEventListener } from '@vueuse/core'
+import { useDocumentVisibility, useEventListener } from '@vueuse/core'
 import * as v from 'valibot'
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
 import { BACKOFF, backoffDelay } from '@open-pencil/std/timing'
@@ -18,6 +18,7 @@ import { DATA_HANDLERS } from '@/app/threads/live/data-handlers'
 
 import { connectCompanion, type CompanionClient } from './client'
 import { editorMCP, editorStartsMCP, pairedCompanion, pairWithDesktopCompanion } from './pairing'
+import { findRemoteCompanion, remoteCompanion } from './remote'
 
 /** Where the dev server forwards to the Companion it started (`vite/threads.ts`). */
 const DEV_COMPANION_PATH = '/__threads'
@@ -39,10 +40,11 @@ export interface CompanionRuntime {
   /** Counts connections made, so what listens on one can tell a new one came (03 §2.1). */
   connections: number
   /**
-   * Where threads run: on this computer, with a Companion paired with this browser, or beside the
-   * server the editor is opened from. Null until a Companion answers.
+   * Where threads run: on this computer, with a Companion paired with this browser, beside the
+   * server the editor is opened from, or on another machine of the person's. Null until a
+   * Companion answers.
    */
-  place: 'own' | 'server' | null
+  place: Endpoint['at'] | null
   /**
    * The MCP server the Companion serves, which this editor joins for its agents to edit through
    * (`bridge.ts`): an editor opened from the web has none of its own. Null when it has, or the
@@ -61,6 +63,10 @@ export const companionRuntime = reactive<CompanionRuntime>({
   bridge: null
 })
 
+/** Why the account's Companion on another machine does not answer, and what helps. */
+export const REMOTE_UNREACHED =
+  'この端末を Tailscale につなぐと、ここからエージェントに指示を送れます'
+
 let client: CompanionClient | null = null
 /** Who this page said it was in its hello, to say it again when asking what changed. */
 let helloIdentity: { peerId: string; userName: string } | null = null
@@ -70,6 +76,23 @@ let watchingFocus = false
 /** Failed tries since the last connection, for how long the next waits. */
 let attempts = 0
 let retry: ReturnType<typeof setTimeout> | null = null
+let watchingReturn = false
+
+/**
+ * A phone stops the page while it is locked, and the connection with it: coming back, the page
+ * connects at once rather than at the next try, up to half a minute later.
+ */
+function connectOnReturn(identity: { peerId: string; userName: string }) {
+  if (watchingReturn) return
+  watchingReturn = true
+  watch(useDocumentVisibility(), (visibility) => {
+    if (visibility !== 'visible' || !retry) return
+    clearTimeout(retry)
+    retry = null
+    attempts = 0
+    void startCompanion(identity)
+  })
+}
 
 /**
  * Tries again after a lost or failed connection, waiting longer each time (03 §2.1: the app
@@ -91,19 +114,26 @@ function reconnectLater(identity: { peerId: string; userName: string }) {
 const DEV_TOKEN: string | null =
   typeof __ATORIE_THREADS_TOKEN__ === 'string' ? __ATORIE_THREADS_TOKEN__ : null
 
+/** `remote`: on another machine of the person's, reached over their tailnet (`remote.ts`). */
+type Endpoint = { url: string; token: string; at: 'own' | 'server' | 'remote' }
+
 /**
- * The Companion this page can reach, or null when none was started for it: one paired on this
- * machine first (`pairing.ts`), else the one the dev server started.
+ * The Companion this page can reach, or null when there is none for it: one paired on this
+ * machine first (`pairing.ts`), else the one the dev server started, else the account's own on
+ * another machine.
  */
-function companionEndpoint(): { url: string; token: string; own: boolean } | null {
+async function companionEndpoint(): Promise<Endpoint | null> {
   const paired = pairedCompanion()
-  if (paired) return { url: `ws://127.0.0.1:${paired.port}`, token: paired.token, own: true }
-  if (DEV_TOKEN === null) return null
+  if (paired) return { url: `ws://127.0.0.1:${paired.port}`, token: paired.token, at: 'own' }
+  if (DEV_TOKEN === null) {
+    const remote = await findRemoteCompanion()
+    return remote && { ...remote, at: 'remote' }
+  }
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   return {
     url: `${scheme}://${location.host}${DEV_COMPANION_PATH}`,
     token: DEV_TOKEN,
-    own: false
+    at: 'server'
   }
 }
 
@@ -119,6 +149,14 @@ export function companionMissing(): boolean {
 }
 
 /**
+ * Whether this page can direct agents at all, and so shows where to write to them: one with a
+ * Companion of its own, connected or not, or one that has reached the account's on another machine.
+ */
+export function directsAgents(): boolean {
+  return companionConfigured() || remoteCompanion.reached
+}
+
+/**
  * Connects to the Companion once and says hello (03 §2.4 `companion.hello`). Safe to call more
  * than once: later calls return the same connection.
  */
@@ -130,7 +168,7 @@ export async function startCompanion(identity: {
   if (companionRuntime.status === 'connecting') return null
   companionRuntime.status = 'connecting'
   await pairWithDesktopCompanion()
-  const endpoint = companionEndpoint()
+  const endpoint = await companionEndpoint()
   if (!endpoint) {
     companionRuntime.status = 'none'
     companionRuntime.reason = 'この PC の Companion とまだつないでいません'
@@ -146,9 +184,7 @@ export async function startCompanion(identity: {
         client = null
         companionRuntime.bridge = null
         companionRuntime.status = 'unavailable'
-        companionRuntime.reason = endpoint.own
-          ? 'このパソコンの Companion との接続が切れました。atorie-companion が動いているか確かめてください'
-          : 'Companion との接続が切れました'
+        companionRuntime.reason = LOST_REASON[endpoint.at]
         reconnectLater(identity)
       },
       DATA_HANDLERS
@@ -159,17 +195,18 @@ export async function startCompanion(identity: {
     helloIdentity = identity
     // A Companion on this machine edits through the editor's own MCP server, wherever it is; an
     // editor without one, opened from the web, joins the one the Companion serves.
-    const bridge =
-      endpoint.own && !editorStartsMCP() ? (companionRuntime.hello.bridge ?? null) : null
-    const mcp = endpoint.own && !bridge ? editorMCP() : null
+    const bridge = editorStartsMCP() ? null : (companionRuntime.hello.bridge ?? null)
+    const mcp = endpoint.at === 'own' && !bridge ? editorMCP() : null
     if (bridge) await connected.request('companion.useBridge', {})
     else if (mcp) await connected.request('companion.useEditor', mcp)
     companionRuntime.bridge = bridge
     companionRuntime.status = 'connected'
     companionRuntime.reason = null
-    companionRuntime.place = endpoint.own ? 'own' : 'server'
+    companionRuntime.place = endpoint.at
+    if (endpoint.at === 'remote') remoteCompanion.reached = true
     client = connected
     attempts = 0
+    if (endpoint.at === 'remote') connectOnReturn(identity)
     companionRuntime.connections += 1
     watchFocus()
     return connected
@@ -177,10 +214,17 @@ export async function startCompanion(identity: {
     const mismatch = error instanceof RPCError && error.code === RPC_ERROR.protocolMismatch
     companionRuntime.status = mismatch ? 'mismatch' : 'unavailable'
     const detail = errorMessage(error)
-    companionRuntime.reason = failureReason(mismatch, endpoint.own, detail)
+    companionRuntime.reason = failureReason(mismatch, endpoint.at, detail)
     reconnectLater(identity)
+    if (endpoint.at === 'remote') connectOnReturn(identity)
     return null
   }
+}
+
+const LOST_REASON: Record<Endpoint['at'], string> = {
+  own: 'このパソコンの Companion との接続が切れました。atorie-companion が動いているか確かめてください',
+  server: 'Companion との接続が切れました',
+  remote: REMOTE_UNREACHED
 }
 
 function helloParams(identity: { peerId: string; userName: string }) {
@@ -228,9 +272,10 @@ function watchFocus() {
 }
 
 /** Why connecting failed, as the status's hover text says it. */
-function failureReason(mismatch: boolean, own: boolean, detail: string): string {
+function failureReason(mismatch: boolean, at: Endpoint['at'], detail: string): string {
   if (mismatch) return 'アプリと Companion の版が合いません'
-  if (own)
+  if (at === 'remote') return REMOTE_UNREACHED
+  if (at === 'own')
     return `このパソコンの Companion に繋がりません。atorie-companion を起動してください(${detail})`
   return detail
 }

@@ -36,6 +36,8 @@ export interface CompanionServerOptions {
   methods: ReadonlyMap<string, MethodHandler>
   /** 0 picks a free port. */
   port?: number
+  /** How long a tab may take to answer a request; a phone on a slow line takes longer. */
+  requestMs?: number
   onConnect?: (connection: Connection) => void
   onDisconnect?: (connection: Connection) => void
 }
@@ -166,7 +168,7 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
                 const timer = setTimeout(() => {
                   waiting.delete(id)
                   reject(new Error(`The app did not answer ${method}`))
-                }, DEADLINE_MS.request)
+                }, options.requestMs ?? DEADLINE_MS.request)
                 waiting.set(id, { resolve, reject, timer, socketId: socket.data.id })
                 send(socket, { jsonrpc: '2.0', id, method, params })
               })

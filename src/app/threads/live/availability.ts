@@ -1,5 +1,11 @@
 import type { EditorStore } from '@/app/editor/active-store'
-import { companionMissing, companionRuntime } from '@/app/threads/companion/runtime'
+import { remoteCompanion } from '@/app/threads/companion/remote'
+import {
+  companionMissing,
+  companionRuntime,
+  directsAgents,
+  REMOTE_UNREACHED
+} from '@/app/threads/companion/runtime'
 
 /*
  * Whether this machine can run a thread now, and if not why, in words (03 §2.1, §2.3). Threads
@@ -25,6 +31,16 @@ export function sendBlockedReason(store?: Pick<EditorStore, 'state'>): string | 
   return null
 }
 
+/**
+ * What stands where the composer would be on a device that cannot direct agents (fork): how to
+ * reach the account's Companion when it has one, else nothing. Null where the composer shows.
+ */
+export function composerStandIn(): { note: string | null } | null {
+  if (directsAgents()) return null
+  const { status } = companionRuntime
+  return { note: remoteCompanion.known && status === 'unavailable' ? REMOTE_UNREACHED : null }
+}
+
 /** Claude Code's own setup guide, for what the install command does not cover. */
 export const CLAUDE_SETUP_URL = 'https://code.claude.com/docs/en/setup'
 
@@ -41,7 +57,8 @@ export function companionHint(): string | null {
     return 'atorie-companion を起動すると、エディタが開いて、この PC の Companion とつながります'
   const { status } = companionRuntime
   if (status === 'mismatch') return 'アプリを更新すると直ります'
-  if (status === 'unavailable') return '自動でつなぎ直します'
+  if (status === 'unavailable')
+    return remoteCompanion.known ? REMOTE_UNREACHED : '自動でつなぎ直します'
   // A missing or logged-out Claude Code gets its own steps in the panel (`ClaudeSetupSteps`).
   return null
 }

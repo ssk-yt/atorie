@@ -48,6 +48,8 @@
   // The usage page (usage.ts) also reads USAGE_PASSWORD, NEON_API_KEY, NEON_PROJECT_ID,
   // USAGE_CLOUDFLARE_TOKEN (analytics read only) and USAGE_CLOUDFLARE_ACCOUNT_ID. They are optional:
   // without USAGE_PASSWORD there is no page, and a section without its keys says which are missing.
+  // The Companion one account's other devices reach (companion.ts) reads REMOTE_COMPANION_ACCOUNT,
+  // REMOTE_COMPANION_URL and REMOTE_COMPANION_TOKEN, optional too: without them no one has one.
   "secrets": {
     "required": [
       "BETTER_AUTH_SECRET",

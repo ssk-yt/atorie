@@ -12,6 +12,11 @@ import type { TranscriptLine } from '@open-pencil/threads/protocol'
 
 /** The most a frame may hold for a Companion that does not say (`limits.maxFrameBytes`). */
 export const DEFAULT_FRAME_BYTES = 4 * 1024 * 1024
+/**
+ * Past this, only what the CLI goes on from is sent though all of it would fit: it reads nothing
+ * before its last summary, and a phone sends it over a mobile line.
+ */
+const WHOLE_BYTES = 1024 * 1024
 /** Room in a frame for what is around the lines. */
 const FRAME_MARGIN_BYTES = 64 * 1024
 /** What stands for an old tool result that was left out; one no longer than this stays. */
@@ -102,7 +107,7 @@ function withoutResults(line: TranscriptLine): TranscriptLine {
 
 /**
  * The conversation as it goes to the Companion in a frame of at most `maxBytes`: whole when it
- * fits, else from the CLI's last summary; then without the display copies of tool results; then
+ * is short and fits, else from the CLI's last summary; then without the display copies of tool results; then
  * with the oldest tool results left out; and last, from the earliest of the person's messages
  * that fits.
  */
@@ -111,7 +116,7 @@ export function linesToCarry(
   maxBytes = DEFAULT_FRAME_BYTES
 ): TranscriptLine[] {
   const limit = maxBytes - FRAME_MARGIN_BYTES
-  if (bytesOf(lines) <= limit) return lines
+  if (bytesOf(lines) <= Math.min(limit, WHOLE_BYTES)) return lines
   let kept = cutAt(lines, resumesFrom(lines))
   if (bytesOf(kept) <= limit) return kept
   kept = kept.map(withoutDisplayCopy)

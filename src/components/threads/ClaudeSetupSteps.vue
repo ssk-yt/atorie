@@ -16,12 +16,13 @@ const { claude, platform, place, checking } = defineProps<{
   claude: CLIStatus
   platform?: string
   /** Where the Companion runs, as the panel's 実行する場所 row says; that row names the machine. */
-  place: 'own' | 'server'
+  place: 'own' | 'server' | 'remote'
   checking: boolean
 }>()
 const emit = defineEmits<{ recheck: [] }>()
 
-const where = computed(() => (place === 'own' ? 'このパソコンの' : 'サーバーの'))
+const WHERE = { own: 'このパソコンの', server: 'サーバーの', remote: '別のマシンの' } as const
+const where = computed(() => WHERE[place])
 const shell = computed(() => (platform === 'win32' ? 'PowerShell' : 'ターミナル'))
 </script>
 

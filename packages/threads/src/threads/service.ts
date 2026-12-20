@@ -219,6 +219,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     const handle = warm.session.send({ prompt, images })
     active.handle = handle
     const outcome = await handle.done
+    await warm.writing
     await compactIfLong(warm, active, outcome)
     await finish(warm, runId, outcome)
   }

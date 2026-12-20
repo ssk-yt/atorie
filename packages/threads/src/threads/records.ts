@@ -11,6 +11,9 @@ import * as v from 'valibot'
 
 import type { DocumentChannel } from './context'
 
+/** How often a request goes again after the tab that had it left without answering. */
+const MAX_RESENDS = 5
+
 /** What a write removes, and the run it is written for (`run`: only while it holds the lock). */
 export type WriteOptions = { clear?: ThreadClearable[]; run?: string }
 
@@ -34,8 +37,8 @@ export function createRecords(options: {
 
   /**
    * The document's data through whichever tab has it open when asked (03 §2.1): a run outlives
-   * the tab it started from, as when that tab reloads. A request a closing tab never answered
-   * goes once more to the next, and one a tab out of step with the room refused waits until it is
+   * the tab it started from, as when that tab reloads, or a phone is locked and opened again. A
+   * request a closing tab never answered goes to the next, a few times at most, and one a tab out of step with the room refused waits until it is
    * back in step, then goes again, as it carries what it may write (`run`).
    */
   function followingChannel(documentId: string): DocumentChannel {
@@ -47,14 +50,14 @@ export function createRecords(options: {
     }
     return {
       async request(method, params) {
-        let closed = false
+        let resent = 0
         for (;;) {
           try {
             return await (await current()).request(method, params)
           } catch (error) {
             const stepped = error instanceof RPCError && error.code === RPC_ERROR.outOfStep
             if (stepped && options.outOfStep) options.outOfStep(documentId)
-            else if (error instanceof AppClosedError && !closed) closed = true
+            else if (error instanceof AppClosedError && resent < MAX_RESENDS) resent += 1
             else throw error
           }
         }

@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
+import { directsAgents } from '@/app/threads/companion/runtime'
 import { threadsLive } from '@/app/threads/enabled'
 import { threadsRunIn } from '@/app/threads/live/access'
 import { editAgentHere } from '@/app/threads/live/agents'
@@ -46,6 +47,8 @@ import StateMark from './StateMark.vue'
 const store = useEditorStore()
 /** Someone who only views the document reads its threads; its editors direct them (06 §2.0). */
 const readsOnly = computed(() => threadsLive && !threadsRunIn(store))
+/** Starts threads: an editor, on a device with a Companion to run them (fork). */
+const startsThreads = computed(() => !readsOnly.value && (!threadsLive || directsAgents()))
 // Outside the mock, the list follows the open document's threads and the Companion.
 if (threadsLive) useLiveThreads()
 
@@ -327,7 +330,7 @@ async function open(thread: MockThread) {
         >
           <icon-lucide-archive class="size-3.5" aria-hidden="true" /></button
       ></Tip>
-      <Tip v-if="!readsOnly" label="未解決コメントを全部スレッド化"
+      <Tip v-if="startsThreads" label="未解決コメントを全部スレッド化"
         ><button
           aria-label="未解決コメントを全部スレッド化"
           type="button"
@@ -339,7 +342,7 @@ async function open(thread: MockThread) {
           <icon-lucide-play class="size-3.5" aria-hidden="true" /></button
       ></Tip>
       <Tip
-        v-if="!readsOnly"
+        v-if="startsThreads"
         label="新しいスレッド(選択中のレイヤーの横に開く。選択がなければ画面の中央に)"
         ><button
           aria-label="新しいスレッド(選択中のレイヤーの横に開く。選択がなければ画面の中央に)"

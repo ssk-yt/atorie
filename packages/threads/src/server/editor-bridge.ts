@@ -18,6 +18,8 @@ export type EditorMCP = {
   mcp: { url: string; token: string }
   /** What the editor joins. */
   bridge: EditorBridge
+  /** Its port on 127.0.0.1. */
+  port: number
   close: () => Promise<void>
 }
 
@@ -41,6 +43,8 @@ export async function startEditorMCP(options: {
   dataRoot: string
   /** The folder the agents' file tools may read and write. */
   root: string
+  /** Waits this long for an editor that went away, as a locked phone's does, before a call fails. */
+  awayMs?: number
 }): Promise<EditorMCP> {
   const token = randomHex(32)
   // The server reads where it records itself from the environment only.
@@ -51,7 +55,8 @@ export async function startEditorMCP(options: {
     socketPath: join(options.dataRoot, 'mcp', 'mcp.sock'),
     authToken: token,
     corsOrigin: [options.editorOrigin, ...DESKTOP_ORIGINS],
-    mcpRoot: options.root
+    mcpRoot: options.root,
+    appWaitTimeoutMs: options.awayMs
   })
   if (!server.httpPort) {
     await server.close()
@@ -60,6 +65,7 @@ export async function startEditorMCP(options: {
   return {
     mcp: { url: `http://127.0.0.1:${server.httpPort}/mcp`, token },
     bridge: { url: `ws://127.0.0.1:${server.httpPort}`, token },
+    port: server.httpPort,
     close: server.close
   }
 }

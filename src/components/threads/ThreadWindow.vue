@@ -7,6 +7,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
 import { threadsRunIn } from '@/app/threads/live/access'
 import { chooseThreadAgent, waitsForFirstMessage } from '@/app/threads/live/agent-choice'
+import { composerStandIn } from '@/app/threads/live/availability'
 import { placeWindow } from '@/app/threads/live/hints'
 import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
@@ -73,6 +74,8 @@ function toggleCollapsed() {
 const store = useEditorStore()
 /** Someone who only views the document reads its threads; its editors direct them (06 §2.0). */
 const readsOnly = computed(() => threadsLive && !threadsRunIn(store))
+/** On a device with no Companion to direct, as a phone, there is nowhere to write (fork). */
+const standIn = computed(() => (threadsLive ? composerStandIn() : null))
 
 /** Before its first message, the header's avatar chooses the agent the thread starts with. */
 const choosesAgent = computed(() => threadsLive && !readsOnly.value && waitsForFirstMessage(thread))
@@ -487,7 +490,20 @@ function undockAndOpen() {
         </div>
       </div>
 
-      <ThreadComposer v-if="!readsOnly" :thread="thread" :locked="!!locked" :compact="docked" />
+      <ThreadComposer
+        v-if="!readsOnly && !standIn"
+        :thread="thread"
+        :locked="!!locked"
+        :compact="docked"
+      />
+      <p
+        v-else-if="!readsOnly"
+        v-show="standIn?.note"
+        data-test-id="thread-no-companion"
+        class="border-t border-border px-3 py-2 text-2xs text-muted"
+      >
+        {{ standIn?.note }}
+      </p>
       <p
         v-else
         data-test-id="thread-reads-only"

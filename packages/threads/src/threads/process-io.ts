@@ -20,6 +20,8 @@ import type {
 } from '#threads/runners/types'
 import * as v from 'valibot'
 
+import { SECOND_MS } from '@open-pencil/std/timing'
+
 import { offloadEntry } from './blobs'
 import { nodeIdsOf, type documentIO, type DocumentChannel } from './context'
 import { carriedBytes, noticeLine, shareableLines } from './lines'
@@ -28,6 +30,9 @@ import type { Records } from './records'
 
 /** The state reason while a run waits on a permission box; the app words it (05 §4.7). */
 export const PERMISSION_REASON_PREFIX = 'permission: '
+
+/** How long the CLI waits for its lines to be written before it goes on; it drops them at 60 s. */
+const WRITE_WAIT_MS = 30 * SECOND_MS
 
 /** A turn in progress: who asked, what, and where its lines go. */
 export interface Turn {
@@ -80,6 +85,8 @@ export interface Warm {
   turn: Turn | null
   /** Lines the CLI wrote while no turn ran, as it starts: they belong to the next turn. */
   early: SessionEntry[]
+  /** The lines still being written to the shared transcript, in order (`append`). */
+  writing: Promise<void>
   grace: ReturnType<typeof setTimeout> | null
   closed: boolean
 }
@@ -233,6 +240,21 @@ export function createProcessIO(options: {
     }
   }
 
+  /**
+   * Takes lines the CLI wrote, in order. The CLI gives up on lines not taken within a minute and
+   * drops them, so while the tab that writes them is away it is let go on before that, and the
+   * turn ends only once they are written (`Warm.writing`).
+   */
+  function append(warm: Warm, entries: SessionEntry[]): Promise<void> {
+    const write = warm.writing.then(() => written(warm, entries))
+    warm.writing = write.catch((error: unknown) =>
+      log(warm.threadId, `could not share lines: ${String(error)}`)
+    )
+    const waited = Promise.withResolvers<undefined>()
+    const timer = setTimeout(() => waited.resolve(undefined), WRITE_WAIT_MS)
+    return Promise.race([write, waited.promise]).finally(() => clearTimeout(timer))
+  }
+
   /** What a process reports, sent to the tabs as the turn in progress's. */
   function eventsFor(warm: Warm) {
     const { documentId, threadId } = warm
@@ -274,7 +296,7 @@ export function createProcessIO(options: {
     }
   }
 
-  return { recordUsage, noteFallback, permit, written, eventsFor }
+  return { recordUsage, noteFallback, permit, written, append, eventsFor }
 }
 
 /** What the Companion's log says about a thread's processes, to see the grace period work. */

@@ -1,5 +1,6 @@
 import { createCloudflareCloud } from '@open-pencil/cloud/runtime/cloudflare'
 
+import { COMPANION_ROUTE, remoteCompanion, type RemoteCompanionEnv } from './companion'
 import config from './openpencil-cloud.toml'
 import { usagePage, type UsageEnv } from './usage'
 
@@ -53,10 +54,15 @@ export default {
   ...cloud.worker,
   fetch(
     request: Request,
-    env: Record<string, unknown> & UsageEnv & { RELEASES: ReleaseBucket },
+    env: Record<string, unknown> & UsageEnv & RemoteCompanionEnv & { RELEASES: ReleaseBucket },
     context: never
   ) {
     const url = new URL(request.url)
+    if (url.pathname === COMPANION_ROUTE && request.method === 'GET')
+      return remoteCompanion(request, env, async (session) => {
+        const answer = await cloud.worker.fetch?.(session as never, env as never, context)
+        return answer ?? new Response(null, { status: 500 })
+      })
     if (url.pathname === '/usage' && request.method === 'GET')
       return usagePage(request, env, async () => {
         const ready = await cloud.worker.fetch?.(

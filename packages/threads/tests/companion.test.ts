@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { createCompanion } from '#threads/companion'
+import { AppClosedError } from '#threads/protocol/errors'
 import { RUNNER_LOST } from '#threads/protocol/locks'
 import { PROTOCOL_VERSION } from '#threads/protocol/schema'
 import { scriptedRunner } from '#threads/runners/scripted'
@@ -150,6 +151,42 @@ describe('the Companion and its tabs', () => {
     await until(() => app.threads.get(ID)?.state === 'complete')
     expect(app.threads.get(ID)?.runner).toBeUndefined()
     expect(app.lines.get(ID)?.some((line) => line.raw.includes('word11'))).toBe(true)
+    await c.close()
+  })
+
+  test('a run goes on with a phone locked, again and again, before it took the lines', async () => {
+    const app = fakeApp()
+    const { companion: c, join } = companion(app, () => [{ say: 'kept' }])
+    /** A tab that is asked to write lines and leaves without an answer. */
+    const locked = () => {
+      const leaving = Promise.withResolvers<never>()
+      const asked = Promise.withResolvers<undefined>()
+      const base = tab(app)
+      const request: Connection['request'] = (method, params) => {
+        if (method !== 'data.lines.append') return base.request(method, params)
+        asked.resolve(undefined)
+        return leaving.promise
+      }
+      return {
+        tab: { ...base, request },
+        asked: asked.promise,
+        leave: () => leaving.reject(new AppClosedError())
+      }
+    }
+    let phone = locked()
+    await join(phone.tab, 'phone')
+    await c.methods.get('threads.create')?.(createParams, phone.tab)
+    for (let time = 0; time < 3; time++) {
+      await phone.asked
+      c.onDisconnect(phone.tab)
+      phone.leave()
+      phone = locked()
+      if (time < 2) await join(phone.tab, 'phone')
+    }
+    await join(tab(app), 'phone')
+    await until(() => app.threads.get(ID)?.state === 'complete')
+    const said = (app.lines.get(ID) ?? []).filter((line) => line.raw.includes('kept'))
+    expect(said).toHaveLength(1)
     await c.close()
   })
 })

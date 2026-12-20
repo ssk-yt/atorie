@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
+import { remoteCompanion } from '@/app/threads/companion/remote'
 import { claudeReady, companionRuntime } from '@/app/threads/companion/runtime'
 import {
   claudeInstallCommand,
   companionHint,
+  composerStandIn,
   sendBlockedReason
 } from '@/app/threads/live/availability'
 
@@ -17,6 +19,8 @@ const hello = (claude: { found: boolean; loggedIn: boolean }) => ({
 afterEach(() => {
   companionRuntime.status = 'idle'
   companionRuntime.hello = null
+  remoteCompanion.known = false
+  remoteCompanion.reached = false
 })
 
 describe('whether this machine can send now (03 §2.1, §2.3)', () => {
@@ -49,6 +53,23 @@ describe('whether this machine can send now (03 §2.1, §2.3)', () => {
     companionRuntime.status = 'none'
     expect(sendBlockedReason()).toContain('Companion とつないでいない')
     expect(companionHint()).toContain('atorie-companion を起動すると')
+  })
+})
+
+describe('where the composer would be, on a device with no Companion of its own', () => {
+  test('nothing stands, when the account has none elsewhere', () => {
+    companionRuntime.status = 'none'
+    expect(composerStandIn()).toEqual({ note: null })
+  })
+
+  test('how to reach the account’s, until it was reached; then the composer stays', () => {
+    remoteCompanion.known = true
+    companionRuntime.status = 'connecting'
+    expect(composerStandIn()).toEqual({ note: null })
+    companionRuntime.status = 'unavailable'
+    expect(composerStandIn()?.note).toContain('Tailscale')
+    remoteCompanion.reached = true
+    expect(composerStandIn()).toBeNull()
   })
 })
 

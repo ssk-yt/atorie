@@ -25,6 +25,7 @@ export function createCompaction(overBytes = COMPACT_OVER_BYTES) {
     try {
       active.handle = warm.session.send({ prompt: COMPACT_COMMAND, images: [] })
       const { result } = await active.handle.done
+      await warm.writing
       // Not tried after every turn of this process when it does not help.
       warm.compactFailed = result !== 'interrupted' && warm.carried > overBytes
       log(threadId, `summarizing ended: ${result} (${warm.carried} bytes)`)

@@ -91,6 +91,17 @@ describe('what of a conversation goes to the Companion', () => {
     expect(left.map((block) => block.content.length > KB)).toEqual([false, false, true, true])
   })
 
+  test('from the last summary even when it fits, once it is long', () => {
+    const { lines, say, result, summary } = conversation()
+    say('old')
+    for (let index = 0; index < 6; index++) result(200 * KB)
+    summary([])
+    say('new')
+    const carried = linesToCarry(lines, 64 * KB * KB)
+    expect(carried).toHaveLength(2)
+    expect(entries(carried)[0].subtype).toBe('compact_boundary')
+  })
+
   test('from a message of the person’s, when what was said is itself too much', () => {
     const { lines, say, reply } = conversation()
     say('first')

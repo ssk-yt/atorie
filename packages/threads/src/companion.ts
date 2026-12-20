@@ -68,6 +68,8 @@ export interface CompanionOptions {
   lockSettleMs?: number
   /** How long a conversation may grow before its CLI summarizes it, in bytes; tests shorten it. */
   compactOverBytes?: number
+  /** The Claude Code to look at, when it is not the `claude` on the PATH. */
+  executable?: string
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -85,7 +87,10 @@ export function createCompanion(options: CompanionOptions = {}) {
   // Codex is out of scope for now (03 §3.3): it is always reported missing.
   const detectCLIs =
     options.detectCLIs ??
-    (async () => ({ claude: await claudeStatus(), codex: { found: false, loggedIn: false } }))
+    (async () => ({
+      claude: await claudeStatus(options.executable),
+      codex: { found: false, loggedIn: false }
+    }))
   // What the CLIs were when last looked at; a missing or logged-out one is looked at again.
   let clis: Promise<{ claude: CLIStatus; codex: CLIStatus }> | null = null
   const currentCLIs = async () => {

@@ -38,7 +38,7 @@ export function createWarms(deps: {
   options: ThreadServiceOptions
   /** The document's data, through whichever tab has it open when asked. */
   channel(documentId: string): DocumentChannel
-  io: Pick<ProcessIO, 'permit' | 'written' | 'eventsFor'>
+  io: Pick<ProcessIO, 'permit' | 'append' | 'eventsFor'>
   runModel: ReturnType<typeof createModelPicker>['pick']
   skills(): Promise<SkillInfo[]>
   noteLimit(report: RateLimitReport): void
@@ -116,6 +116,7 @@ export function createWarms(deps: {
       carried: carriedBytes(history),
       turn: null,
       early: [],
+      writing: Promise.resolve(),
       grace: null,
       closed: false,
       session: options.runner.open({
@@ -138,7 +139,7 @@ export function createWarms(deps: {
             history.length > 0
               ? Promise.all(sessionEntries(history).map((entry) => restoreEntry(entry, io.blobs)))
               : null,
-          append: (entries) => deps.io.written(warm, entries)
+          append: (entries) => deps.io.append(warm, entries)
         },
         events: {
           delta: (...args) => events.delta(...args),

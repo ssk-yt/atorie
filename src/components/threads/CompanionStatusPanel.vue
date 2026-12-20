@@ -25,7 +25,8 @@ const STATUS_LABEL = {
 /** Where threads run, as `companionRuntime.place` says it. */
 const PLACE_LABEL = {
   own: 'このパソコン',
-  server: 'サーバー'
+  server: 'サーバー',
+  remote: '別のマシン'
 } as const
 
 const checking = ref(false)
