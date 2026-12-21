@@ -4,13 +4,10 @@ name: Fork desktop build
 # overlay (`desktop/tauri.atorie.conf.json`): an NSIS installer for Windows and an app bundle for
 # Apple silicon Macs, kept as the run's artifacts. Nothing is signed or published here: the update
 # key stays on the machine that publishes (`tools/dev/atorie-desktop/release.sh <run id>`), as the
-# Companion's does. Run by hand, or by pushing to `desktop-build` (a hand-run workflow must be on
-# the default branch first; `git push origin HEAD:desktop-build` builds Windows from any commit).
-# On this private repository a Windows minute counts twice and a macOS minute ten times.
+# Companion's does. Run by hand from `main`: `gh workflow run fork-desktop.yml --ref main`
+# (add `-f platforms=mac` or `both` for the Mac build).
 
 on:
-  push:
-    branches: [desktop-build]
   workflow_dispatch:
     inputs:
       platforms:

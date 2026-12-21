@@ -1,23 +1,25 @@
 #!/bin/bash
-# The fork's checks on this PC, in place of GitHub's, whose minutes are limited (docs/dev-machine.md
-# §6). Checks what changed since `base` (by default what is on GitHub's `threads`), committed or
+# The fork's checks on this PC (docs/dev-machine.md §6), beside GitHub's, which run on every push
+# to `main`. Checks what changed since `base` (by default what is on GitHub's `main`), committed or
 # not: one step at a time, each under a memory limit of its own, so a step that needs too much is
 # stopped alone rather than the PC running out.
 #
-#   tools/dev/local-ci/run.sh [base] [--all] [--no-browser]
+#   tools/dev/local-ci/run.sh [base] [--quick] [--all] [--no-browser]
 #
-# --all runs every package's unit tests whatever changed. What only GitHub can check, the whole
-# repository's lint and types, takes `git push origin threads:ci`.
+# --quick stops after formatting and the changed files' lint, the check before a push. --all runs
+# every package's unit tests whatever changed. The whole repository's lint and types are GitHub's.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 export PATH="$HOME/.bun/bin:$HOME/.local/share/mise/installs/node/22/bin:$PATH"
 
-base=origin/threads
+base=origin/main
 all=
+quick=
 browser=1
 for arg in "$@"; do
   case "$arg" in
     --all) all=1 ;;
+    --quick) quick=1 ;;
     --no-browser) browser= ;;
     -*) echo "Unknown option: $arg" >&2; exit 2 ;;
     *) base="$arg" ;;
@@ -65,6 +67,8 @@ step() {
 step 'format' 1000 bunx oxfmt --check .
 step 'lint of the changed files' 2500 bun tools/checks/fork-lint/src/index.ts --changed "$base"
 has '\.vue$' && step 'Vue templates' 1500 bun tools/checks/fork-lint/src/compile-vue.ts
+# --quick: nothing below matches when nothing counts as changed.
+[ -z "$quick" ] || { all=; touched=; }
 
 if [ -n "$all" ] || has '^(packages/threads|tools/checks/fork-lint)/'; then
   step 'Companion types' 1500 bunx tsc --noEmit -p packages/threads/tsconfig.json
