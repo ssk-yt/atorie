@@ -7,7 +7,7 @@
 #   tools/dev/atorie-stable/run.sh [commit]
 set -euo pipefail
 stable="${ATORIE_STABLE:-$HOME/Dev/openfigma-stable}"
-host="${ATORIE_STABLE_HOST:-host.example.ts.net}"
+host="${ATORIE_STABLE_HOST:-$("$(dirname "$0")/../tailnet-host.sh")}"
 port="$(portfor openfigma 2)"
 log="${XDG_STATE_HOME:-$HOME/.local/state}/atorie-stable.log"
 export PATH="$HOME/.bun/bin:$PATH"

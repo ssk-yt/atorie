@@ -23,6 +23,9 @@ cd "$here"
 [ -f site/index.html ] || ./site.sh
 envsubst < s3.json.template > s3.json
 chmod 600 s3.json
+# The server's settings, with this machine's tailnet name filled in; never committed either.
+TAILNET_HOST="$(../tailnet-host.sh)" envsubst '$TAILNET_HOST' \
+  < atorie-clouddev.toml.template > atorie-clouddev.toml
 docker compose --env-file "$env_file" up -d --wait postgres seaweedfs mailpit
 docker compose --env-file "$env_file" run --rm bucket >/dev/null
 mkdir -p "$(dirname "$log")"

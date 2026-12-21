@@ -1,14 +1,14 @@
-# Settings for the Cloud this fork develops against (up.sh): this machine's addresses, open email
-# sign-up, mail captured by Mailpit. Trusted origins are the two development editors that stand
-# for two people (docs/07 §10) and the test server.
+# Settings for this fork's Cloud (compose.yml): the tailnet address, open email sign-up, mail
+# captured by Mailpit.
+# up.sh writes openfigma-cloud.toml from this, with this machine's tailnet name for ${TAILNET_HOST}.
 # openpencil-cloud.example.toml documents every setting.
 schema_version = 2
 
 [deployment]
 mode = "self-hosted"
-public_url = "http://127.0.0.1:21736"
+public_url = "https://${TAILNET_HOST}:28496"
 # The stable editor (28492) and the development one (28490) connect as editors at other addresses.
-trusted_origins = ["http://127.0.0.1:28490", "https://host.example.ts.net:28490", "http://127.0.0.1:21731", "http://localhost:1430"]
+trusted_origins = ["https://${TAILNET_HOST}:28492", "https://${TAILNET_HOST}:28490"]
 indexing = "deny"
 local_editor = true
 
@@ -42,7 +42,7 @@ headers = []
 addresses = []
 
 [object_storage]
-endpoint = "http://127.0.0.1:21737"
+endpoint = "https://${TAILNET_HOST}:28497"
 region = "us-east-1"
 bucket = "openpencil"
 force_path_style = true
@@ -59,11 +59,11 @@ purge_grace_days = 7
 
 [email]
 transport = "smtp"
-from = "Atorie dev Cloud <cloud@localhost>"
+from = "Atorie Cloud <cloud@localhost>"
 
 [email.smtp]
 host = "127.0.0.1"
-port = 21733
+port = 28493
 secure = false
 
 [workers.email]

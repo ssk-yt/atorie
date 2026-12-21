@@ -4,7 +4,7 @@ Upstream's published Cloud server on this machine, serving this fork's editor, r
 designs to view and comment on (`docs/07-implementation-plan.md` §6, 3-1).
 
 - `./up.sh` starts it and publishes two tailnet HTTPS ports: the server at
-  `https://host.example.ts.net:28496`, and the object store browsers upload to at `:28497`.
+  `https://<machine>.<tailnet>.ts.net:28496`, and the object store browsers upload to at `:28497`.
   The first run writes the secrets to `~/.config/atorie/cloud.env`.
 - `./site.sh` builds this fork's editor (`bun run build:cloud`) into `./site`, which the server
   serves in place of the image's own: a share link opens in this fork's editor, where a viewer

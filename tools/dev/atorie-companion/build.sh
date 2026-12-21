@@ -29,7 +29,7 @@ if [ "${1:-}" = "cloud" ]; then
 fi
 
 stable="${ATORIE_STABLE:-$HOME/Dev/openfigma-stable}"
-host="${ATORIE_STABLE_HOST:-host.example.ts.net}"
+host="${ATORIE_STABLE_HOST:-$("$repo/tools/dev/tailnet-host.sh")}"
 editor="https://$host:$(portfor openfigma 2)"
 out="$stable/public/downloads"
 mkdir -p "$out"
