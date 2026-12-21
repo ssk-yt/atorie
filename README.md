@@ -1,3 +1,5 @@
+> **Atorie** is a fork of [OpenPencil](https://github.com/open-pencil/open-pencil) with changes of its own: threads of agents on the canvas, its own Cloud deployment, and its own desktop build. It is not affiliated with the OpenPencil project. Below is OpenPencil's README as upstream has it. Its licenses apply unchanged (see [License](#license)), and this fork has modified files under both the MIT and the Apache-2.0 paths that `REUSE.toml` lists.
+
 # OpenPencil
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
