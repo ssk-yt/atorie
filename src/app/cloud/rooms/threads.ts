@@ -23,7 +23,7 @@ import { cloudShareTarget } from '../sharing/document'
 import { shareLinkClient, type CloudShareLink } from '../sharing/link'
 import { shareLinkInput, viewerLostThreads } from '../sharing/threads'
 import { cloudThreadBlobs, sharedCloudThreadBlobs } from './images'
-import { cloudRelayTransport } from './live'
+import { cloudRelayTransport } from './relay'
 import { onceOnServer } from './upload'
 
 /**

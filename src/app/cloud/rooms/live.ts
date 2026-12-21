@@ -2,18 +2,13 @@ import { isEqual } from 'es-toolkit'
 import * as v from 'valibot'
 import { effectScope, onScopeDispose, shallowRef, watch } from 'vue'
 
-import {
-  cloudPresenceSchema,
-  RELAY_SERVER_PEER,
-  type CollaborationTicket
-} from '@open-pencil/cloud/contract'
+import { cloudPresenceSchema, RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
 import { minOf } from '@open-pencil/std/arrays'
 
 import type { RoomImageStore } from '@/app/collab/images'
 import { leaveRoom, openDocumentRoom, roomForStore } from '@/app/collab/rooms'
 import type { RoomIdentity, RoomSession } from '@/app/collab/session'
 import type { JoinCollabRoom } from '@/app/collab/transport'
-import { createCloudRelayJoin } from '@/app/collab/transport/cloud'
 import type { EditorStore } from '@/app/editor/session'
 import { createStorageAdapter } from '@/app/integrations/storage'
 import { getLocalCanvasStore } from '@/app/storage/local-store'
@@ -33,6 +28,7 @@ import { cloudShareTarget } from '../sharing/document'
 import { versionsChanged } from '../versions/history'
 import { accountRoomIdentity } from './identity'
 import { cloudRoomImages } from './images'
+import { cloudRelayTransport } from './relay'
 import { onceOnServer, shareRoomUploads, uploadStoredDocument } from './upload'
 
 /** Each Cloud tab's permission in its room, for the status beside the name. */
@@ -47,6 +43,8 @@ export const cloudRoomsRefused = shallowRef<ReadonlySet<EditorStore>>(new Set())
 /** Fork (docs/07 §9.1): refused tabs whose document outgrew its room, which no rejoin changes. */
 export const cloudRoomsTooLarge = shallowRef<ReadonlySet<EditorStore>>(new Set())
 const starting = new WeakSet<EditorStore>()
+/** Tabs taking their document again after a restore, which the new room must not start from. */
+const reloading = new WeakSet<EditorStore>()
 
 function setPermission(store: EditorStore, permission: 'edit' | 'view' | null) {
   const next = new Map(cloudRoomPermissions.value)
@@ -300,47 +298,6 @@ export function openCloudDocumentRoom(
   }
 }
 
-/**
- * The relay connection for a room, presenting the ticket just issued first and a fresh one from
- * `next` before each expires.
- */
-/**
- * Whether a refreshed ticket keeps the tab in the room it joined as it joined it. A restore
- * moves the document to a new room, and access that changed, as when the owner fills or frees
- * their storage, needs the room joined again with it; either ends this one.
- */
-export function keepsRoom(
-  first: Pick<CollaborationTicket, 'roomId' | 'permission' | 'readOnly'>,
-  next: Pick<CollaborationTicket, 'roomId' | 'permission' | 'readOnly'>
-): boolean {
-  return (
-    next.roomId === first.roomId &&
-    next.permission === first.permission &&
-    next.readOnly === first.readOnly
-  )
-}
-
-export function cloudRelayTransport(
-  url: string,
-  first: CollaborationTicket,
-  next: () => Promise<CollaborationTicket>,
-  events: { onRestored?: () => void; onRefused?: (refusal: { tooLarge: boolean }) => void } = {}
-): JoinCollabRoom {
-  let unused: CollaborationTicket | null = first
-  return createCloudRelayJoin({
-    url,
-    async ticket() {
-      const ticket = unused ?? (await next())
-      unused = null
-      if (!keepsRoom(first, ticket)) return null
-      return { token: ticket.token, expiresAt: ticket.expiresAt }
-    },
-    onRestored: events.onRestored,
-    onRefused: events.onRefused,
-    heartbeat: first.relayHeartbeat
-  })
-}
-
 type LiveRoom = Pick<ReturnType<typeof openCloudDocumentRoom>, 'stop' | 'upload'>
 
 /**
@@ -441,6 +398,7 @@ export async function startCloudRoom(store: EditorStore): Promise<void> {
     !isCloudBinding(binding) ||
     roomForStore(store) ||
     starting.has(store) ||
+    reloading.has(store) ||
     cloudRoomsRefused.value.has(store)
   ) {
     return
@@ -460,8 +418,9 @@ export async function startCloudRoom(store: EditorStore): Promise<void> {
       () => target.client.getCollaborationTicket(binding.documentId),
       closed.signal
     )
-    // The document may have moved, or its tab closed, while the ticket was on its way.
-    const current = store.getStorageBinding() === binding && getTabForStore(store)
+    // The document may have moved or been restored, or its tab closed, while the ticket came.
+    const current =
+      store.getStorageBinding() === binding && getTabForStore(store) && !reloading.has(store)
     if (first.provider !== 'relay' || !first.serverURL || !current) return
     const nextTicket = () => target.client.getCollaborationTicket(binding.documentId)
     const restart = () => void restartCloudRoom(store)
@@ -560,15 +519,18 @@ export async function restartCloudRoom(store: EditorStore): Promise<void> {
   const binding = store.getStorageBinding()
   if (!binding || restarting.has(store)) return
   restarting.add(store)
+  reloading.add(store)
   try {
     leaveCloudRoom(store)
     // The tab shows what it downloaded: another tab of the document may still write the local copy.
     await reloadStorageDocumentInTab(store, await adoptStoredVersion(binding.documentId))
+    reloading.delete(store)
     // The restore is in the history now; the old room closed before it could say so.
     versionsChanged(store)
     await startCloudRoom(store)
   } finally {
     restarting.delete(store)
+    reloading.delete(store)
   }
 }
 

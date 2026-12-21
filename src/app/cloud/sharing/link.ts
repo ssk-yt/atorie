@@ -22,13 +22,8 @@ import { IS_BROWSER } from '@/constants'
 
 import { cloudShareLinkTabs, rememberShareLinkTab } from '../reports/tabs'
 import { sharedCloudRoomImages } from '../rooms/images'
-import {
-  cloudRelayTransport,
-  leaveCloudRoom,
-  leaveRefusedRoom,
-  openCloudDocumentRoom,
-  stopWithTab
-} from '../rooms/live'
+import { leaveCloudRoom, leaveRefusedRoom, openCloudDocumentRoom, stopWithTab } from '../rooms/live'
+import { cloudRelayTransport } from '../rooms/relay'
 import { normalizeCloudServerURL } from '../servers/address'
 import { cloudServers } from '../servers/store'
 import { cloudFetch, cloudServerFetch, discoverCloudServer } from '../sessions/connection'

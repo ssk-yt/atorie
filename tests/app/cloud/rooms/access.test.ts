@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { keepsRoom } from '@/app/cloud/rooms/live'
+import { keepsRoom } from '@/app/cloud/rooms/relay'
 
 const joined = { roomId: 'cloud:doc:0', permission: 'edit' as const, readOnly: undefined }
 
