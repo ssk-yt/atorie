@@ -106,3 +106,6 @@ packages/html-engine/wasm/
 
 # The release .deb a snap is packed from (packaging/snap/snapcraft.yaml)
 /packaging/snap/*.deb
+
+# The fork's design notes live in their own private repository (atorie-notes), cloned here.
+/docs/
