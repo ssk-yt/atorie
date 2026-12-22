@@ -78,6 +78,15 @@ fn companion_listening() -> bool {
     TcpListener::bind((Ipv4Addr::LOCALHOST, COMPANION_PORT)).is_err()
 }
 
+/// Whether this build carries a Companion, which lies beside the app without the target's name.
+pub fn carries_companion() -> bool {
+    let name = format!("{CARRIED_COMPANION}{}", std::env::consts::EXE_SUFFIX);
+    std::env::current_exe()
+        .ok()
+        .and_then(|app| app.parent().map(|folder| folder.join(name).is_file()))
+        .unwrap_or(false)
+}
+
 /// Starts the Companion the app carries, unless one listens already or the build carries none.
 pub fn start_carried<R: Runtime>(app: &AppHandle<R>) {
     if companion_listening() {

@@ -31,6 +31,7 @@ import AppCopyField from '@/components/ui/input/AppCopyField.vue'
 import AppSwitch from '@/components/ui/toggle/AppSwitch.vue'
 import { DESKTOP_DOWNLOAD_URL, MCP_SERVER_DOCS_URL } from '@/constants'
 
+import ClaudeCodeAccess from './ClaudeCodeAccess.vue'
 import MCPFailureAlert from './MCPFailureAlert.vue'
 
 const automation = useAutomationMessages()
@@ -90,6 +91,8 @@ const serverSetup = useMCPServerSetup(() =>
         {{ mcpRuntime.externallyManaged ? automation.externallyManaged : automation.restart }}
       </AppButton>
     </template>
+    <!-- Fork: wherever the Companion is, with or without a server of the app's own -->
+    <ClaudeCodeAccess />
     <AppAlert v-if="!available" :heading="automation.localServerDesktopOnly">
       <template #actions>
         <SettingsLink :href="DESKTOP_DOWNLOAD_URL">{{ ai.aiSetupGetDesktop }}</SettingsLink>

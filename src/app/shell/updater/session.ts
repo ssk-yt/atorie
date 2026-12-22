@@ -6,6 +6,7 @@ import { shallowRef, type ShallowRef } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
 
+import { stopMCPRuntime } from '@/app/automation/mcp/runtime'
 import { appPreferences } from '@/app/settings/preferences/store'
 
 import { resolveUpdateChannel } from './channel'
@@ -275,7 +276,11 @@ export function createTauriUpdaterBackend(): UpdaterBackend {
       const approved = await requestRestartApproval()
       // Fork (docs/07 §9.1): the installer writes over the Companion the app carries, which it
       // cannot while that runs; builds that carry none have nothing to stop.
-      if (approved && installQuitsApp) await invoke('stop_carried_companion').catch(() => undefined)
+      if (approved && installQuitsApp) {
+        // The local MCP server runs from the same file.
+        await stopMCPRuntime()
+        await invoke('stop_carried_companion').catch(() => undefined)
+      }
       return approved
     },
     async relaunch() {

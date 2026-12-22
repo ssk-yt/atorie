@@ -10,7 +10,9 @@
     "#headless-tests/*": "./tests/*.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./front": "./src/front.ts",
+    "./describe": "./src/describe.ts"
   },
   "scripts": {
     "test": "bun test tests",

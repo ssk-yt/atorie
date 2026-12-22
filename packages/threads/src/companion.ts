@@ -1,8 +1,14 @@
 import { hostname } from 'node:os'
 
 import { claudeStatus } from '#threads/clis/claude'
+import { createClaudeMCP, keepDisabledTools } from '#threads/clis/claude-mcp'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
-import { helloParamsSchema, type CLIStatus, type HelloResult } from '#threads/protocol/hello/schema'
+import {
+  agentAccessToolsParamsSchema,
+  helloParamsSchema,
+  type CLIStatus,
+  type HelloResult
+} from '#threads/protocol/hello/schema'
 import { APP_GONE_MS } from '#threads/protocol/locks'
 import {
   companionUseEditorParamsSchema,
@@ -231,7 +237,27 @@ export function createCompanion(options: CompanionOptions = {}) {
     return service
   }
 
+  function agentProgram(): string {
+    const program = options.agentCommand?.()
+    if (!program) throw new RPCError(RPC_ERROR.badState, 'This Companion has no atorie mcp to add')
+    return program
+  }
+  const agentAccess = () =>
+    createClaudeMCP({ program: agentProgram(), executable: options.executable })
+
   const methods = new Map<string, MethodHandler>([
+    // The person's own Claude Code gets headless Atorie, or loses it (fork, 03 §2.4).
+    ['agentAccess.get', async () => ({ state: await agentAccess().state() })],
+    ['agentAccess.add', async () => ({ state: await agentAccess().add() })],
+    ['agentAccess.remove', async () => ({ state: await agentAccess().remove() })],
+    [
+      'agentAccess.setTools',
+      async (params) => {
+        const { disabledTools } = parse(agentAccessToolsParamsSchema, params)
+        await keepDisabledTools(agentProgram(), disabledTools)
+        return {}
+      }
+    ],
     [
       'companion.hello',
       async (params, connection): Promise<HelloResult> => {

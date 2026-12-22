@@ -20,7 +20,7 @@ import {
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 /** How long a call waits for the Cloud before it says the design may be out of date. */
-const CURRENT_TIMEOUT_MS = 15_000
+const CURRENT_TIMEOUT_MS = 30_000
 /** How deep a call's arguments are searched for the layers they name. */
 const MAX_ARGS_DEPTH = 4
 const LAYER_ID = /^[\w-]+:[\w:;-]+$/

@@ -217,6 +217,32 @@ describe('Tauri MCP spawning', () => {
     expect(String(error)).toContain('npm i -g @open-pencil/mcp@0.0.0-test')
   })
 
+  test('starts the server the app carries, ahead of one installed apart', async () => {
+    installTauriMockWindow()
+    Object.assign(globalThis.window, { location: { origin: 'tauri://localhost' } })
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { platform: 'MacIntel' }
+    })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+    const started: unknown[] = []
+    await mockTauriIPC((cmd, args) => {
+      if (cmd === 'mcp_lookup') return { available: false, path: null, searched: [], carried: true }
+      if (cmd === 'plugin:path|resolve_directory') return '/mock/home'
+      if (cmd === 'plugin:fs|exists') return false
+      if (cmd === 'plugin:shell|spawn') {
+        started.push(args)
+        throw new Error('enough')
+      }
+      return null
+    })
+
+    await spawnMCPIfNeeded()
+    expect(started).toMatchObject([
+      { program: 'binaries/atorie-companion', args: ['editor-mcp'], options: { sidecar: true } }
+    ])
+  })
+
   test('spawns MCP server with shell plugin when health check is missing', async () => {
     installTauriMockWindow()
     Object.assign(globalThis.window, { location: { origin: 'tauri://localhost' } })

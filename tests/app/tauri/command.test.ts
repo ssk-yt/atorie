@@ -9,7 +9,7 @@ import { repoPath } from '@open-pencil/test-support/paths'
 import { signInScope } from '@/app/ai/agents/acp/auth/terminal'
 import { HARNESS_PACKAGE } from '@/app/ai/agents/pi/companion'
 import { bunInstallArgs, npmInstallArgs } from '@/app/ai/agents/setup/native'
-import { MCP_PACKAGE_NAME } from '@/app/automation/mcp/failure'
+import { CARRIED_MCP, MCP_PACKAGE_NAME } from '@/app/automation/mcp/failure'
 import {
   platformCommandEnv,
   resolvePlatformCommand,
@@ -167,12 +167,19 @@ describe('shell scope', () => {
     }
   }
 
+  test('allows the server the app carries, and nothing else that program does', () => {
+    expect(spawnScope().find(({ name }) => name === CARRIED_MCP.program)?.args).toEqual(
+      CARRIED_MCP.args
+    )
+  })
+
   test('allows nothing but those programs', () => {
     const expected = [WINDOWS_UA, MAC_UA].flatMap((userAgent) => [
       ...spawns.map(([name, args]) => resolvePlatformCommand(name, args, userAgent).command),
       ...signIns.map(
         ([scope, program, args]) => resolveScopedCommand(scope, program, args, userAgent).command
-      )
+      ),
+      CARRIED_MCP.program
     ])
     expect(
       spawnScope()

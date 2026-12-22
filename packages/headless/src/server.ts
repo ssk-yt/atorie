@@ -234,6 +234,8 @@ export function createHeadlessMCPServer(options: {
   version: string
   /** The folder exports are written in and images read from; null keeps the tools off files. */
   root: string | null
+  /** The tools the person turned off in the app. */
+  disabledTools?: string[]
 }) {
   const mcp = new McpServer(
     { name: 'atorie', version: options.version },
@@ -245,7 +247,11 @@ export function createHeadlessMCPServer(options: {
     agentName: () => mcp.server.getClientVersion()?.name ?? 'Agent'
   })
   registerTools(mcp, {
-    policy: { allowEval: false, disabledTools: APP_ONLY_TOOLS, scope: 'document' },
+    policy: {
+      allowEval: false,
+      disabledTools: [...APP_ONLY_TOOLS, ...(options.disabledTools ?? [])],
+      scope: 'document'
+    },
     mcpRoot: options.root,
     sendRPC: documents.sendRPC
   })
@@ -343,7 +349,8 @@ export async function runHeadlessMCP() {
     account,
     server,
     version: process.env.ATORIE_COMPANION_BUILD || '0.0.0',
-    root: process.cwd()
+    root: process.cwd(),
+    disabledTools: process.env.OPENPENCIL_MCP_DISABLED_TOOLS?.split(',')
   })
   let leaving = false
   const leave = () => {

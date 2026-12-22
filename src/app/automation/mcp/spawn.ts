@@ -22,6 +22,7 @@ import {
   resolveDiscoveryPath
 } from './discovery'
 import {
+  CARRIED_MCP,
   classifySpawnFailure,
   mcpFailure,
   MCP_EXECUTABLE,
@@ -64,6 +65,8 @@ const MAX_STARTUP_STDERR_LENGTH = 8_192
 interface MCPLookup {
   available: boolean
   path: string | null
+  /** Whether the app carries the server itself (fork). */
+  carried?: boolean
   searched: string[]
 }
 // While no app is attached, the spawned server waits this long for a register
@@ -251,7 +254,8 @@ async function startMCPIfNeeded(timing: MCPStartupTiming): Promise<AutomationSer
 
 async function launchMCPServer(timing: MCPStartupTiming): Promise<AutomationServerHandle | null> {
   const lookup = await invoke<MCPLookup>('mcp_lookup')
-  if (!lookup.available) return rememberStartupError(missingMCPError(lookup.searched))
+  if (!lookup.available && !lookup.carried)
+    return rememberStartupError(missingMCPError(lookup.searched))
 
   const authToken = mcpAuthenticationEnabled.value ? randomHex(32) : null
   // Cache only after MCP startup is confirmed healthy.
@@ -260,8 +264,7 @@ async function launchMCPServer(timing: MCPStartupTiming): Promise<AutomationServ
   // The app bundle directory (Tauri executableDir) is read-only and cannot be
   // used as a safe fallback for open_document, save_document, or export tools.
   const mcpRoot = mcpRootDirectory.value.trim() || (await resolveTauriHomeDir())
-  const resolved = resolvePlatformCommand(MCP_EXECUTABLE)
-  const command = Command.create(resolved.command, resolved.args, {
+  const options = {
     env: {
       PORT: String(AUTOMATION_HTTP_PORT),
       OPENPENCIL_MCP_AUTH_TOKEN: authToken ?? '',
@@ -275,7 +278,12 @@ async function launchMCPServer(timing: MCPStartupTiming): Promise<AutomationServ
       OPENPENCIL_MCP_DISABLED_TOOLS: serializeDisabledTools(disabledMCPTools.value),
       OPENPENCIL_MCP_SCOPE: mcpScope()
     }
-  })
+  }
+  const resolved = resolvePlatformCommand(MCP_EXECUTABLE)
+  // Its own is of the app's version, which one installed apart may not be.
+  const command = lookup.carried
+    ? Command.sidecar(CARRIED_MCP.program, CARRIED_MCP.args, options)
+    : Command.create(resolved.command, resolved.args, options)
 
   let startupStderr = ''
   command.stderr.on('data', (raw: Uint8Array | number[] | string) => {

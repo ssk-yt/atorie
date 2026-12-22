@@ -24,7 +24,8 @@ import {
 import type { Editor } from '@open-pencil/core'
 
 const AGENT_COLOR = { r: 0.55, g: 0.36, b: 0.96, a: 1 }
-const JOIN_TIMEOUT_MS = 20_000
+/** A room holding tens of thousands of layers takes the relay most of a minute to send. */
+const JOIN_TIMEOUT_MS = 60_000
 
 /**
  * A Yjs client number above any a tab is likely to draw. The room's editor with the lowest

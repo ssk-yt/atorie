@@ -31,6 +31,11 @@
       "import": "./dist/server.mjs",
       "default": "./dist/server.mjs"
     },
+    "./http": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
     "./stdio": {
       "types": "./dist/stdio.d.mts",
       "import": "./dist/stdio.mjs",

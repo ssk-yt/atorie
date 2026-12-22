@@ -12,6 +12,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
+import { describeHeadlessMCP } from '@open-pencil/headless/describe'
+
 import { carryAgentBrowser } from './agent-browser'
 import { carryHeadlessAssets } from './headless-assets'
 
@@ -32,6 +34,7 @@ const repo = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], { cwd: impor
 
 const carried = mkdtempSync(join(tmpdir(), 'atorie-agent-browser-'))
 const agentBrowser = await carryAgentBrowser(target, carried)
+const manifest = await describeHeadlessMCP(build || '0.0.0')
 const headlessAssets = await carryHeadlessAssets(repo)
 const result = await Bun.build({
   entrypoints: [resolve(repo, 'tools/dev/atorie-companion/entry.ts')],
@@ -62,6 +65,11 @@ const result = await Bun.build({
         // What headless Atorie draws with, inside as well.
         build.onLoad({ filter: /headless[\\/]src[\\/]carried\.ts$/ }, () => ({
           contents: headlessAssets,
+          loader: 'js'
+        }))
+        // What headless Atorie says of itself, for the part of it that is small to answer.
+        build.onLoad({ filter: /headless[\\/]src[\\/]manifest\.ts$/ }, () => ({
+          contents: `export const MANIFEST = ${JSON.stringify(manifest)}`,
           loader: 'js'
         }))
         // ELK lays diagrams out in a worker, whose file the executable carries as well.

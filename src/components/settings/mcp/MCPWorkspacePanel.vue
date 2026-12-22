@@ -11,7 +11,6 @@ import { isTauri } from '@/app/tauri/env'
 import ToolAccessSettingsPanel from '@/components/settings/tool-access/ToolAccessSettingsPanel.vue'
 import PanelDrillIn from '@/components/ui/panel/PanelDrillIn.vue'
 
-import HeadlessAtorieSection from './HeadlessAtorieSection.vue'
 import MCPConnectionsSection from './MCPConnectionsSection.vue'
 import MCPSettingsPanel from './MCPSettingsPanel.vue'
 import WebMCPSettingsPanel from './WebMCPSettingsPanel.vue'
@@ -40,8 +39,6 @@ onUnmounted(() => {
     <template #detail><ToolAccessSettingsPanel target="mcp" /></template>
     <div class="flex min-h-0 min-w-0 flex-1 flex-col" data-test-id="settings-mcp-panel">
       <MCPConnectionsSection>
-        <!-- Fork: the person's own coding agent, working on Cloud documents with no Atorie open -->
-        <HeadlessAtorieSection />
         <MCPSettingsPanel />
         <!-- WebMCP serves agents built into a browser; the desktop webview has neither the API nor an agent. -->
         <WebMCPSettingsPanel v-if="!isTauri()" v-model="webmcpMode" :state="webmcpRuntime" />

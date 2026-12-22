@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import { connectAutomation } from '@/app/automation/bridge/server'
 import type { EditorStore } from '@/app/editor/active-store'
 
+import { shareToolChoices } from './agent-access'
 import { companionRuntime } from './runtime'
 
 /**
@@ -12,7 +13,8 @@ import { companionRuntime } from './runtime'
  * stops it.
  */
 export function joinCompanionBridge(getStore: () => EditorStore): () => void {
-  return watch(
+  const stopSharing = shareToolChoices()
+  const leave = watch(
     () => companionRuntime.bridge,
     (bridge, _before, onCleanup) => {
       if (!bridge) return
@@ -21,4 +23,8 @@ export function joinCompanionBridge(getStore: () => EditorStore): () => void {
     },
     { immediate: true }
   )
+  return () => {
+    stopSharing()
+    leave()
+  }
 }

@@ -10,6 +10,8 @@ import { APP_VERSION } from '@/app/runtime/version'
  */
 export const MCP_PACKAGE_NAME = '@open-pencil/mcp'
 export const MCP_EXECUTABLE = 'openpencil-mcp-http'
+/** Atorie's builds carry the server in their Companion, run with this (fork, docs/07 §9.1). */
+export const CARRIED_MCP = { program: 'binaries/atorie-companion', args: ['editor-mcp'] }
 
 /** Exact package spec a user should install to match this app. */
 export const MCP_INSTALL_TARGET = `${MCP_PACKAGE_NAME}@${APP_VERSION}`

@@ -48,4 +48,11 @@ export const helloResultSchema = v.object({
     })
   )
 })
+/** The person's own Claude Code and headless Atorie (`agentAccess.*`, `clis/claude-mcp.ts`). */
+export const agentAccessSchema = v.object({ state: v.picklist(['added', 'not-added', 'other']) })
+export type AgentAccess = v.InferOutput<typeof agentAccessSchema>
+export const agentAccessToolsParamsSchema = v.object({
+  disabledTools: v.pipe(v.array(v.pipe(v.string(), v.regex(/^\w{1,64}$/))), v.maxLength(500))
+})
+
 export type HelloResult = v.InferOutput<typeof helloResultSchema>

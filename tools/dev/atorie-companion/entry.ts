@@ -1,9 +1,22 @@
 #!/usr/bin/env bun
-// The Companion's executable: `atorie mcp` is headless Atorie, which a coding agent starts for
-// itself; anything else is the Companion that runs threads (docs/07 §9.1). Each loads only its own.
-if (process.argv[2] === 'mcp') {
-  const { runHeadlessMCP } = await import('@open-pencil/headless')
-  await runHeadlessMCP()
-} else {
-  await import('@open-pencil/threads/companion')
+// The Companion's executable: `mcp` is headless Atorie, which a coding agent starts for itself, and
+// `mcp-full` the part of it that opens documents; `editor-mcp` is the MCP server of the document
+// open in the desktop app, which the app starts; anything else is the Companion that runs threads
+// (docs/07 §9.1). Each loads only its own.
+switch (process.argv[2]) {
+  case 'mcp': {
+    const { runFront } = await import('@open-pencil/headless/front')
+    await runFront()
+    break
+  }
+  case 'mcp-full': {
+    const { runHeadlessMCP } = await import('@open-pencil/headless')
+    await runHeadlessMCP()
+    break
+  }
+  case 'editor-mcp':
+    await import('@open-pencil/mcp/http')
+    break
+  default:
+    await import('@open-pencil/threads/companion')
 }

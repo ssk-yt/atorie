@@ -18,6 +18,8 @@ fn push_unique_dir(dirs: &mut Vec<String>, dir: String) {
 pub struct McpLookup {
     available: bool,
     path: Option<String>,
+    /// Whether the app carries the server itself, in Atorie's Companion (fork, docs/07 §9.1).
+    carried: bool,
     /// Existing directories that were searched, for diagnostics.
     searched: Vec<String>,
 }
@@ -37,6 +39,7 @@ pub fn mcp_lookup() -> McpLookup {
     McpLookup {
         available: resolved.is_some(),
         path,
+        carried: super::companion::carries_companion(),
         searched,
     }
 }
