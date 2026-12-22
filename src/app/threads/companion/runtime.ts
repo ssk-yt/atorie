@@ -226,7 +226,7 @@ export async function startCompanion(identity: {
 }
 
 const LOST_REASON: Record<Endpoint['at'], string> = {
-  own: 'このパソコンの Companion との接続が切れました。atorie-companion が動いているか確かめてください',
+  own: 'このパソコンの Companion との接続が切れました。デスクトップ版の Atorie を開き直してください',
   server: 'Companion との接続が切れました',
   remote: REMOTE_UNREACHED
 }
@@ -280,7 +280,7 @@ function failureReason(mismatch: boolean, at: Endpoint['at'], detail: string): s
   if (mismatch) return 'アプリと Companion の版が合いません'
   if (at === 'remote') return REMOTE_UNREACHED
   if (at === 'own')
-    return `このパソコンの Companion に繋がりません。atorie-companion を起動してください(${detail})`
+    return `このパソコンの Companion に繋がりません。デスクトップ版の Atorie を開き直してください(${detail})`
   return detail
 }
 

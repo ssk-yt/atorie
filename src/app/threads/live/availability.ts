@@ -1,4 +1,5 @@
 import type { EditorStore } from '@/app/editor/active-store'
+import { isTauri } from '@/app/tauri/env'
 import { remoteCompanion } from '@/app/threads/companion/remote'
 import {
   companionMissing,
@@ -54,7 +55,9 @@ export function claudeInstallCommand(platform: string | undefined): string {
 /** What to do about it, for the panel's status lines: one short line, or null. */
 export function companionHint(): string | null {
   if (companionMissing())
-    return 'atorie-companion を起動すると、エディタが開いて、この PC の Companion とつながります'
+    return isTauri()
+      ? 'Atorie を開き直すと、つながります'
+      : 'デスクトップ版の Atorie なら、この PC の Claude Code に指示を送れます'
   const { status } = companionRuntime
   if (status === 'mismatch') return 'アプリを更新すると直ります'
   if (status === 'unavailable')

@@ -6,8 +6,8 @@
 //
 //   bun tools/dev/atorie-companion/build.ts <editor URL> <bun target> <out file> [build time]
 //
-// The build time (an ISO timestamp, `release.sh` gives one) is what the Companion compares with
-// the newest build's to update itself (`packages/threads/src/server/self-update.ts`).
+// The build time (an ISO timestamp) is the version the Companion gives. People get it inside the
+// desktop app only; `remote.sh` keeps one on the owner's machine for their other devices.
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'

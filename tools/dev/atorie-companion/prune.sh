@@ -1,30 +1,28 @@
 #!/bin/bash
-# Deletes old builds from the R2 bucket `atorie-releases` (docs/07 §9.1): a Companion build is
-# about 230MB and the free tier holds 10GB. The newest builds stay, so a release can be taken
+# Deletes old builds from the R2 bucket `atorie-releases` (docs/07 §9.1): the free tier
+# holds 10GB. The newest builds stay, so a release can be taken
 # back to one of them, and so does the build the update feed names, whatever its age. Builds sit
-# in folders under a prefix, one per build (`companion/<time>/`, `desktop/<version>/`).
+# in folders under a prefix, one per build (`desktop/<version>/`).
 #
 #   tools/dev/atorie-companion/prune.sh [builds to keep, default 3] [--dry-run]
-#   PRUNE_PREFIX=desktop PRUNE_FEED=desktop/latest.json PRUNE_FIELD=version prune.sh …
 set -euo pipefail
 repo="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 config="$HOME/.config/atorie"
 bucket=atorie-releases
 keep="${1:-3}"
 dry="${2:-}"
-prefix="${PRUNE_PREFIX:-companion}"
-feed="${PRUNE_FEED:-companion.json}"
-field="${PRUNE_FIELD:-build}"
+prefix="${PRUNE_PREFIX:-desktop}"
+feed="${PRUNE_FEED:-desktop/latest.json}"
+field="${PRUNE_FIELD:-version}"
 export PATH="$HOME/.bun/bin:$PATH"
 set -a
 . "$config/cloudflare.env"
 set +a
 
-# The build the feed names: the Companion's is signed inside a payload, the desktop's is plain.
+# The build the feed names.
 current=$(curl -fsS "https://atorie.ssk.yt/downloads/$feed" | python3 -I -c '
 import json, sys
 feed = json.load(sys.stdin)
-feed = json.loads(feed["payload"]) if "payload" in feed else feed
 print(feed[sys.argv[1]])' "$field")
 
 # Every object under the prefix, page by page, then the builds past the newest `keep` uploaded.

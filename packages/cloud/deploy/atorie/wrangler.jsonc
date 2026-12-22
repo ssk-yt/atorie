@@ -33,8 +33,7 @@
   "workers_dev": false,
   // Neon, in Singapore, through Hyperdrive (`atorie-cloud`).
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "4f64ef4eda024d1f92e40ad1e88cbea5" }],
-  // The Companion's builds, which the Worker serves at /downloads/ (worker.ts) and each
-  // Companion updates itself from (tools/dev/atorie-companion/release.sh).
+  // The desktop app's builds, which the Worker serves at /downloads/ (worker.ts).
   "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "atorie-releases" }],
   // One object per document holds its live collaboration rooms, threads rooms among them.
   "durable_objects": {

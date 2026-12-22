@@ -22,8 +22,8 @@ cp "$deploy/_headers" "$root/dist-cloud/_headers"
 # The front page (landing.ts), beside the site the build makes.
 rm -rf "$root/dist-cloud/download"
 cp -r "$deploy/download" "$root/dist-cloud/download"
-# The Companion's executables (tools/dev/atorie-companion/build.sh cloud) sit in public/ for the
-# development server; the build copies them along, and each is past what a Worker's file may be.
+# Built files left in public/downloads/ are copied along by the build, and may be past what a
+# Worker's file may be.
 rm -rf "$root/dist-cloud/downloads"
 
 # The Worker never migrates: the database takes the new migrations before the code that needs them.

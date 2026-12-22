@@ -62,8 +62,7 @@ watch(
               >準備しています…</template
             >
             <template v-else-if="!available"
-              >デスクトップ版の Atorie か Companion につながると、オンにできます。<template
-                v-if="companionRuntime.reason"
+              >デスクトップ版の Atorie でオンにできます。<template v-if="companionRuntime.reason"
                 >({{ companionRuntime.reason }})</template
               ></template
             >
