@@ -29,7 +29,8 @@ const BUNDLED_FONTS: Record<string, string> = {
 /**
  * Maps a bundled font's file name (`InterVariable.ttf`) to the URL a browser fetches it from.
  * Mirrors CanvasKit's `locateFile`; the default expects the host to serve
- * `@open-pencil/core/assets` at the site root.
+ * `@open-pencil/core/assets` at the site root. Under Node only a `file:` URL is followed; the
+ * package's own files are read otherwise.
  */
 export type BundledFontLocator = (file: string) => string
 
@@ -85,8 +86,13 @@ export class BundledFonts {
       return response.arrayBuffer()
     }
     const { readFile } = await import(/* @vite-ignore */ 'node:fs/promises')
-    const packageJSONURL = import.meta.resolve('@open-pencil/core/package.json')
-    const buf = await readFile(new URL(`assets${url}`, packageJSONURL))
+    // A host compiled into one program has no package folder, and names files of its own.
+    const located = this.locate(url.replace(/^\//, ''))
+    const buf = await readFile(
+      located.startsWith('file:')
+        ? new URL(located)
+        : new URL(`assets${url}`, import.meta.resolve('@open-pencil/core/package.json'))
+    )
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
   }
 }
