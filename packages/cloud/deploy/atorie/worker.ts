@@ -7,7 +7,7 @@ import { usagePage, type UsageEnv } from './usage'
 
 const cloud = createCloudflareCloud(config)
 
-/** The bucket of Companion builds the Worker serves at /downloads/ (fork, docs/07 §9.1). */
+/** The bucket of desktop builds the Worker serves at /downloads/ (fork, docs/07 §9.1). */
 type ReleaseBucket = {
   get(key: string): Promise<{
     body: ReadableStream
@@ -20,25 +20,19 @@ type ReleaseBucket = {
 
 const DOWNLOADS = '/downloads/'
 
-/** The update feeds every Companion and desktop app reads: always asked again. */
-const FEEDS = new Set([
-  'companion.json',
-  'desktop/latest.json',
-  'desktop/nightly.json',
-  RELEASES_KEY
-])
+/** The update feeds every desktop app reads: always asked again. */
+const FEEDS = new Set(['desktop/latest.json', 'desktop/nightly.json', RELEASES_KEY])
 
 function cacheControl(key: string): string {
   if (FEEDS.has(key)) return 'no-cache'
   // A build under its version's folder never changes; the newest under a first download's name
-  // (at the top, `atorie-companion.exe`, `atorie-setup.exe`) moves.
-  if (key.startsWith('companion/') || key.startsWith('desktop/'))
-    return 'public, max-age=31536000, immutable'
+  // (at the top, `atorie-setup.exe`) moves.
+  if (key.startsWith('desktop/')) return 'public, max-age=31536000, immutable'
   return 'public, max-age=300'
 }
 
 /**
- * A Companion or desktop build, an update feed, or the newest build under its first download's
+ * A desktop build, an update feed, or the newest build under its first download's
  * name.
  */
 async function download(key: string, bucket: ReleaseBucket, head: boolean): Promise<Response> {
