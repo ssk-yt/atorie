@@ -130,6 +130,25 @@ jobs:
             (cd "$bundle/macos" && tar -czf "$GITHUB_WORKSPACE/out/Atorie.app.tar.gz" Atorie.app)
           fi
           ls -la out
+      # No Mac of ours runs it first: the seal macOS looks for, and that the Companion starts.
+      - name: Check the Mac app
+        if: matrix.bundle == 'app'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          tar -xzf out/Atorie.app.tar.gz -C "$RUNNER_TEMP/app"
+          app="$RUNNER_TEMP/app/Atorie.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          log="$RUNNER_TEMP/companion.log"
+          ATORIE_THREADS_DATA="$RUNNER_TEMP/threads" "$app/Contents/MacOS/atorie-companion" >"$log" 2>&1 &
+          companion=$!
+          for _ in $(seq 30); do
+            if grep -q 'listening on' "$log"; then break; fi
+            sleep 1
+          done
+          kill "$companion" || true
+          cat "$log"
+          grep -q 'listening on' "$log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}
