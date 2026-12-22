@@ -75,6 +75,11 @@ if [ -n "$all" ] || has '^(packages/threads|tools/checks/fork-lint)/'; then
   step 'Companion and lint tool tests' 1500 bun test packages/threads/tests tools/checks/fork-lint/tests
 fi
 
+if [ -n "$all" ] || has '^packages/(headless|collab)/'; then
+  step 'Headless Atorie types' 1500 bunx tsc --noEmit -p packages/headless/tsconfig.json
+  step 'Headless Atorie tests' 1500 bun test packages/headless/tests
+fi
+
 # The app's types as the threads and the changed components reach them: the whole app does not fit.
 # A changed TypeScript file's own types are the lint step's. App.vue reads most of the app, and is
 # left to GitHub.

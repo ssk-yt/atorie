@@ -1,0 +1,93 @@
+import { afterEach, expect, test } from 'bun:test'
+
+import { cloudWith, FakeRelay } from '#headless-tests/harness'
+import { openCloudDocument } from '#headless/document'
+
+import type { CollaborationTicket } from '@open-pencil/cloud/contract'
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
+import { ALL_TOOLS } from '@open-pencil/core/tools'
+import { SceneGraph } from '@open-pencil/scene-graph'
+
+const opened: { close: () => Promise<void> }[] = []
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((document) => document.close()))
+})
+
+/** A stored `.fig` of two pages, a frame on each. */
+async function storedFile() {
+  const graph = new SceneGraph()
+  const [first] = graph.getPages()
+  const second = graph.addPage('Second')
+  for (const page of [first, second])
+    graph.createNode('FRAME', page.id, { name: `On ${page.name}`, width: 100, height: 50 })
+  const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', graph)
+  return data as Uint8Array
+}
+
+async function peer(
+  relay: FakeRelay,
+  file: Uint8Array,
+  agentName: string,
+  options: Partial<CollaborationTicket> = {}
+) {
+  const document = await openCloudDocument({
+    cloud: await cloudWith(file, options),
+    documentId: 'doc',
+    agentName,
+    createSocket: relay.createSocket
+  })
+  opened.push(document)
+  return {
+    document,
+    async tool(name: string, args: Record<string, unknown> = {}, pageId?: string) {
+      const def = ALL_TOOLS.find((tool) => tool.name === name)
+      if (!def) throw new Error(`no ${name}`)
+      document.takeRenderer()
+      return (await document.call(def, args, pageId)).result
+    }
+  }
+}
+
+test("reads and edits the room's document, not the stored file's, on every page", async () => {
+  const relay = new FakeRelay()
+  const file = await storedFile()
+  const one = await peer(relay, file, 'one')
+  const page = one.document.pages()[1].id
+  const made = (await one.tool('render', { jsx: '<Frame name="Card" w={80} h={40} />' }, page)) as {
+    id: string
+  }
+
+  const two = await peer(relay, file, 'two')
+  expect(JSON.stringify(await two.tool('get_page_tree', {}, page))).toContain('Card')
+  await two.tool('update_node', { id: made.id, name: 'Renamed' })
+  const tree = JSON.stringify(await one.tool('get_page_tree', {}, page))
+  expect(tree).toContain('Renamed')
+  // The layers the file and the room both hold are there once.
+  expect(tree.split('On Second')).toHaveLength(2)
+
+  // Undo takes back one's own edit and leaves the other's.
+  await one.document.step('undo')
+  expect(JSON.stringify(await two.tool('get_page_tree', {}, page))).not.toContain('Card')
+})
+
+test('draws the design as an image', async () => {
+  const { tool } = await peer(new FakeRelay(), await storedFile(), 'one')
+  const made = (await tool('render', {
+    jsx: '<Frame w={40} h={40} bg="#ff0000"><Text size={12}>Hi</Text></Frame>'
+  })) as { id: string }
+  const image = JSON.stringify(await tool('export_image', { ids: [made.id] }))
+  expect(image.length).toBeGreaterThan(100)
+})
+
+test('leaves edits for a tab to save, and reads but does not edit a view-only document', async () => {
+  const relay = new FakeRelay()
+  const file = await storedFile()
+  const editor = await peer(relay, file, 'one')
+  expect(editor.document.unsaved()).toBe(false)
+  await editor.tool('render', { jsx: '<Frame name="New" w={10} h={10} />' })
+  expect(editor.document.unsaved()).toBe(true)
+
+  const viewer = await peer(relay, file, 'viewer', { permission: 'view' })
+  expect(JSON.stringify(await viewer.tool('get_page_tree'))).toContain('New')
+  await expect(viewer.tool('render', { jsx: '<Frame w={1} h={1} />' })).rejects.toThrow('only view')
+})

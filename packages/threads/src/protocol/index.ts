@@ -1,5 +1,13 @@
 export { BROWSER_DOWNLOADING } from './browser'
 export { COMPACTING, isCompactBoundary } from './compaction'
+export {
+  cliStatusSchema,
+  helloParamsSchema,
+  helloResultSchema,
+  type CLIStatus,
+  type HelloParams,
+  type HelloResult
+} from './hello/schema'
 export { AppClosedError, RPC_ERROR, RPCError } from './errors'
 export {
   APP_GONE_MS,
@@ -80,16 +88,10 @@ export {
   type ThreadRunner,
   type TranscriptLine,
   type Via,
-  cliStatusSchema,
   companionUseEditorParamsSchema,
-  helloParamsSchema,
-  helloResultSchema,
   registerFrameSchema,
   rpcRequestSchema,
   rpcResponseSchema,
-  type CLIStatus,
-  type HelloParams,
-  type HelloResult,
   type RPCRequest,
   type RPCResponse
 } from './schema'

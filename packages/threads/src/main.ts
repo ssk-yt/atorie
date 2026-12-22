@@ -10,6 +10,7 @@ import { claudeRunner } from '#threads/runners/claude'
 import { echoScript } from '#threads/runners/echo-script'
 import { scriptedRunner } from '#threads/runners/scripted'
 import { scriptedBrowsers } from '#threads/runners/scripted-browser'
+import { installAgentCommand } from '#threads/server/agent-command'
 import { startEditorMCP } from '#threads/server/editor-bridge'
 import { BRIDGE_PATH, COMPANION_PATH, startRemoteGate } from '#threads/server/remote-gate'
 import { COMPANION_BUILD, startSelfUpdate } from '#threads/server/self-update'
@@ -99,7 +100,14 @@ const executable =
 // Without one, the agents say how to install it when they are given a web page.
 const browserPath = scripted ? null : await agentBrowserPath(dataRoot)
 const realBrowsers = browserPath ? createBrowsers({ executable: browserPath, dataRoot }) : null
+// Copied while the Companion starts, which does not wait: a hello after it names the command.
+let agentCommand: string | undefined
+void installAgentCommand({
+  dataRoot,
+  log: (line) => process.stderr.write(`${line}\n`)
+}).then((place) => (agentCommand = place ?? undefined))
 const companion = createCompanion({
+  agentCommand: () => agentCommand,
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
   runner: scripted
     ? scriptedRunner(echoScript, {

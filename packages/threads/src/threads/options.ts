@@ -1,6 +1,7 @@
 import type { Browsers } from '#threads/browser/browsers'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
-import type { CLIStatus, ThreadNotification } from '#threads/protocol/schema'
+import type { CLIStatus } from '#threads/protocol/hello/schema'
+import type { ThreadNotification } from '#threads/protocol/schema'
 import type { Runner } from '#threads/runners/types'
 import type { ThreadsStore } from '#threads/store/db'
 

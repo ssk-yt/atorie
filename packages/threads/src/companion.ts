@@ -2,10 +2,10 @@ import { hostname } from 'node:os'
 
 import { claudeStatus } from '#threads/clis/claude'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { helloParamsSchema, type CLIStatus, type HelloResult } from '#threads/protocol/hello/schema'
 import { APP_GONE_MS } from '#threads/protocol/locks'
 import {
   companionUseEditorParamsSchema,
-  helloParamsSchema,
   modelsListParamsSchema,
   permissionRespondParamsSchema,
   PROTOCOL_VERSION,
@@ -16,8 +16,6 @@ import {
   threadsInterruptParamsSchema,
   threadsRewindParamsSchema,
   threadsSendParamsSchema,
-  type CLIStatus,
-  type HelloResult,
   type ThreadNotification
 } from '#threads/protocol/schema'
 import { threadsTakeoverParamsSchema } from '#threads/protocol/takeover/schema'
@@ -70,6 +68,8 @@ export interface CompanionOptions {
   lockSettleMs?: number
   /** How long a conversation may grow before its CLI summarizes it, in bytes; tests shorten it. */
   compactOverBytes?: number
+  /** Where the program a person's own coding agent starts is, once it is in place. */
+  agentCommand?: () => string | undefined
   /** The Claude Code to look at, when it is not the `claude` on the PATH. */
   executable?: string
 }
@@ -259,6 +259,7 @@ export function createCompanion(options: CompanionOptions = {}) {
           },
           machine: hostname(),
           platform: process.platform,
+          agentCommand: options.agentCommand?.(),
           bridge: served && !ownMCP ? served.bridge : undefined
         }
       }

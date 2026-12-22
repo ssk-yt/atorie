@@ -38,8 +38,10 @@ jobs:
           packages: 'true'
       - name: Test the Companion and the fork's checks
         run: bun test packages/threads/tests tools/checks/fork-lint/tests
-      - name: Typecheck the Companion
-        run: bun --filter @open-pencil/threads typecheck
+      - name: Test headless Atorie
+        run: bun test packages/headless/tests
+      - name: Typecheck the Companion and headless Atorie
+        run: bun --filter @open-pencil/threads --filter @open-pencil/headless typecheck
 
   quality:
     name: Lint and types

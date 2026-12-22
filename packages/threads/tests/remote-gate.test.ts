@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
 import { createCompanion } from '#threads/companion'
-import { helloResultSchema } from '#threads/protocol/schema'
+import { helloResultSchema } from '#threads/protocol/hello/schema'
 import { BRIDGE_PATH, startRemoteGate } from '#threads/server/remote-gate'
 import { startCompanionServer } from '#threads/server/socket'
 import * as v from 'valibot'

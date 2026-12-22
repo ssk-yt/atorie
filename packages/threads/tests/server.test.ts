@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { hostname } from 'node:os'
 
 import { createCompanion } from '#threads/companion'
-import { helloResultSchema, PROTOCOL_VERSION } from '#threads/protocol/schema'
+import { helloResultSchema } from '#threads/protocol/hello/schema'
+import { PROTOCOL_VERSION } from '#threads/protocol/schema'
 import { MAX_FRAME_BYTES, startCompanionServer, type CompanionServer } from '#threads/server/socket'
 import * as v from 'valibot'
 

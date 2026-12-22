@@ -1,4 +1,4 @@
-import type { CLIStatus } from '#threads/protocol/schema'
+import type { CLIStatus } from '#threads/protocol/hello/schema'
 import * as v from 'valibot'
 
 import { DEADLINE_MS } from '@open-pencil/std/timing'

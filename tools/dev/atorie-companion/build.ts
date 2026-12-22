@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Compiles the Companion into one executable that opens `editor` and pairs with it (docs/07 §9.1).
 // It carries the editor's MCP server inside (`packages/threads/src/server/editor-bridge.ts`),
-// whose sources take two things a plain `bun build --compile` leaves out, handled below.
+// and headless Atorie (`atorie mcp`, `entry.ts`), whose sources take things a plain
+// `bun build --compile` leaves out, handled below.
 //
 //   bun tools/dev/atorie-companion/build.ts <editor URL> <bun target> <out file> [build time]
 //
@@ -12,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 import { carryAgentBrowser } from './agent-browser'
+import { carryHeadlessAssets } from './headless-assets'
 
 const [editor, target, outfile, build = ''] = process.argv.slice(2)
 if (!editor || !target || !outfile) {
@@ -30,11 +32,13 @@ const repo = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], { cwd: impor
 
 const carried = mkdtempSync(join(tmpdir(), 'atorie-agent-browser-'))
 const agentBrowser = await carryAgentBrowser(target, carried)
+const headlessAssets = await carryHeadlessAssets(repo)
 const result = await Bun.build({
-  entrypoints: [resolve(repo, 'packages/threads/src/main.ts')],
+  entrypoints: [resolve(repo, 'tools/dev/atorie-companion/entry.ts')],
   target: 'bun',
   define: {
     'process.env.ATORIE_EDITOR_URL': JSON.stringify(new URL(editor).origin),
+    'process.env.ATORIE_COMPANION_COMPILED': '"1"',
     'process.env.ATORIE_COMPANION_BUILD': JSON.stringify(build)
   },
   plugins: [
@@ -55,6 +59,38 @@ const result = await Bun.build({
           contents: agentBrowser,
           loader: 'js'
         }))
+        // What headless Atorie draws with, inside as well.
+        build.onLoad({ filter: /headless[\\/]src[\\/]carried\.ts$/ }, () => ({
+          contents: headlessAssets,
+          loader: 'js'
+        }))
+        // ELK lays diagrams out in a worker, whose file the executable carries as well.
+        build.onLoad({ filter: /layout[\\/]arrange[\\/]elk\.js$/ }, async (args) => {
+          const source = await Bun.file(args.path).text()
+          const beside = 'new URL("./worker.js", import.meta.url)'
+          if (!source.includes(beside))
+            throw new Error('elk.js no longer starts its worker this way')
+          return {
+            contents:
+              'import elkWorker from "elkjs/lib/elk-worker.min.js" with { type: "file" };\n' +
+              source.replace(beside, 'elkWorker'),
+            loader: 'js'
+          }
+        })
+        // HarfBuzz, which reads the glyphs of fonts, finds its WebAssembly beside its own file.
+        build.onLoad({ filter: /harfbuzzjs[\\/]dist[\\/]harfbuzz\.js$/ }, async (args) => {
+          const source = await Bun.file(args.path).text()
+          const beside = 'new URL("harfbuzz.wasm",import.meta.url).href'
+          if (!source.includes(beside))
+            throw new Error('harfbuzz.js no longer finds its wasm this way')
+          return {
+            contents:
+              'import { pathToFileURL } from "node:url";\n' +
+              'import harfbuzzWasm from "./harfbuzz.wasm" with { type: "file" };\n' +
+              source.replace(beside, 'pathToFileURL(harfbuzzWasm).href'),
+            loader: 'js'
+          }
+        })
         // css-tree reads its data with `require` at run time, which an executable has no files
         // for; its own builds for browsers carry the data inside (its package.json `browser`).
         build.onLoad({ filter: /css-tree[\\/]lib[\\/](data|version)\.js$/ }, async (args) => ({

@@ -29,15 +29,6 @@ export const rpcResponseSchema = v.union([
 ])
 export type RPCResponse = v.InferOutput<typeof rpcResponseSchema>
 
-export const helloParamsSchema = v.object({
-  protocol: v.pipe(v.number(), v.integer()),
-  appVersion: v.pipe(v.string(), v.maxLength(64)),
-  peerId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
-  userName: v.pipe(v.string(), v.maxLength(128)),
-  documentIds: v.pipe(v.array(v.pipe(v.string(), v.maxLength(128))), v.maxLength(64))
-})
-export type HelloParams = v.InferOutput<typeof helloParamsSchema>
-
 /**
  * Where the app's editor serves OpenPencil's MCP tools, for a Companion started without a server
  * of its own (`companion.useEditor`), such as one on a person's own machine beside a remote editor.
@@ -46,40 +37,6 @@ export const companionUseEditorParamsSchema = v.object({
   mcpUrl: v.pipe(v.string(), v.url(), v.maxLength(500)),
   mcpToken: v.nullable(v.pipe(v.string(), v.maxLength(500)))
 })
-
-export const cliStatusSchema = v.object({
-  found: v.boolean(),
-  version: v.optional(v.string()),
-  loggedIn: v.boolean(),
-  /** The plan's name only (`max`, `pro`); never an e-mail address or account ID (01 FR-H05). */
-  plan: v.optional(v.string()),
-  /** Whether it signs in with an API key (`ANTHROPIC_API_KEY`) rather than a plan (01 FR-G03). */
-  apiKey: v.optional(v.boolean())
-})
-export type CLIStatus = v.InferOutput<typeof cliStatusSchema>
-
-const BRIDGE_URL = /^(ws:\/\/127\.0\.0\.1:\d{2,5}|wss:\/\/[\w.-]+:\d{2,5}\/bridge)$/
-export const helloResultSchema = v.object({
-  protocol: v.number(),
-  companionVersion: v.string(),
-  clis: v.object({ claude: cliStatusSchema, codex: cliStatusSchema }),
-  limits: v.object({ maxParallel: v.number(), maxFrameBytes: v.optional(v.number()) }),
-  /** The name of the computer the Companion runs on; Companions built before it leave it out. */
-  machine: v.optional(v.string()),
-  /** Its operating system as Node names it (`win32`, `darwin`, `linux`), for install steps. */
-  platform: v.optional(v.string()),
-  /**
-   * The MCP server a Companion serves for an editor with none of its own: where the editor joins
-   * it, here or behind the gate, and its token. `companion.useBridge` says the editor joined.
-   */
-  bridge: v.optional(
-    v.object({
-      url: v.pipe(v.string(), v.regex(BRIDGE_URL)),
-      token: v.pipe(v.string(), v.regex(/^[0-9a-f]{32,128}$/))
-    })
-  )
-})
-export type HelloResult = v.InferOutput<typeof helloResultSchema>
 
 // ── Shared thread data (04 §1). The app keeps these in the threads sync room; the Companion
 // reads and writes them only through `data.*` requests. ────────────────────────────────────

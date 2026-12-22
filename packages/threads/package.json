@@ -6,6 +6,11 @@
   "description": "Companion that runs agent threads on the user's machine with their own coding-agent CLI",
   "type": "module",
   "exports": {
+    "./companion": {
+      "types": "./src/main.ts",
+      "bun": "./src/main.ts",
+      "default": "./src/main.ts"
+    },
     ".": {
       "types": "./src/index.ts",
       "bun": "./src/index.ts",
