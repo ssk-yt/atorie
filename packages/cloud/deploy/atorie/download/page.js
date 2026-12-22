@@ -2,7 +2,7 @@
 // §9.1). The Worker writes the published releases into the page (landing.ts).
 
 import { startAnimations } from './demos.js'
-import { chooseLocalEditor, choseLocalEditor } from './local-editor-storage.js'
+import { choseLocalEditor } from './local-editor-storage.js'
 import { createLogo } from './logo.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -11,7 +11,6 @@ const $$ = (selector) => [...document.querySelectorAll(selector)]
 // Someone who chose the editor without an account goes on to it, at an address this page is not
 // served at.
 if (location.pathname !== '/download' && choseLocalEditor()) location.replace('/?local')
-$('#local').addEventListener('click', chooseLocalEditor)
 
 const icon = (id) => `<svg class="i"><use href="#${id}"/></svg>`
 
@@ -105,17 +104,7 @@ $('#list').append(...releases.map(releaseLink))
 
 /** The app is for Windows; every other device gets the browser. */
 function offerDownload() {
-  const windows = /Windows/.test(navigator.userAgent)
-  const latest = releases[0]
-  if (windows) {
-    if (latest)
-      $('#about').textContent = `${latest.version} / 64 ビット / ${megabytes(latest.size)}`
-    return
-  }
-  const mac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2
-  $('#about').textContent = mac
-    ? 'Mac 版はありません。ブラウザ版をご利用ください。'
-    : 'アプリは Windows 用です。'
+  if (/Windows/.test(navigator.userAgent)) return
   $('#get').replaceChildren('ブラウザで開く')
   $('#get').href = $('#web').href
   $('#web').remove()

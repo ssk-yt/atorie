@@ -230,9 +230,6 @@ svg.i {
   .say > .go {
     transition-delay: 0.12s;
   }
-  .say > .meta {
-    transition-delay: 0.24s;
-  }
   .say:not(.told) > :not(h1) {
     opacity: 0;
     visibility: hidden;
@@ -279,17 +276,6 @@ svg.i {
 .btn:hover {
   background: var(--mark);
   color: #17181a;
-}
-.meta {
-  margin-top: 18px;
-  font-size: 13px;
-  color: var(--sub);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-}
-.meta:empty {
-  display: none;
 }
 .canvas {
   position: relative;
