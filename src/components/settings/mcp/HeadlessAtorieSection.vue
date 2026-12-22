@@ -12,6 +12,9 @@ import AppCopyField from '@/components/ui/input/AppCopyField.vue'
 const program = computed(() => companionRuntime.hello?.agentCommand)
 const machine = computed(() => companionRuntime.hello?.machine)
 
+/** What to ask once it is registered; the tools tell the agent the rest themselves. */
+const REQUEST = 'デザインは Atorie の <文書のリンク> です。この通りに実装してください。'
+
 // The program is put in place while the Companion starts, maybe after it first said hello.
 onMounted(() => {
   if (companionRuntime.status !== 'connected' || program.value) return
@@ -39,6 +42,8 @@ onMounted(() => {
         copy-label="コピー"
         copied-label="コピーしました"
       />
+      <p>登録したら、Claude Code を開き直して、文書のリンクを入れてこう頼みます。</p>
+      <AppCopyField :value="REQUEST" copy-label="コピー" copied-label="コピーしました" />
     </div>
     <p v-else class="text-xs text-muted">
       デスクトップ版の Atorie か Companion につながると、ここに登録用のコマンドが出ます。
