@@ -2,7 +2,7 @@
 import { onMounted, watch } from 'vue'
 
 import { useAgentAccess } from '@/app/threads/companion/agent-access'
-import { companionRuntime, recheckCompanion } from '@/app/threads/companion/runtime'
+import { companionRuntime } from '@/app/threads/companion/runtime'
 import SettingsGroup from '@/components/settings/layout/SettingsGroup.vue'
 import SettingsRow from '@/components/settings/layout/SettingsRow.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
@@ -13,18 +13,13 @@ import AppCopyField from '@/components/ui/input/AppCopyField.vue'
  * The row that gives the person's own Claude Code headless Atorie with one press (fork, docs/03
  * §2.4): it then reads and edits Cloud documents with no Atorie open.
  */
-const { state, busy, problem, available, check, add, remove } = useAgentAccess()
+const { state, busy, problem, available, connected, lacking, connect, check, add, remove } =
+  useAgentAccess()
 
 /** What to ask once it is added, for example; the tools tell Claude Code the rest themselves. */
 const EXAMPLE = 'デザインは Atorie の <文書のリンク> です。この通りに実装してください。'
 
-// The program is put in place while the Companion starts, maybe after it first said hello.
-onMounted(() => {
-  if (companionRuntime.status !== 'connected' || available.value) return
-  recheckCompanion().catch((error: unknown) =>
-    console.warn('[threads] could not ask the Companion again:', error)
-  )
-})
+onMounted(() => void connect())
 watch(
   available,
   (now) => {
@@ -39,8 +34,19 @@ watch(
     <SettingsRow label="Claude Code">
       <template #description>
         <span class="mt-1 block text-2xs leading-relaxed text-muted">
-          <template v-if="!available"
-            >デスクトップ版の Atorie か Companion につながると、ここから追加できます。</template
+          <template v-if="lacking"
+            >動いている Companion が古いか、必要なプログラムを用意できませんでした。別に起動した
+            atorie-companion があれば終了して、Atorie を開き直してください。</template
+          >
+          <template
+            v-else-if="!available && (connected || companionRuntime.status === 'connecting')"
+            >準備しています…</template
+          >
+          <template v-else-if="!available"
+            >デスクトップ版の Atorie か Companion につながると、ここから追加できます。<template
+              v-if="companionRuntime.reason"
+              >({{ companionRuntime.reason }})</template
+            ></template
           >
           <template v-else-if="state === 'other'"
             >Claude Code に「atorie」という名前の別の MCP
