@@ -291,35 +291,6 @@
 .rel dd li + li {
   margin-top: 7px;
 }
-.sha {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.sha code {
-  font:
-    12.5px/1.6 ui-monospace,
-    Consolas,
-    monospace;
-  color: var(--sub);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.sha button {
-  border: 0;
-  background: none;
-  padding: 7px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  color: var(--sub);
-}
-.sha button:hover {
-  color: var(--ink);
-}
 .foot {
   border-top: 1px solid var(--line);
   color: var(--sub);

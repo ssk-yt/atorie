@@ -28,35 +28,17 @@ function withIcon(node, id, first = false) {
 
 const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
 
-/** @type {{version: string, date: string, size: number, sha256: string, file: string, notes: [string, string[]][]}[]} */
+/** @type {{version: string, date: string, size: number, file: string, notes: [string, string[]][]}[]} */
 const releases = JSON.parse($('#releases').textContent)
 
-function checksum(sha256) {
-  const copy = withIcon(
-    element('button', { title: 'SHA-256 をコピー', 'aria-label': 'SHA-256 をコピー' }),
-    'copy'
-  )
-  copy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(sha256)
-      copy.innerHTML = icon('ok')
-      copy.title = 'コピーしました'
-    } catch {
-      copy.title = 'コピーできませんでした'
-    }
-  })
-  return element('dd', { class: 'sha' }, element('code', {}, sha256), copy)
-}
-
 function releaseArticle(release, index) {
-  const { version, date, size, sha256, file, notes } = release
+  const { version, date, size, file, notes } = release
   const list = element('dl')
   for (const [kind, items] of notes)
     list.append(
       element('dt', {}, kind),
       element('dd', {}, element('ul', {}, ...items.map((item) => element('li', {}, item))))
     )
-  list.append(element('dt', {}, 'SHA-256'), checksum(sha256))
   const details = element(
     'details',
     index === 0 ? { open: '' } : {},
