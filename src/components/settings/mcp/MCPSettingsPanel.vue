@@ -82,7 +82,8 @@ const serverSetup = useMCPServerSetup(() =>
   <SettingsSection data-test-id="settings-mcp-automation-panel">
     <template #title>{{ automation.localServer }}</template>
     <template #description>
-      Atorie を開いて使います。Claude Code などが、いま画面で開いている文書を読み書きします。
+      Atorie を開いて使います。Claude Code
+      などのエージェントが、いま画面で開いている文書を読み書きします。
       <SettingsLink :href="MCP_SERVER_DOCS_URL">{{ common.learnMore }}</SettingsLink>
     </template>
     <!-- While the alert offers Restart as its fix, it is the only Restart on the page. -->
@@ -103,10 +104,7 @@ const serverSetup = useMCPServerSetup(() =>
       </template>
     </AppAlert>
     <SettingsGroup v-else>
-      <SettingsRow
-        :label="LOCAL_SERVER_LABEL"
-        description="オフのままでも、ヘッドレスとスレッドは使えます。"
-      >
+      <SettingsRow :label="LOCAL_SERVER_LABEL">
         <AppSwitch
           v-model="localServer"
           :label="LOCAL_SERVER_LABEL"

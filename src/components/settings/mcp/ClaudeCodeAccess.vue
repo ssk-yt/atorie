@@ -24,7 +24,7 @@ const automation = useAutomationMessages()
 const settings = useSettingsMessages()
 
 /** What to ask once it is added, for example; the tools tell Claude Code the rest themselves. */
-const EXAMPLE = 'デザインは Atorie の <文書のリンク> です。この通りに実装してください。'
+const EXAMPLE = 'Atorie の「<文書名>」のデザインどおりに実装してください。'
 
 const LABEL = 'ヘッドレスで動かす'
 const enabled = computed({
@@ -46,7 +46,7 @@ watch(
   <SettingsSection>
     <template #title>ヘッドレス</template>
     <template #description
-      >Atorie を閉じたまま使えます。Claude Code が、リンクを渡した Cloud
+      >Atorie を閉じたまま使えます。Claude Code などのエージェントが、Cloud
       の文書を読み書きします。</template
     >
     <SettingsGroup data-test-id="settings-claude-code-access">
@@ -71,7 +71,9 @@ watch(
               >Claude Code に「atorie」という名前の別の MCP
               が登録されています。それを外すとオンにできます。</template
             >
-            <template v-else>開いている Claude Code には、開き直すと反映されます。</template>
+            <template v-else
+              >Claude Code に登録します。ローカルサーバーがオフでも使えます。</template
+            >
             <template v-if="companionRuntime.place === 'remote' && companionRuntime.hello?.machine">
               ({{ companionRuntime.hello.machine }} の Claude Code)</template
             >
@@ -98,7 +100,7 @@ watch(
         }}</AppButton>
       </SettingsRow>
       <div v-if="state === 'added'" class="flex flex-col gap-1.5 px-3 py-2.5">
-        <span class="text-2xs text-muted">頼み方の例</span>
+        <span class="text-2xs text-muted">プロンプト例</span>
         <AppCopyField :value="EXAMPLE" copy-label="コピー" copied-label="コピーしました" />
       </div>
     </SettingsGroup>

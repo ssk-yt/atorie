@@ -3,7 +3,7 @@
     [
       "新機能",
       [
-        "Atorie を閉じたまま、Claude Code から Cloud の書類を読み書き（設定の MCP の「ヘッドレス」）",
+        "Atorie を閉じたまま、Claude Code などから Cloud の書類を読み書き（設定の MCP の「ヘッドレス」）",
         "エージェントによる Web ページと claude.ai のアーティファクトの閲覧"
       ]
     ],
