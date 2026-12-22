@@ -86,7 +86,9 @@ export function toolDetail(input: unknown): string {
 }
 
 export function toolName(name: string): string {
-  return name.startsWith(MCP_PREFIX) ? name.slice(MCP_PREFIX.length) : name
+  if (name.startsWith(MCP_PREFIX)) return name.slice(MCP_PREFIX.length)
+  // The Companion's browser: `browser_open`.
+  return name.replace(/^mcp__browser__agent_/, '')
 }
 
 function resultText(block: Block): string {

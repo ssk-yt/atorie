@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import { createBrowsers } from '#threads/browser/browsers'
 import { createCompanion } from '#threads/companion'
 import { claudeRunner } from '#threads/runners/claude'
 import { echoScript } from '#threads/runners/echo-script'
@@ -93,6 +94,8 @@ const scripted = process.env.ATORIE_THREADS_RUNNER === 'scripted'
 // A compiled Companion has no Claude Code of its own inside: it runs the one installed.
 const executable =
   process.env.ATORIE_CLAUDE_PATH || (editorURL ? Bun.which('claude') : null) || undefined
+// Optional: without it, the agents say how to install it when they are given a web page.
+const browserPath = process.env.ATORIE_AGENT_BROWSER_PATH || Bun.which('agent-browser')
 const companion = createCompanion({
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
   runner: scripted
@@ -112,6 +115,7 @@ const companion = createCompanion({
     : {}),
   // The browser tests have a conversation summarized without writing megabytes.
   compactOverBytes: Number(process.env.ATORIE_THREADS_COMPACT_OVER_BYTES) || undefined,
+  browsers: browserPath ? createBrowsers({ executable: browserPath, dataRoot }) : null,
   appGoneMs: remote ? REMOTE_AWAY_MS : undefined,
   workRoot,
   store,

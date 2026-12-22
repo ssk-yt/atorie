@@ -94,6 +94,7 @@ export function createWarms(deps: {
     const wanted = settingsFor(settings, record, agent)
     const { model, effort } = await deps.runModel(wanted.model, wanted.effort)
     const readOnly = (await options.readOnlyTools?.()) ?? null
+    const browser = (await options.browsers?.forThread(record.id, cwd)) ?? null
     const io = documentIO(channel, documentId)
     const skills = cliSkillNames(agent.skills, await deps.skills())
     const warm: Warm = {
@@ -108,6 +109,7 @@ export function createWarms(deps: {
       instructions: agent.instructions,
       sessionId,
       cwd,
+      browser,
       history,
       turns: 0,
       readOnly,
@@ -126,7 +128,8 @@ export function createWarms(deps: {
         effort,
         mode: wanted.mode,
         cwd,
-        instructions: instructionsFor(record, agent),
+        instructions: instructionsFor(record, agent, browser !== null),
+        browser: browser?.server ?? null,
         mcp: options.mcp ? mcpFor(options.mcp, record.id) : null,
         allowedTools: [...(readOnly ?? [])]
           .filter((tool) => !ALWAYS_ASK.has(tool))
@@ -160,8 +163,9 @@ export function createWarms(deps: {
     )
     // A process that ends on its own is started again for the next message.
     void (async () => {
-      await warm.session.ended
+      await warm.session.ended.catch(() => undefined)
       if (warms.get(record.id) === warm) warms.delete(record.id)
+      await browser?.close()
     })()
     return warm
   }

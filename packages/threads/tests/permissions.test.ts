@@ -53,6 +53,22 @@ describe('permission modes', () => {
     expect(decide('mcp__openpencil__set_fill', {}, unknown).behavior).toBe('ask')
   })
 
+  test('an artifact is read by its link, into the working folder, and nothing else', () => {
+    const url = 'https://claude.ai/artifact/abc'
+    const read = { action: 'read', url }
+    expect(decide('Artifact', read, context({ mode: 'plan' })).behavior).toBe('allow')
+    expect(decide('Artifact', { ...read, out_dir: 'artifacts/abc' }, context()).behavior).toBe(
+      'allow'
+    )
+    expect(decide('Artifact', { ...read, out_dir: '../t_2' }, context()).behavior).toBe('deny')
+    for (const input of [
+      { file_path: 'a.html' },
+      { action: 'list' },
+      { action: 'delete_asset', url }
+    ])
+      expect(decide('Artifact', input, context()).behavior).toBe('deny')
+  })
+
   test('other tools are never available', () => {
     expect(decide('Bash', { command: 'ls' }, context()).behavior).toBe('deny')
     expect(decide('mcp__other__run', {}, context()).behavior).toBe('deny')

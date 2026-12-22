@@ -9,6 +9,7 @@ import { inbox, type InboxItem, type InboxKind } from '@/app/threads/mock/inbox'
 import { MOCK_THREADS } from '@/app/threads/mock/store'
 
 import { threadsInbox, type ThreadsInboxSource } from './access'
+import { toolName } from './display'
 import { ageLabel } from './labels'
 import { live } from './state'
 
@@ -73,7 +74,7 @@ function permissionItems(): InboxItem[] {
       agent: true,
       document: null,
       where: MOCK_THREADS.find((thread) => thread.id === threadId)?.title ?? '',
-      text: `${request.toolName.replace(/^mcp__openpencil__/, '')} の許可を待っています`,
+      text: `${toolName(request.toolName)} の許可を待っています`,
       at: ageLabel(0),
       unread: true,
       threadId

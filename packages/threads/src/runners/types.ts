@@ -1,3 +1,4 @@
+import type { LocalServer } from '#threads/browser/browsers'
 import type { ModelOption, PermissionMode } from '#threads/protocol/schema'
 
 /** One line of a CLI's session file, as the CLI writes it; the threads never interpret it. */
@@ -30,6 +31,8 @@ export interface SessionOptions {
   instructions: string
   /** The OpenPencil MCP server the agent edits through, with the headers that name the thread. */
   mcp: { url: string; headers: Record<string, string> } | null
+  /** The browser the agent looks at web pages with, or null when this machine has none. */
+  browser: LocalServer | null
   /** Tools the CLI may call without asking at all: the OpenPencil tools that only read. */
   allowedTools: string[]
   /** Asked before any other tool call: the permission mode's answer, or the person's (03 §1.5). */
@@ -47,7 +50,9 @@ export interface TurnInput {
   images: { mediaType: string; data: string }[]
 }
 
-export type PermissionDecision = { behavior: 'allow' } | { behavior: 'deny'; message: string }
+export type PermissionDecision =
+  /** With `input`, the call goes through with that in place of what the agent wrote. */
+  { behavior: 'allow'; input?: Record<string, unknown> } | { behavior: 'deny'; message: string }
 
 export type CanUseTool = (
   toolName: string,

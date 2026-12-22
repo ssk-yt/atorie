@@ -1,3 +1,4 @@
+import type { Browsers } from '#threads/browser/browsers'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import type { CLIStatus, ThreadNotification } from '#threads/protocol/schema'
 import type { Runner } from '#threads/runners/types'
@@ -22,6 +23,8 @@ export interface ThreadServiceOptions {
   workRoot: string
   /** The OpenPencil MCP server the agents edit through, or null when there is none. */
   mcp: { url: string; token: string | null } | null
+  /** What the agents look at web pages with, or null when this machine has no agent-browser. */
+  browsers?: Browsers | null
   /** Who asks, as the lock names a run's runner, when a call does not say (03 §2.7). */
   peer: { peer: string; user: string }
   /**

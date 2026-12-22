@@ -56,6 +56,8 @@ export interface CompanionOptions {
    * server of its own, until an editor that has one says so (`companion.useEditor`).
    */
   served?: { mcp: NonNullable<ThreadServiceOptions['mcp']>; bridge: EditorBridge } | null
+  /** What the agents look at web pages with, or null when this machine has no agent-browser. */
+  browsers?: ThreadServiceOptions['browsers']
   /** Which OpenPencil tools only read; asked of the MCP server unless a test says. */
   readOnlyTools?: ThreadServiceOptions['readOnlyTools']
   permissionTimeoutMs?: number
@@ -205,6 +207,7 @@ export function createCompanion(options: CompanionOptions = {}) {
         },
         cliStatus: async () => (await currentCLIs()).claude,
         readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(() => mcp),
+        browsers: options.browsers,
         store: options.store,
         permissionTimeoutMs: options.permissionTimeoutMs,
         get peer() {

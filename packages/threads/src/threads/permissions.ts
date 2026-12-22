@@ -84,6 +84,7 @@ export function decide(
   }
   // Reading one of the agent's skills; which ones it has is the CLI's to enforce.
   if (toolName === 'Skill') return { behavior: 'allow' }
+  if (toolName === 'Artifact') return decideArtifact(input, context.cwd)
   const access = FILE_TOOLS[toolName]
   if (access) {
     const path = pathOf(input)
@@ -97,6 +98,27 @@ export function decide(
     return { behavior: 'allow' }
   }
   return { behavior: 'deny', message: `${toolName} is not available to a thread's agent.` }
+}
+
+/**
+ * Claude Code's `Artifact` tool also publishes, shares and deletes pages of the person's account:
+ * an agent only reads one it was given the link of. Listing them would put the names of all the
+ * person's pages into a conversation others may see.
+ */
+function decideArtifact(input: Record<string, unknown>, cwd: string): Verdict {
+  if (input.action !== 'read' || typeof input.url !== 'string')
+    return {
+      behavior: 'deny',
+      message: 'Only reading an artifact by its link is allowed: action "read" with `url`.'
+    }
+  if (typeof input.out_dir === 'string' && !inside(cwd, input.out_dir))
+    return { behavior: 'deny', message: `Save it inside the thread's working folder (${cwd}).` }
+  return { behavior: 'allow' }
+}
+
+/** A tool's name as the person sees it, without the server it is from. */
+export function shortToolName(toolName: string): string {
+  return toolName.replace(OPENPENCIL_PREFIX, '').replace(/^mcp__browser__agent_/, '')
 }
 
 /** How a request ended: the person's answer, or no answer. */

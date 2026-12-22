@@ -1,5 +1,10 @@
 import { tmpdir } from 'node:os'
 
+import {
+  BROWSER_SERVER,
+  UNUSED_BROWSER_TOOLS,
+  withoutBrowserSettings
+} from '#threads/browser/browsers'
 import type { ModelOption } from '#threads/protocol/schema'
 import { pluginPath } from '#threads/threads/skills'
 import {
@@ -27,9 +32,11 @@ import type {
 } from './types'
 
 /** Built-in tools a thread's agent may use; `canUseTool` keeps them in its working folder (03 §1.5). */
-const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill']
+const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Artifact']
 /** Never given: delegation goes through other threads, not subagents (02 §2.9). */
 const NEVER = ['Agent', 'Task', 'Bash', 'WebFetch', 'WebSearch']
+/** They come with `Artifact`, which a thread's agent has to read a page with and nothing else. */
+NEVER.push('ArtifactComments', 'ArtifactData', 'ArtifactCheck')
 /** What a tool's result summary keeps of its text. */
 const SUMMARY_LENGTH = 160
 
@@ -238,7 +245,7 @@ function queryOptions(
     cwd: input.cwd,
     sessionStore: store,
     settingSources: [],
-    // Only the OpenPencil server: the person's own claude.ai connectors never reach a thread's
+    // Only the OpenPencil server and the thread's browser: the person's own claude.ai connectors never reach a thread's
     // agent (03 §1.5), and connecting to them held each next turn for seconds.
     strictMcpConfig: true,
     settings: { disableClaudeAiConnectors: true },
@@ -256,7 +263,14 @@ function queryOptions(
     },
     tools: BUILT_IN_TOOLS,
     allowedTools: input.allowedTools,
-    disallowedTools: NEVER,
+    disallowedTools: input.browser ? [...NEVER, ...UNUSED_BROWSER_TOOLS] : NEVER,
+    env: {
+      ...withoutBrowserSettings(process.env),
+      // Reads the claude.ai artifacts a person links, with their own login; off by default in the
+      // SDK. A CLI too old to know it goes without the tool.
+      CLAUDE_CODE_ARTIFACT: '1',
+      CLAUDE_CODE_ARTIFACT_COMMENTS: '0'
+    },
     permissionMode: SDK_PERMISSION_MODE[input.mode],
     // Everything else comes here: the mode's rule, or a permission box for the person.
     canUseTool: async (toolName, toolInput, context) => {
@@ -265,7 +279,7 @@ function queryOptions(
         toolUseID: context.toolUseID
       })
       return decision.behavior === 'allow'
-        ? { behavior: 'allow', updatedInput: toolInput }
+        ? { behavior: 'allow', updatedInput: decision.input ?? toolInput }
         : { behavior: 'deny', message: decision.message }
     },
     maxTurns: input.maxTurns
@@ -274,10 +288,14 @@ function queryOptions(
   else options.sessionId = input.sessionId
   if (input.model) options.model = input.model
   if (input.effort && isEffort(input.effort)) options.effort = input.effort
+  options.mcpServers = {}
   if (input.mcp)
-    options.mcpServers = {
-      openpencil: { type: 'http', url: input.mcp.url, headers: input.mcp.headers }
+    options.mcpServers.openpencil = {
+      type: 'http',
+      url: input.mcp.url,
+      headers: input.mcp.headers
     }
+  if (input.browser) options.mcpServers[BROWSER_SERVER] = { type: 'stdio', ...input.browser }
   if (executable) options.pathToClaudeCodeExecutable = executable
   return options
 }

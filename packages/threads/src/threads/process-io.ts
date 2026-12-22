@@ -1,3 +1,4 @@
+import { BROWSER_PREFIX, type ThreadBrowser } from '#threads/browser/browsers'
 import { COMPACTING } from '#threads/protocol/compaction'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
@@ -25,7 +26,7 @@ import { SECOND_MS } from '@open-pencil/std/timing'
 import { offloadEntry } from './blobs'
 import { nodeIdsOf, type documentIO, type DocumentChannel } from './context'
 import { carriedBytes, noticeLine, shareableLines } from './lines'
-import { decide, denialMessage, OPENPENCIL_PREFIX, type PermissionRequests } from './permissions'
+import { decide, denialMessage, shortToolName, type PermissionRequests } from './permissions'
 import type { Records } from './records'
 
 /** The state reason while a run waits on a permission box; the app words it (05 §4.7). */
@@ -71,6 +72,8 @@ export interface Warm {
   instructions: string
   sessionId: string
   cwd: string
+  /** What the agent looks at web pages with; null when this machine has no agent-browser. */
+  browser: ThreadBrowser | null
   /** The transcript when it started; empty means no turn has run yet. */
   history: TranscriptLine[]
   turns: number
@@ -169,15 +172,35 @@ export function createProcessIO(options: {
     if (!turn) return { behavior: 'deny', message: 'No turn is running.' }
     if (!(await options.holdsLock(warm)))
       return { behavior: 'deny', message: 'Another machine took this thread over.' }
-    const { channel, documentId, threadId } = warm
+    const { threadId } = warm
+    if (warm.browser && toolName.startsWith(BROWSER_PREFIX)) {
+      // Looking at a page changes nothing in the document, so every mode may.
+      const verdict = await warm.browser.decide(toolName.slice(BROWSER_PREFIX.length), input)
+      if (verdict.behavior !== 'ask') return verdict
+      const answer = await askPerson(warm, turn, toolName, verdict.input, signal)
+      if (answer.behavior === 'deny') return answer
+      verdict.granted()
+      return { behavior: 'allow', input: verdict.input }
+    }
     const verdict = decide(toolName, input, {
       mode: turn.mode,
       cwd: warm.cwd,
       readOnly: warm.readOnly,
       remembered: rememberedIn(threadId)
     })
-    if (verdict.behavior !== 'ask') return verdict
-    const tool = toolName.replace(OPENPENCIL_PREFIX, '')
+    return verdict.behavior === 'ask' ? askPerson(warm, turn, toolName, input, signal) : verdict
+  }
+
+  /** Asks the person about a call through a box, while the thread shows it waits on them. */
+  async function askPerson(
+    warm: Warm,
+    turn: Turn,
+    toolName: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal
+  ): Promise<PermissionDecision> {
+    const { channel, documentId, threadId } = warm
+    const tool = shortToolName(toolName)
     const reason = PERMISSION_REASON_PREFIX + tool
     const runId = turn.runId
     await setState(channel, documentId, threadId, 'awaitingInput', reason, { run: runId }).catch(
