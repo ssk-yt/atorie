@@ -8,6 +8,7 @@ import {
   HARNESS_PACKAGE
 } from '@/app/ai/agents/pi/companion'
 import { MCP_EXECUTABLE, MCP_INSTALL_TARGET, MCP_PACKAGE_NAME } from '@/app/automation/mcp/failure'
+import { localServerEnabled } from '@/app/automation/mcp/preferences'
 import { restartMCPRuntime } from '@/app/automation/mcp/runtime'
 import { canRunHostProcesses } from '@/app/tauri/capabilities'
 import { detectUserAgent } from '@/app/tauri/command'
@@ -318,6 +319,8 @@ export const agentDiscovery = createAgentDiscovery({
   installBridge: installCanvasBridge,
   installHarness: installHarnessCompanion,
   async restartBridge() {
+    // Set up for an agent that works through it, so it stays on (fork).
+    localServerEnabled.value = true
     const result = await restartMCPRuntime()
     if (!result.ok) throw result.error
   }

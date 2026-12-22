@@ -53,6 +53,18 @@ describe('MCP runtime service', () => {
     expect(catalogs.at(-1)?.map((tool) => tool.name)).toEqual(['get_page_tree'])
   })
 
+  test('a server turned off and on again keeps the editor (fork)', async () => {
+    const { calls, service } = setup()
+    service.hold(getStore)
+    expect(calls).toEqual([])
+    expect(await service.restart()).toEqual({ ok: true })
+    await service.pause()
+    expect(service.state.status).toBe('stopped')
+    expect(calls).toEqual(['connect', 'disconnect-bridge', 'disconnect-server'])
+    expect(await service.restart()).toEqual({ ok: true })
+    expect(service.state.status).toBe('running')
+  })
+
   test('serializes refresh behind stop so stale health cannot restore running state', async () => {
     let releaseHealth: (() => void) | undefined
     const blockedHealth = new Promise<void>((resolve) => {

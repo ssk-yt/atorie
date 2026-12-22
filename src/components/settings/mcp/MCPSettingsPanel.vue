@@ -11,11 +11,12 @@ import {
 import { useMCPServerSetup } from '@/app/ai/agents/setup/use'
 import { restartFixesMCPFailure } from '@/app/automation/mcp/failure'
 import {
+  localServerEnabled,
   mcpAuthenticationEnabled,
   mcpRootDirectory,
   mcpSelectionOnly
 } from '@/app/automation/mcp/preferences'
-import { localMCPAvailable, mcpRuntime } from '@/app/automation/mcp/runtime'
+import { localMCPAvailable, mcpRuntime, setLocalServerEnabled } from '@/app/automation/mcp/runtime'
 import { useMCPSettings } from '@/app/automation/mcp/settings/use'
 import { needsMCPInstall } from '@/app/automation/mcp/setup-prompt'
 import { openToolAccessSettings, toolAccessCounts } from '@/app/automation/tool-access/settings/use'
@@ -31,7 +32,6 @@ import AppCopyField from '@/components/ui/input/AppCopyField.vue'
 import AppSwitch from '@/components/ui/toggle/AppSwitch.vue'
 import { DESKTOP_DOWNLOAD_URL, MCP_SERVER_DOCS_URL } from '@/constants'
 
-import ClaudeCodeAccess from './ClaudeCodeAccess.vue'
 import MCPFailureAlert from './MCPFailureAlert.vue'
 
 const automation = useAutomationMessages()
@@ -39,6 +39,12 @@ const settings = useSettingsMessages()
 const common = useCommonMessages()
 const ai = useAIMessages()
 const available = localMCPAvailable()
+/** Fork: the local server runs only where the person turned it on. */
+const LOCAL_SERVER_LABEL = 'ローカルサーバーを使う'
+const localServer = computed({
+  get: () => localServerEnabled.value,
+  set: (on) => void setLocalServerEnabled(on)
+})
 const restarting = computed(() => mcpRuntime.status === 'starting' || mcpRuntime.checking)
 const alertRestarts = computed(() =>
   Boolean(mcpRuntime.failure && restartFixesMCPFailure(mcpRuntime.failure))
@@ -76,11 +82,11 @@ const serverSetup = useMCPServerSetup(() =>
   <SettingsSection data-test-id="settings-mcp-automation-panel">
     <template #title>{{ automation.localServer }}</template>
     <template #description>
-      {{ automation.description }}
+      Atorie を開いて使います。Claude Code などが、いま画面で開いている文書を読み書きします。
       <SettingsLink :href="MCP_SERVER_DOCS_URL">{{ common.learnMore }}</SettingsLink>
     </template>
     <!-- While the alert offers Restart as its fix, it is the only Restart on the page. -->
-    <template v-if="available && !alertRestarts" #actions>
+    <template v-if="available && localServer && !alertRestarts" #actions>
       <AppButton
         variant="outline"
         :disabled="mcpRuntime.externallyManaged"
@@ -91,14 +97,24 @@ const serverSetup = useMCPServerSetup(() =>
         {{ mcpRuntime.externallyManaged ? automation.externallyManaged : automation.restart }}
       </AppButton>
     </template>
-    <!-- Fork: wherever the Companion is, with or without a server of the app's own -->
-    <ClaudeCodeAccess />
     <AppAlert v-if="!available" :heading="automation.localServerDesktopOnly">
       <template #actions>
         <SettingsLink :href="DESKTOP_DOWNLOAD_URL">{{ ai.aiSetupGetDesktop }}</SettingsLink>
       </template>
     </AppAlert>
-    <template v-else>
+    <SettingsGroup v-else>
+      <SettingsRow
+        :label="LOCAL_SERVER_LABEL"
+        description="オフのままでも、ヘッドレスとスレッドは使えます。"
+      >
+        <AppSwitch
+          v-model="localServer"
+          :label="LOCAL_SERVER_LABEL"
+          data-test-id="settings-local-server"
+        />
+      </SettingsRow>
+    </SettingsGroup>
+    <template v-if="available && localServer">
       <SettingsGroup data-slot="mcp-server-status">
         <SettingsRow>
           <template #label>

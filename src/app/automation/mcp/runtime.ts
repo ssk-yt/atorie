@@ -8,7 +8,7 @@ import { isTauri } from '@/app/tauri/env'
 
 import { mcpFailure, type MCPFailure } from './failure'
 import { getAutomationHealthFailure, type AutomationHealth } from './health'
-import { setMCPToolDescriptors } from './preferences'
+import { localServerEnabled, setMCPToolDescriptors } from './preferences'
 import {
   type AutomationServerHandle,
   readAutomationHealth,
@@ -193,6 +193,12 @@ export function createMCPRuntimeService(dependencies: MCPRuntimeDependencies) {
       activeStore = getStore
       return enqueue(startOperation)
     },
+    /** Keeps the editor for a server started later, without one now (fork). */
+    hold(getStore: () => EditorStore): void {
+      activeStore = getStore
+    },
+    /** Stops the server but keeps the editor, so `restart` can start it again (fork). */
+    pause: () => enqueue(() => stopOperation(false)),
     stop: () => enqueue(() => stopOperation(true)),
     restart: () =>
       enqueue(async () => {
@@ -227,5 +233,14 @@ const appMCPRuntime = createMCPRuntimeService({
 export const mcpRuntime = appMCPRuntime.state
 export const refreshMCPRuntime = appMCPRuntime.refresh
 export const restartMCPRuntime = () => appMCPRuntime.restart()
-export const startMCPRuntime = (getStore: () => EditorStore) => appMCPRuntime.start(getStore)
+/** Starts the local server with the app, where the person turned it on (fork). */
+export async function startMCPRuntime(getStore: () => EditorStore): Promise<void> {
+  if (localServerEnabled.value) await appMCPRuntime.start(getStore)
+  else appMCPRuntime.hold(getStore)
+}
+/** Turns the local server on or off, now and for the next time the app opens (fork). */
+export async function setLocalServerEnabled(on: boolean): Promise<void> {
+  localServerEnabled.value = on
+  await (on ? appMCPRuntime.restart() : appMCPRuntime.pause())
+}
 export const stopMCPRuntime = () => appMCPRuntime.stop()
