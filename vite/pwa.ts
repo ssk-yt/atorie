@@ -11,6 +11,8 @@ export const NOT_EDITOR_PAGES = [
   /^\/api\//,
   // Fork: the Companion's downloads, which the Worker serves (docs/07 §9.1).
   /^\/downloads\//,
+  // Fork: Atorie's front page, and its files.
+  /^\/download(?:[/?]|$)/,
   /^\/\.well-known\//,
   /^\/(?:welcome|auth|account|admin)(?:[/?]|$)/
 ]

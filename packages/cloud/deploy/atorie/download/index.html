@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Atorie</title>
+    <meta
+      name="description"
+      content="キャンバスの上で、エージェントと一緒にデザインを作るアプリです。"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600&display=swap"
+    />
+    <link rel="stylesheet" href="/download/page.css" />
+    <link rel="stylesheet" href="/download/sections.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <path
+          id="mk"
+          d="M113.24 8.84L146.42 100L183.02 100C205.85 100 225.07 117.1 227.72 139.78C230.37 162.45 215.61 183.52 193.4 188.79C171.18 194.05 148.54 181.85 140.73 160.39L128.22 126L82.14 126L91.61 100L118.75 100L100.92 51.01L54.64 178.16C52.91 183.3 48.05 187 42.32 187C35.14 187 29.32 181.18 29.32 174C29.32 172.33 29.64 170.74 30.21 169.27L88.6 8.84C90.34 3.7 95.2 0 100.92 0C106.65 0 111.51 3.7 113.24 8.84ZM155.89 126L165.17 151.5C168.46 160.56 178.02 165.71 187.4 163.49C196.78 161.26 203.01 152.37 201.89 142.79C200.77 133.22 192.66 126 183.02 126L155.89 126ZM0 114.5L15.92 126L37.45 126L46.91 100L15.92 100L0 111.5L21.32 111.5C21.84 110.6 22.81 110 23.92 110C25.58 110 26.92 111.34 26.92 113C26.92 114.66 25.58 116 23.92 116C22.81 116 21.84 115.4 21.32 114.5L0 114.5Z"
+        />
+        <symbol id="down" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14" /></symbol>
+        <symbol id="copy" viewBox="0 0 24 24">
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15V6a2 2 0 0 1 2-2h8" />
+        </symbol>
+        <symbol id="ch" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6" /></symbol>
+        <symbol id="ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></symbol>
+        <symbol id="un" viewBox="0 0 24 24">
+          <path d="M8 14L4 10l4-4M4 10h10a5 5 0 0 1 0 10h-3" />
+        </symbol>
+        <symbol id="re" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5" /></symbol>
+        <symbol id="pa" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></symbol>
+        <symbol id="pl2" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" /></symbol>
+      </defs>
+    </svg>
+
+    <main class="stage" id="stage">
+      <div class="ry" aria-hidden="true">
+        <svg id="ryt"></svg>
+        <div class="span" id="span"></div>
+        <div class="cur" id="cy"></div>
+      </div>
+      <section class="hero">
+        <div class="left">
+          <a class="logo" href="/"
+            ><svg viewBox="-2.3 -20.46 234.98 234.98" aria-hidden="true">
+              <use href="#mk" fill="#e8553a" /></svg
+            >Atorie</a
+          >
+          <div class="say">
+            <h1 id="h1">
+              <span class="txt">Atorie を<br />ダウンロード</span
+              ><button
+                class="again"
+                id="again"
+                title="名前の由来をもう一度見る"
+                aria-label="名前の由来をもう一度見る"
+              ></button>
+            </h1>
+            <p class="lead">キャンバスの上で、エージェントと一緒にデザインを作るアプリです。</p>
+            <div class="go">
+              <a class="btn" id="get" href="/downloads/atorie-setup.exe"
+                ><svg class="i"><use href="#down" /></svg><span>Windows 版をダウンロード</span></a
+              ><a id="web" href="/auth/sign-in">ブラウザで開く</a>
+            </div>
+            <p class="meta num">
+              <span id="about"></span><a id="local" href="/?local">アカウントなしで使う</a>
+            </p>
+          </div>
+        </div>
+        <div class="canvas" id="canvas">
+          <div class="rx" aria-hidden="true">
+            <svg id="rxt"></svg>
+            <div class="span" id="spx"></div>
+            <div class="cur" id="cx"></div>
+          </div>
+          <div class="art">
+            <svg
+              id="ed"
+              class="play"
+              viewBox="-70 -75 370 370"
+              role="group"
+              aria-label="編集できる Atorie のロゴ"
+            >
+              <defs>
+                <mask
+                  id="cutA"
+                  maskUnits="userSpaceOnUse"
+                  x="-400"
+                  y="-400"
+                  width="1100"
+                  height="1100"
+                >
+                  <rect x="-400" y="-400" width="1100" height="1100" fill="#fff" />
+                  <path id="gap" stroke="#000" />
+                </mask>
+                <mask
+                  id="slit"
+                  maskUnits="userSpaceOnUse"
+                  x="-400"
+                  y="-400"
+                  width="1100"
+                  height="1100"
+                >
+                  <rect x="-400" y="-400" width="1100" height="1100" fill="#fff" />
+                  <path id="sl" stroke="#000" />
+                  <circle id="ho" />
+                </mask>
+              </defs>
+              <g id="gs" aria-hidden="true"></g>
+              <g id="body" fill="none" mask="url(#slit)">
+                <path id="nib" class="late" />
+                <g mask="url(#cutA)"><path id="la" class="ln" pathLength="1" /></g>
+                <path id="lb" class="ln b" pathLength="1" stroke-linecap="round" />
+              </g>
+              <g class="ui" id="ui">
+                <rect class="bx" id="bx" pointer-events="none" />
+                <text id="tg">Atorie</text>
+                <rect class="pill" id="pl" />
+                <text class="pt num" id="pt"></text>
+              </g>
+            </svg>
+          </div>
+          <div class="tools">
+            <p>点をドラッグして編集</p>
+            <hr />
+            <button
+              class="sw"
+              data-col="#e8553a"
+              style="--c: #e8553a"
+              title="オレンジ"
+              aria-label="オレンジ"
+            ></button
+            ><button
+              class="sw"
+              data-col="#7c3aed"
+              style="--c: #7c3aed"
+              title="紫"
+              aria-label="紫"
+            ></button
+            ><button
+              class="sw"
+              data-col="#0d9488"
+              style="--c: #0d9488"
+              title="緑"
+              aria-label="緑"
+            ></button>
+            <hr />
+            <button id="undo" title="元に戻す（Ctrl+Z）" aria-label="元に戻す">
+              <svg class="i"><use href="#un" /></svg></button
+            ><button id="reset" title="最初の形に戻す" aria-label="最初の形に戻す">
+              <svg class="i"><use href="#re" /></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="feat">
+        <div class="left">
+          <div class="stick">
+            <h2 class="full">
+              <a href="#f1"><i>A</i>gentic <i>T</i>hreads</a>
+              <a href="#f2"><i>O</i>n <i>R</i>ealtime</a>
+              <a href="#f3"><i>I</i>nterface <i>E</i>ditor</a>
+            </h2>
+            <div class="desc" id="desc"></div>
+          </div>
+        </div>
+        <div>
+          <div class="demo" id="f1">
+            <div class="cap">
+              <p class="jp">選んだレイヤーから、エージェントに依頼</p>
+              <p class="d">
+                スレッドはキャンバス上のレイヤーに紐づきます。デザイン、批評、アニメーションなど、役割の違うエージェントを並行して動かせます。
+              </p>
+            </div>
+            <div
+              class="ly"
+              data-ly="threads"
+              role="img"
+              aria-label="選んだレイヤーにスレッドを立て、2 つのエージェントがボタンと見出しを同時に直す様子"
+            ></div>
+            <button class="pp"></button>
+          </div>
+          <div class="demo" id="f2">
+            <div class="cap">
+              <p class="jp">同じキャンバスを、同時に編集</p>
+              <p class="d">
+                メンバーの操作も、エージェントの作業も、その場で全員の画面に反映されます。アプリとブラウザのどちらからでも参加できます。
+              </p>
+            </div>
+            <div
+              class="ly"
+              data-ly="realtime"
+              role="img"
+              aria-label="2 人とエージェントが 1 枚のポスターを同時に仕上げる様子"
+            ></div>
+            <button class="pp"></button>
+          </div>
+          <div class="demo" id="f3">
+            <div class="cap">
+              <p class="jp">画面デザインのための、本格的なエディタ</p>
+              <p class="d">
+                オートレイアウト、コンポーネント、変数に対応しています。.fig と .pen
+                のファイルも開けます。
+              </p>
+            </div>
+            <div
+              class="ly"
+              data-ly="editor"
+              role="img"
+              aria-label="間隔、余白、角丸、変数の色を変えると、画面全体が付いてくる様子"
+            ></div>
+            <button class="pp"></button>
+          </div>
+        </div>
+      </section>
+      <section class="log" id="log">
+        <div class="left">
+          <nav class="pin" aria-label="バージョン">
+            <h2>バージョン</h2>
+            <ul id="list"></ul>
+          </nav>
+        </div>
+        <div class="rels">
+          <h2 class="rn" id="notes">Release notes</h2>
+          <div id="rels"></div>
+          <footer class="foot">
+            <span>過去のバージョンは直近の 3 つまで公開しています。</span
+            ><a href="https://github.com/ssk-yt/atorie">GitHub</a>
+          </footer>
+        </div>
+      </section>
+    </main>
+    <!-- releases -->
+    <script type="module" src="/download/page.js"></script>
+  </body>
+</html>

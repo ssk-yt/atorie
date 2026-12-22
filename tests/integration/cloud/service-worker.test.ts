@@ -17,6 +17,7 @@ describe('editor service worker on a Cloud server', () => {
     expect(servedByEditor('/.well-known/openpencil')).toBe(false)
     // Fork: the Companion's downloads, which a link opens as a page.
     expect(servedByEditor('/downloads/atorie-companion.exe')).toBe(false)
+    expect(servedByEditor('/download')).toBe(false)
   })
 
   test('serves the editor’s own pages offline', () => {

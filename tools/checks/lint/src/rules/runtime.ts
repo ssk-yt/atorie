@@ -19,6 +19,7 @@ const noDirectStorageAccess = {
       '/src/app/settings/theme.ts',
       '/src/app/shell/layout-storage.ts',
       '/src/app/storage/renamed.ts',
+      '/packages/cloud/deploy/atorie/download/local-editor-storage.js',
       '/packages/vue/src/i18n/locale.ts'
     ]
     if (allowedFiles.some((suffix) => file.endsWith(suffix))) return {}

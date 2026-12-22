@@ -165,7 +165,12 @@ export function createCloudPortalRouter(context: PortalContext) {
 
   // Guards rather than a catch-all route: a redirect record runs before them, and the editor's
   // own address, which they send on, would match it again.
-  router.beforeEach((to) => {
+  router.beforeEach((to, from) => {
+    // Fork: Atorie's server answers /welcome with its front page, so leaving an account loads it.
+    if (to.name === 'welcome' && from.matched.length > 0) {
+      globalThis.location.assign(to.fullPath)
+      return false
+    }
     if (!isCloudPortalPage(to.path)) {
       globalThis.location.assign(to.fullPath)
       return false

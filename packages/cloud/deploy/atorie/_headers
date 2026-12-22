@@ -30,3 +30,13 @@
   Cache-Control: public, max-age=3600
   X-Content-Type-Options: nosniff
   X-Robots-Tag: noindex, nofollow, noarchive
+
+# The front page's files (landing.ts), which keep their names from one deploy to the next.
+/download/*
+  Cache-Control: no-cache
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+# Its animations run their own inline scripts, so in an opaque origin, and only inside it.
+/download/layers/*
+  Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'

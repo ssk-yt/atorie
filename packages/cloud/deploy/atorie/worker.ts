@@ -1,6 +1,7 @@
 import { createCloudflareCloud } from '@open-pencil/cloud/runtime/cloudflare'
 
 import { COMPANION_ROUTE, remoteCompanion, type RemoteCompanionEnv } from './companion'
+import { landingPage, RELEASES_KEY, showsLanding, type LandingEnv } from './landing'
 import config from './openpencil-cloud.toml'
 import { usagePage, type UsageEnv } from './usage'
 
@@ -13,13 +14,19 @@ type ReleaseBucket = {
     size: number
     httpEtag: string
     httpMetadata?: { contentType?: string }
+    text(): Promise<string>
   } | null>
 }
 
 const DOWNLOADS = '/downloads/'
 
 /** The update feeds every Companion and desktop app reads: always asked again. */
-const FEEDS = new Set(['companion.json', 'desktop/latest.json', 'desktop/nightly.json'])
+const FEEDS = new Set([
+  'companion.json',
+  'desktop/latest.json',
+  'desktop/nightly.json',
+  RELEASES_KEY
+])
 
 function cacheControl(key: string): string {
   if (FEEDS.has(key)) return 'no-cache'
@@ -54,9 +61,13 @@ export default {
   ...cloud.worker,
   fetch(
     request: Request,
-    env: Record<string, unknown> & UsageEnv & RemoteCompanionEnv & { RELEASES: ReleaseBucket },
+    env: Record<string, unknown> &
+      UsageEnv &
+      RemoteCompanionEnv &
+      LandingEnv & { RELEASES: ReleaseBucket },
     context: never
   ) {
+    if (showsLanding(request)) return landingPage(request, env)
     const url = new URL(request.url)
     if (url.pathname === COMPANION_ROUTE && request.method === 'GET')
       return remoteCompanion(request, env, async (session) => {
