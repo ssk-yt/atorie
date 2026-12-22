@@ -44,6 +44,10 @@
   .rels {
     border-top: 1px solid var(--line);
   }
+  /* Room under the oldest version for it to reach the line that marks it (page.js). */
+  .rel:last-child {
+    min-height: calc(100vh - min(28vh, 320px) - 100px);
+  }
 }
 .full {
   font-size: clamp(32px, 3.7vw, 54px);
@@ -78,16 +82,15 @@
 }
 .desc > div {
   grid-area: 1/1;
+  transition: opacity 0.5s 0.2s;
+}
+/* The one on show inherits its visibility: set, it would lie unseen over the other sections' links. */
+.desc > div:not(.on) {
   opacity: 0;
   visibility: hidden;
   transition:
     opacity 0.25s,
     visibility 0.25s;
-}
-.desc > .on {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 0.5s 0.2s;
 }
 .jp {
   font-size: 18px;

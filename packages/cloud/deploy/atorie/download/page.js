@@ -157,10 +157,12 @@ function drawRulers() {
 
 const sections = $$('.stage > section').filter((part) => !part.hidden)
 const reached = (part) => part.getBoundingClientRect().top < innerHeight / 2
+// Versions are short: marked past the middle, one chosen in the list would give way to the next.
+const releaseReached = (part) => part.getBoundingClientRect().top < Math.min(innerHeight / 3, 360)
 
 function markShown() {
   const top = stage.getBoundingClientRect().top
-  const shown = [...demos, ...$$('.rel')].findLast(reached)
+  const shown = $$('.rel').findLast(releaseReached) ?? demos.findLast(reached)
   const box = (shown ?? $('#bx')).getBoundingClientRect()
   $('#span').style.transform = `translateY(${box.top - top}px)`
   $('#span').style.height = `${box.height}px`

@@ -7,6 +7,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 /** Where a demo rests for someone who asked for less motion: its work is done by then. */
 const RESTING_MS = 5400
 
+/** When the name's animation has come back to the title. */
+const TITLE_BACK_MS = 3700
+
 const ready = new Set()
 const tell = (frame, message) => frame.contentWindow.postMessage(message, '*')
 
@@ -67,7 +70,15 @@ function nameAnimation(heading, again) {
       '--k',
       String(Number.parseFloat(getComputedStyle(heading).fontSize) / 64)
     )
-  const play = () => tell(frame, { cmd: 'play', at: 0, loop: false })
+  let telling = 0
+  // What stands under the title waits for the animation to end on it (page.css).
+  const play = () => {
+    const block = heading.parentNode
+    block.classList.remove('told')
+    clearTimeout(telling)
+    telling = setTimeout(() => block.classList.add('told'), TITLE_BACK_MS)
+    tell(frame, { cmd: 'play', at: 0, loop: false })
+  }
   again.addEventListener('click', () => {
     if (ready.has(frame)) play()
   })

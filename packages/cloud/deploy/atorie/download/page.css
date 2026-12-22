@@ -219,6 +219,35 @@ svg.i {
   letter-spacing: -0.03em;
   font-feature-settings: 'palt';
 }
+/* Under the title nothing shows until its animation has ended on it (demos.js); then the rest
+   rises in, one after another. Should the scripts fail, it comes on its own. */
+@media (prefers-reduced-motion: no-preference) {
+  .say > :not(h1) {
+    transition:
+      opacity 0.6s,
+      transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .say > .go {
+    transition-delay: 0.12s;
+  }
+  .say > .meta {
+    transition-delay: 0.24s;
+  }
+  .say:not(.told) > :not(h1) {
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(28px);
+    transition: none;
+    animation: rise 0.8s 8s forwards;
+  }
+}
+@keyframes rise {
+  to {
+    opacity: 1;
+    visibility: inherit;
+    transform: none;
+  }
+}
 .say .lead {
   margin-top: 22px;
   color: var(--sub);
