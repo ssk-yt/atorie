@@ -23,6 +23,7 @@ import {
 import { nodeChangeToProps } from '../node-change'
 import { generatedFrameCodec } from '../node-change/generated/codecs'
 import { readNodeChangePluginData } from '../node-change/plugin-data'
+import { createPresentLayers } from './adopt'
 import { applyDocumentEffectBindings } from './bindings/effects'
 import { applyDocumentLayoutBindings } from './bindings/layout'
 import { applyDocumentPaintBindings } from './bindings/paint'
@@ -281,9 +282,27 @@ function materializeReaderInto(
       if (occurrence.layoutScale !== undefined) layoutScales.set(node.id, occurrence.layoutScale)
     }
   }
-  /** A record's layer keeps the record's GUID, unless a layer has it already: a repeated record. */
-  const recordId = ({ sourceId }: InstanceOccurrence): string | undefined =>
-    graph.isEntityIdTaken(sourceId) ? undefined : sourceId
+  const present = createPresentLayers(state, existingNodeIds)
+  const builtEarlier = new Set(sources.values())
+  for (const { materialized } of components.values())
+    for (const node of materialized.nodes.values()) builtEarlier.add(node.id)
+  /** Records whose GUID a layer this reader never built has, such as one from a live room. */
+  const taken = new Set<InstanceOccurrence>()
+  /**
+   * A record's layer keeps the record's GUID, unless a layer has it already: a repeated record,
+   * or one whose layer is `present`, which then takes this one's place.
+   */
+  const recordId = (occurrence: InstanceOccurrence): string | undefined => {
+    const { sourceId } = occurrence
+    if (!graph.isEntityIdTaken(sourceId)) return sourceId
+    if (existingNodeIds.has(sourceId) && !builtEarlier.has(sourceId)) taken.add(occurrence)
+    return undefined
+  }
+  const notePresent = (nodes: ReadonlyMap<InstanceOccurrence, SceneNode>): void => {
+    if (taken.size === 0) return
+    for (const [occurrence, node] of nodes)
+      if (taken.has(occurrence)) present.note(node, occurrence.sourceId)
+  }
   /** Generated frames whose records name other layers, linked once the pass has made them. */
   const linked: Array<{ node: SceneNode; record: NodeChange }> = []
   const createShells = (occurrence: InstanceOccurrence, parentId: string): void => {
@@ -300,6 +319,7 @@ function materializeReaderInto(
     const node = id
       ? graph.createNodeWithId(id, nodeType, parentId, props)
       : graph.createNode(nodeType, parentId, props)
+    if (!id && taken.has(occurrence)) present.note(node, occurrence.sourceId)
     sources.set(occurrence.sourceId, node.id)
     if (node.type === 'COMPONENT') componentIds.set(occurrence.sourceId, node.id)
     const codec = generatedFrameCodec(node.type)
@@ -339,6 +359,7 @@ function materializeReaderInto(
       recordId
     })
     rememberDerivedSizes(built.nodes)
+    notePresent(built.nodes)
     if (edited) {
       reconcileLiveComponentEdits(graph, built)
       for (const id of definitionInstances(item.occurrence, built.nodes)) resync.add(id)
@@ -375,6 +396,7 @@ function materializeReaderInto(
           recordId
         })
         rememberDerivedSizes(materialized.nodes)
+        notePresent(materialized.nodes)
         linkInstanceSourceChildren(child, materialized, components)
         if (edited) {
           reconcileLiveComponentEdits(graph, materialized)
@@ -392,6 +414,7 @@ function materializeReaderInto(
     if (parent) parent.childIds = mergeSavedOrder(graph, parent.childIds, ordered, existingNodeIds)
   }
   for (const page of pages) populateInstances(page)
+  present.adopt()
   // Before instances sync, so they bind and assign the set properties their variants' copies
   // stand for.
   const componentSources = new Map([...componentIds].map(([source, node]) => [node, source]))
@@ -400,12 +423,13 @@ function materializeReaderInto(
     [...graph.nodes.values()].filter((node) => !existingNodeIds.has(node.id)),
     (variant) => state.propertyCopies(componentSources.get(variant.id) ?? variant.id)
   )
-  for (const instanceId of resync) graph.syncInstance(instanceId)
+  for (const instanceId of resync) if (graph.getNode(instanceId)) graph.syncInstance(instanceId)
   if (resync.size > 0) restoreDerivedSizes(graph, derivedSizes)
   // Records name other layers by GUID, so links wait until every layer of the pass exists,
   // instances and the layers inside them included.
   const layerOf = (sourceId: string) => sources.get(sourceId)
   for (const { node, record } of linked) {
+    if (!graph.getNode(node.id)) continue
     generatedFrameCodec(node.type)?.link?.(graph, node, record, layerOf)
   }
   // Layers and ranges name their styles by the styles' own IDs, which the records' GUIDs are,

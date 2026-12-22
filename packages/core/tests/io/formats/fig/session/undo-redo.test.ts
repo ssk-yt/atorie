@@ -70,6 +70,8 @@ test('later page instances inherit edits to an already loaded component', async 
       .filter((node) => node.type === 'INSTANCE')
       .map((node) => graph.getChildren(node.id)[0].text)
   ).toEqual(['Component edit', 'Explicit'])
+  // A load that fails takes its layers back, and the page is read again from the checkpoint.
+  for (const child of graph.getChildren(pageId)) graph.deleteNode(child.id)
   const beforeFailure = graph.nodes.size
   graph.createNode('RECTANGLE', liveComponent.id, { name: 'Added child' })
   const retry = createFigDocumentSession(
