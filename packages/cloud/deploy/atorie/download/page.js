@@ -155,11 +155,12 @@ function drawRulers() {
   $('#rxt').innerHTML = marks
 }
 
+const sections = $$('.stage > section').filter((part) => !part.hidden)
+const reached = (part) => part.getBoundingClientRect().top < innerHeight / 2
+
 function markShown() {
   const top = stage.getBoundingClientRect().top
-  const shown = [...demos, ...$$('.rel')].findLast(
-    (part) => part.getBoundingClientRect().top < innerHeight * 0.45
-  )
+  const shown = [...demos, ...$$('.rel')].findLast(reached)
   const box = (shown ?? $('#bx')).getBoundingClientRect()
   $('#span').style.transform = `translateY(${box.top - top}px)`
   $('#span').style.height = `${box.height}px`
@@ -173,13 +174,9 @@ function markShown() {
   const lit = at < 0 ? demos.length - 1 : at
   $$('.full a').forEach((part, index) => part.setAttribute('aria-current', String(index === lit)))
   descriptions.forEach((text, index) => text.classList.toggle('on', index === lit))
-  // The name shows only while its section holds the whole of it, so no edge passes through it.
-  const features = $('.feat').getBoundingClientRect()
-  const name = $('.stick').getBoundingClientRect()
-  $('.feat').classList.toggle(
-    'shown',
-    features.top < name.top - 32 && features.bottom > name.bottom + 32
-  )
+  // The left shows the words of the section in the middle of the screen.
+  const section = sections.findLast(reached) ?? sections[0]
+  for (const part of sections) part.classList.toggle('shown', part === section)
 }
 
 const logo = createLogo({

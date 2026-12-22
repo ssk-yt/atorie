@@ -1,29 +1,49 @@
-/* The name read as one phrase, the part on show lit. It stays in the middle of the screen and
-   fades in while the demos pass beside it, rather than scrolling with them. */
+/* The name read as one phrase, the part on show lit. */
 .feat {
   display: grid;
   grid-template-columns: var(--x) minmax(0, 1fr);
   --h: max(640px, 76vh);
 }
-.stick {
-  position: fixed;
-  z-index: 1;
-  left: 0;
-  top: 50%;
-  width: var(--x);
-  padding: 0 40px 0 var(--pad);
-  transform: translateY(calc(-50% + 14px));
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity 0.45s,
-    transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
-    visibility 0.45s;
-}
-.feat.shown .stick {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(-50%);
+/* Beside the canvas the left never scrolls: each section's words hold the middle of the screen,
+   and one gives way to the next where it stands as the right goes by. */
+@media (min-width: 861px) {
+  .logo {
+    position: fixed;
+    z-index: 2;
+    left: var(--pad);
+    top: 0;
+  }
+  .say,
+  .stick,
+  .pin {
+    position: fixed;
+    z-index: 1;
+    left: 0;
+    top: 50%;
+    width: var(--x);
+    margin: 0;
+    padding: 0 40px 0 var(--pad);
+    transform: translateY(-50%);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.25s,
+      visibility 0.25s;
+  }
+  .shown .say,
+  .shown .stick,
+  .shown .pin {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.5s 0.2s;
+  }
+  .demo {
+    scroll-margin-top: max(0px, calc((100vh - var(--h)) / 2));
+  }
+  .demo,
+  .rels {
+    border-top: 1px solid var(--line);
+  }
 }
 .full {
   font-size: clamp(32px, 3.7vw, 54px);
@@ -61,12 +81,13 @@
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 0.35s,
-    visibility 0.35s;
+    opacity 0.25s,
+    visibility 0.25s;
 }
 .desc > .on {
   opacity: 1;
   visibility: visible;
+  transition: opacity 0.5s 0.2s;
 }
 .jp {
   font-size: 18px;
@@ -130,11 +151,6 @@
   .pp {
     opacity: 1;
   }
-}
-.pin {
-  position: sticky;
-  top: 0;
-  padding: 72px 0 48px;
 }
 .pin h2 {
   font-size: 22px;
@@ -360,15 +376,6 @@
   .feat .left {
     padding: 52px 22px 0;
   }
-  .stick {
-    position: static;
-    width: auto;
-    padding: 0;
-    transform: none;
-    opacity: 1;
-    visibility: visible;
-    transition: none;
-  }
   .full a,
   .full a:hover {
     color: var(--ink);
@@ -383,8 +390,9 @@
     padding: 0 0 8px;
     min-height: 0;
   }
-  .demo + .demo {
-    border-top: 0;
+  .log,
+  .feat {
+    border-top: 1px solid var(--line);
   }
   .cap {
     display: block;
