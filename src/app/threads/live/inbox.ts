@@ -10,7 +10,7 @@ import { MOCK_THREADS } from '@/app/threads/mock/store'
 
 import { threadsInbox, type ThreadsInboxSource } from './access'
 import { toolName } from './display'
-import { ageLabel } from './labels'
+import { ageLabel, waitsFor } from './labels'
 import { live } from './state'
 
 /*
@@ -74,7 +74,7 @@ function permissionItems(): InboxItem[] {
       agent: true,
       document: null,
       where: MOCK_THREADS.find((thread) => thread.id === threadId)?.title ?? '',
-      text: `${toolName(request.toolName)} の許可を待っています`,
+      text: waitsFor(toolName(request.toolName)),
       at: ageLabel(0),
       unread: true,
       threadId

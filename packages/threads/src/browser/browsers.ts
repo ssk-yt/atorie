@@ -9,6 +9,7 @@ import { errorMessage } from '@open-pencil/std/errors'
 import { MINUTE_MS } from '@open-pencil/std/timing'
 
 import { resolveHost } from './addresses'
+import { downloadBrowser, findBrowser } from './install'
 import { FILES_HOST, hostKey, startBrowserProxy, type BrowserProxy } from './proxy'
 
 /** The prefix Claude Code gives agent-browser's MCP tools, as the threads name its server. */
@@ -47,8 +48,12 @@ const TOOLS = new Set([
 const UNUSED =
   'tools_profiles read fill type press check uncheck select flow_list flow_run flow_steps flow_save ' +
   'set_geo device tap swipe keydown keyup keyboard_type keyboard_insert_text ' +
-  'mouse_move mouse_down mouse_up mouse_wheel tab_new tab_close'
+  'mouse_move mouse_down mouse_up mouse_wheel tab_new tab_close tab_keep ' +
+  'window_new frame_switch frame_main dialog_status dialog_accept dialog_dismiss'
 export const UNUSED_BROWSER_TOOLS = UNUSED.split(' ').map((tool) => BROWSER_PREFIX + tool)
+
+/** Not a tool: what the person is asked about when there is no browser to open a page with. */
+export const BROWSER_INSTALL = `${BROWSER_PREFIX}install`
 
 /** Inputs that would leave the thread's own browser or change how it is started. */
 const FIXED_INPUTS = new Set([
@@ -81,7 +86,13 @@ export interface LocalServer {
 export type BrowserVerdict =
   | { behavior: 'allow'; input: Record<string, unknown> }
   | { behavior: 'deny'; message: string }
-  | { behavior: 'ask'; input: Record<string, unknown>; granted(): void }
+  /** Ask the person, about `tool`; once they allow it, `granted`, and decide the call again. */
+  | {
+      behavior: 'ask'
+      tool: string
+      input: Record<string, unknown>
+      granted(): void | Promise<void>
+    }
 
 export interface ThreadBrowser {
   server: LocalServer
@@ -111,7 +122,7 @@ const userConfigSchema = v.object({
  * The person's own agent-browser settings a thread keeps: which browser to start and how. Their
  * profile, sign-ins, extensions and connections stay out of it.
  */
-function browserConfig(file: string) {
+function browserConfig(file: string, found: () => string | null) {
   let own: v.InferOutput<typeof userConfigSchema> = {}
   try {
     if (existsSync(file)) own = v.parse(userConfigSchema, JSON.parse(readFileSync(file, 'utf8')))
@@ -120,8 +131,9 @@ function browserConfig(file: string) {
     process.stderr.write(`[threads] left out ${file}: ${errorMessage(error)}\n`)
   }
   const args = typeof own.args === 'string' ? [own.args] : (own.args ?? [])
+  const chosen = own.executablePath && existsSync(own.executablePath) ? own.executablePath : null
   return {
-    ...(own.executablePath ? { executablePath: own.executablePath } : {}),
+    executablePath: chosen ?? found(),
     // A call between pages would otherwise go around the proxy.
     args: [...args, '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'].join(',')
   }
@@ -143,6 +155,10 @@ export function createBrowsers(options: {
   /** The person's own agent-browser settings; tests give their own. */
   userConfig?: string
   resolve?: typeof resolveHost
+  /** The browser to drive, looked for each time a page opens; tests give their own. */
+  find?: () => string | null
+  /** Downloads one when there is none. */
+  download?: () => Promise<void>
 }) {
   const limit = options.limit ?? defaultLimit()
   const resolve = options.resolve ?? resolveHost
@@ -151,12 +167,34 @@ export function createBrowsers(options: {
   /** Local addresses the person let each thread open. */
   const granted = new Map<string, Set<string>>()
   const configFile = join(options.dataRoot, 'agent-browser.json')
-  let prepared: Promise<void> | null = null
+  const find = options.find ?? findBrowser
+  const download =
+    options.download ??
+    (() => downloadBrowser(options.executable, withoutBrowserSettings(process.env)))
+  /** The settings as last written, to write them again only when they change. */
+  let written = ''
+  /** A download under way, which every thread that wants a page waits for. */
+  let downloading: Promise<void> | null = null
 
-  async function writeConfig() {
+  /** Writes the settings, and says whether there is a browser to open pages with. */
+  async function prepare(): Promise<boolean> {
     const own = options.userConfig ?? join(homedir(), '.agent-browser', 'config.json')
-    await mkdir(options.dataRoot, { recursive: true })
-    await writeFile(configFile, `${JSON.stringify(browserConfig(own), null, 2)}\n`)
+    const { executablePath, args } = browserConfig(own, find)
+    const text = `${JSON.stringify(executablePath ? { executablePath, args } : { args }, null, 2)}\n`
+    if (text !== written) {
+      await mkdir(options.dataRoot, { recursive: true })
+      await writeFile(configFile, text)
+      written = text
+    }
+    return executablePath !== null
+  }
+
+  /** One download at a time, whoever allowed it. */
+  function startDownload(): Promise<void> {
+    downloading ??= download().finally(() => {
+      downloading = null
+    })
+    return downloading
   }
 
   const openElsewhere = (threadId: string) =>
@@ -183,8 +221,7 @@ export function createBrowsers(options: {
   }
 
   async function forThread(threadId: string, cwd: string): Promise<ThreadBrowser> {
-    prepared ??= writeConfig()
-    await prepared
+    await prepare()
     const hosts = granted.get(threadId) ?? new Set<string>()
     granted.set(threadId, hosts)
     const proxy = await startBrowserProxy({
@@ -198,6 +235,10 @@ export function createBrowsers(options: {
       const url = typeof input.url === 'string' ? pageURL(input.url) : null
       if (!url)
         return { behavior: 'deny', message: 'Give the http or https address of a page as `url`.' }
+      // One another thread's person already said yes to; if it fails, this one is asked.
+      await downloading?.catch(() => undefined)
+      if (!(await prepare()))
+        return { behavior: 'ask', tool: BROWSER_INSTALL, input: {}, granted: startDownload }
       const open = openElsewhere(threadId)
       if (open >= limit)
         return {
@@ -212,11 +253,9 @@ export function createBrowsers(options: {
         if (found.local)
           return {
             behavior: 'ask',
+            tool: `${BROWSER_PREFIX}open`,
             input: wanted,
-            granted: () => {
-              hosts.add(key)
-              used.set(threadId, Date.now())
-            }
+            granted: () => void hosts.add(key)
           }
       }
       used.set(threadId, Date.now())
@@ -244,7 +283,8 @@ export function createBrowsers(options: {
             env: { ...withoutBrowserSettings(process.env), ...server.env },
             stdin: 'ignore',
             stdout: 'ignore',
-            stderr: 'ignore'
+            stderr: 'ignore',
+            windowsHide: true
           })
           await closing.exited
         }

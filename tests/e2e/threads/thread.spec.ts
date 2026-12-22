@@ -68,6 +68,26 @@ test('a call that needs permission waits for the box and goes on once answered',
   await expect(threadWindow().getByText('eval の呼び出しが終わりました。')).toHaveCount(2)
 })
 
+test('a page with no browser to open it asks to download one, then goes on', async () => {
+  test.setTimeout(60_000)
+  await panel().getByText('スレッド', { exact: true }).click()
+  await expect(editor.page.getByTestId('companion-status')).toContainText('接続済み')
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  await send('https://example.com を見て')
+
+  const box = threadWindow().getByTestId('thread-permission')
+  await expect(box).toContainText('ページを見るには、ブラウザが必要です')
+  await expect(panel()).toContainText('ブラウザのダウンロードの許可を待っています')
+  await expect(box.getByTestId('permission-allow-thread')).toBeHidden()
+  await box.screenshot({ path: test.info().outputPath('download-box.png') })
+  await box.getByTestId('permission-install-browser').click()
+  await expect(panel()).toContainText('ページを見るブラウザをダウンロード中')
+  await expect(threadWindow()).toContainText('ページを見ました。')
+  await expect(threadWindow()).toContainText('browser_open')
+})
+
 test('the composer runs the next message on the chosen model, and the ring fills', async () => {
   test.setTimeout(60_000)
   await panel().getByText('スレッド', { exact: true }).click()

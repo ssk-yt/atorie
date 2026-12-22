@@ -7,8 +7,11 @@
 //
 // The build time (an ISO timestamp, `release.sh` gives one) is what the Companion compares with
 // the newest build's to update itself (`packages/threads/src/server/self-update.ts`).
-import { existsSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+
+import { carryAgentBrowser } from './agent-browser'
 
 const [editor, target, outfile, build = ''] = process.argv.slice(2)
 if (!editor || !target || !outfile) {
@@ -25,6 +28,8 @@ const repo = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], { cwd: impor
   .stdout.toString()
   .trim()
 
+const carried = mkdtempSync(join(tmpdir(), 'atorie-agent-browser-'))
+const agentBrowser = await carryAgentBrowser(target, carried)
 const result = await Bun.build({
   entrypoints: [resolve(repo, 'packages/threads/src/main.ts')],
   target: 'bun',
@@ -44,6 +49,11 @@ const result = await Bun.build({
         build.onLoad({ filter: /.*/, namespace: 'raw' }, async (args) => ({
           contents: await Bun.file(args.path).text(),
           loader: 'text'
+        }))
+        // The agent-browser its agents look at web pages with, inside the executable.
+        build.onLoad({ filter: /threads[\\/]src[\\/]browser[\\/]carried\.ts$/ }, () => ({
+          contents: agentBrowser,
+          loader: 'js'
         }))
         // css-tree reads its data with `require` at run time, which an executable has no files
         // for; its own builds for browsers carry the data inside (its package.json `browser`).
@@ -91,5 +101,6 @@ const result = await Bun.build({
       })
   }
 })
+rmSync(carried, { recursive: true, force: true })
 for (const log of result.logs) console.error(String(log))
 if (!result.success) process.exit(1)

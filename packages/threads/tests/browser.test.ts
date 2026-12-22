@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { isLocalAddress, resolveHost } from '#threads/browser/addresses'
-import { createBrowsers, pageURL, withoutBrowserSettings } from '#threads/browser/browsers'
+import {
+  BROWSER_INSTALL,
+  createBrowsers,
+  pageURL,
+  withoutBrowserSettings
+} from '#threads/browser/browsers'
+import { agentBrowserPath, downloadBrowser, findBrowser } from '#threads/browser/install'
 import { FILES_HOST, startBrowserProxy, type BrowserProxy } from '#threads/browser/proxy'
 
 let root = ''
@@ -107,13 +113,15 @@ describe("the browser's proxy", () => {
 })
 
 describe("a thread's browser", () => {
-  const browsers = (limit = 2) =>
+  const browsers = (limit = 2, extra: Partial<Parameters<typeof createBrowsers>[0]> = {}) =>
     createBrowsers({
+      find: () => '/usr/bin/browser',
       executable: 'true',
       dataRoot: join(root, 'data'),
       userConfig: join(root, 'config.json'),
       limit,
-      resolve: async (host) => ({ addresses: ['192.0.2.1'], local: host === 'localhost' })
+      resolve: async (host) => ({ addresses: ['192.0.2.1'], local: host === 'localhost' }),
+      ...extra
     })
 
   test('an address without a scheme is https, or http on this machine; others are no page', () => {
@@ -135,10 +143,36 @@ describe("a thread's browser", () => {
     expect((await browser.decide('open', { url: 'file:///etc/passwd' })).behavior).toBe('deny')
     const local = await browser.decide('open', { url: 'localhost:3000' })
     if (local.behavior !== 'ask') throw new Error(local.behavior)
-    local.granted()
+    await local.granted()
     expect((await browser.decide('open', { url: 'localhost:3000/b' })).behavior).toBe('allow')
     expect((await browser.decide('open', { url: 'localhost:3001' })).behavior).toBe('ask')
     await browser.close()
+  })
+
+  test('with no browser here, asks once to download one, and threads share the download', async () => {
+    let here: string | null = null
+    let downloads = 0
+    const all = browsers(2, {
+      userConfig: join(root, 'none.json'),
+      find: () => here,
+      download: async () => {
+        downloads++
+        await Bun.sleep(5)
+        here = '/downloaded'
+      }
+    })
+    const first = await all.forThread('t_1', root)
+    const second = await all.forThread('t_2', root)
+    const open = { url: 'https://example.com' }
+    const asked = await first.decide('open', open)
+    if (asked.behavior !== 'ask') throw new Error(asked.behavior)
+    expect(asked.tool).toBe(BROWSER_INSTALL)
+    const done = asked.granted()
+    expect((await second.decide('open', open)).behavior).toBe('allow')
+    await done
+    expect((await first.decide('open', open)).behavior).toBe('allow')
+    expect(downloads).toBe(1)
+    await Promise.all([first.close(), second.close()])
   })
 
   test('only so many are open at once', async () => {
@@ -156,19 +190,61 @@ describe("a thread's browser", () => {
   test("takes which browser to start from the person's settings, and nothing else", async () => {
     await writeFile(
       join(root, 'config.json'),
-      JSON.stringify({ executablePath: '/chrome', args: '--no-sandbox', profile: 'Default' })
+      JSON.stringify({ executablePath: process.execPath, args: '--no-sandbox', profile: 'Default' })
     )
     const browser = await browsers().forThread('t_1', root)
     const config: unknown = JSON.parse(
       await readFile(join(root, 'data/agent-browser.json'), 'utf8')
     )
     expect(config).toEqual({
-      executablePath: '/chrome',
+      executablePath: process.execPath,
       args: '--no-sandbox,--force-webrtc-ip-handling-policy=disable_non_proxied_udp'
     })
     await browser.close()
     expect(withoutBrowserSettings({ AGENT_BROWSER_PROFILE: 'Default', PATH: '/bin' })).toEqual({
       PATH: '/bin'
     })
+  })
+})
+
+describe('the browser on this machine', () => {
+  const windows = (paths: string[]) =>
+    findBrowser({
+      platform: 'win32',
+      home: '/none',
+      env: { PROGRAMFILES: 'C:/P', 'PROGRAMFILES(X86)': 'C:/P86' },
+      exists: (path) => paths.includes(path.replaceAll('\\', '/'))
+    })?.replaceAll('\\', '/')
+
+  test('Chrome first, then Edge, then none', () => {
+    const edge = 'C:/P86/Microsoft/Edge/Application/msedge.exe'
+    const chrome = 'C:/P/Google/Chrome/Application/chrome.exe'
+    expect(windows([edge, chrome])).toBe(chrome)
+    expect(windows([edge])).toBe(edge)
+    expect(windows([])).toBeUndefined()
+  })
+
+  test('a downloaded one is found, the newest first', async () => {
+    const home = join(root, 'home')
+    const at = (version: string) => join(home, '.agent-browser/browsers', version, 'chrome')
+    for (const version of ['chrome-99.0', 'chrome-159.0']) {
+      await mkdir(join(at(version), '..'), { recursive: true })
+      await writeFile(at(version), '')
+    }
+    expect(findBrowser({ platform: 'win32', home, env: {} })).toBe(at('chrome-159.0'))
+  })
+
+  test('the carried agent-browser is written out whole, and older ones go', async () => {
+    const data = join(root, 'carried')
+    await mkdir(join(data, 'agent-browser', '0.1.0'), { recursive: true })
+    const file = join(root, 'program')
+    await writeFile(file, '#!/bin/sh\necho "no network" >&2\nexit 1\n')
+    const carried = { version: '0.2.0', file, licenses: 'Apache-2.0' }
+    const path = await agentBrowserPath(data, carried)
+    expect(path).toStartWith(join(data, 'agent-browser', '0.2.0'))
+    expect(await readdir(join(data, 'agent-browser'))).toEqual(['0.2.0'])
+    expect(await agentBrowserPath(data, carried)).toBe(path)
+    // What it says when a download fails reaches the agent.
+    await expect(downloadBrowser(path ?? '', {})).rejects.toThrow('no network')
   })
 })

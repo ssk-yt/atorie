@@ -71,6 +71,16 @@ export const echoScript: Script = (prompt, history, instructions) => {
       },
       { say: 'eval の呼び出しが終わりました。' }
     ]
+  // A web page, on a machine with no browser yet (`scripted-browser.ts`).
+  if (prompt.includes('example.com'))
+    return [
+      {
+        tool: 'mcp__browser__agent_browser_open',
+        input: { url: 'https://example.com' },
+        result: 'Example Domain'
+      },
+      { say: 'ページを見ました。' }
+    ]
   const relay = relaySteps(prompt, instructions)
   if (relay) return relay
   // Its message is taken in, and nothing of its reply shows for a while.

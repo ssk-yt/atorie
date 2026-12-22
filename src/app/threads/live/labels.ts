@@ -1,5 +1,10 @@
 import { colorToHex } from '@open-pencil/scene-graph/color'
-import { COMPACTING, RUNNER_LOST, type ThreadRecord } from '@open-pencil/threads/protocol'
+import {
+  BROWSER_DOWNLOADING,
+  COMPACTING,
+  RUNNER_LOST,
+  type ThreadRecord
+} from '@open-pencil/threads/protocol'
 
 import type { MockThreadState } from '@/app/threads/mock/store'
 
@@ -10,6 +15,16 @@ import { waitingDetail } from './scheduler'
 
 /** The prefix the Companion gives a state reason while a run waits on a permission box. */
 const PERMISSION_REASON = 'permission: '
+
+/** What the Companion asks about when this machine has no browser to open a page with. */
+export const BROWSER_INSTALL = 'browser_install'
+
+/** What a thread waits for, by the tool its box asks about. */
+export function waitsFor(tool: string): string {
+  return tool === BROWSER_INSTALL
+    ? 'ブラウザのダウンロードの許可を待っています'
+    : `${tool} の許可を待っています`
+}
 
 /** What the box shows of a call: the code for `eval`, otherwise its input. */
 export function permissionCode(input: Record<string, unknown>): string {
@@ -45,10 +60,10 @@ export function stateDetail(record: ThreadRecord): string {
   const reason = record.stateReason
   // Its run stopped with the machine running it gone, or taken over (01 FR-H11).
   if (reason === RUNNER_LOST) return '実行していたマシンが離れたので止まりました'
+  if (reason === BROWSER_DOWNLOADING) return 'ページを見るブラウザをダウンロード中(約 200MB)'
   if (reason === COMPACTING) return 'コンテキストを圧縮中'
   if (reason === COPIED_REASON) return '複製したため止めました'
-  if (reason?.startsWith(PERMISSION_REASON))
-    return `${reason.slice(PERMISSION_REASON.length)} の許可を待っています`
+  if (reason?.startsWith(PERMISSION_REASON)) return waitsFor(reason.slice(PERMISSION_REASON.length))
   const waiting = reason ? waitingDetail(reason) : null
   return waiting ?? reason ?? record.summary ?? STATE_DETAIL[record.state]
 }

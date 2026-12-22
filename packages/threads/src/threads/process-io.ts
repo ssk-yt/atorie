@@ -1,4 +1,5 @@
-import { BROWSER_PREFIX, type ThreadBrowser } from '#threads/browser/browsers'
+import { BROWSER_INSTALL, BROWSER_PREFIX, type ThreadBrowser } from '#threads/browser/browsers'
+import { BROWSER_DOWNLOADING } from '#threads/protocol/browser'
 import { COMPACTING } from '#threads/protocol/compaction'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
@@ -21,7 +22,8 @@ import type {
 } from '#threads/runners/types'
 import * as v from 'valibot'
 
-import { SECOND_MS } from '@open-pencil/std/timing'
+import { errorMessage } from '@open-pencil/std/errors'
+import { SECOND_MS, untilAborted } from '@open-pencil/std/timing'
 
 import { offloadEntry } from './blobs'
 import { nodeIdsOf, type documentIO, type DocumentChannel } from './context'
@@ -174,13 +176,7 @@ export function createProcessIO(options: {
       return { behavior: 'deny', message: 'Another machine took this thread over.' }
     const { threadId } = warm
     if (warm.browser && toolName.startsWith(BROWSER_PREFIX)) {
-      // Looking at a page changes nothing in the document, so every mode may.
-      const verdict = await warm.browser.decide(toolName.slice(BROWSER_PREFIX.length), input)
-      if (verdict.behavior !== 'ask') return verdict
-      const answer = await askPerson(warm, turn, toolName, verdict.input, signal)
-      if (answer.behavior === 'deny') return answer
-      verdict.granted()
-      return { behavior: 'allow', input: verdict.input }
+      return permitBrowser(warm, warm.browser, turn, toolName, input, signal)
     }
     const verdict = decide(toolName, input, {
       mode: turn.mode,
@@ -189,6 +185,44 @@ export function createProcessIO(options: {
       remembered: rememberedIn(threadId)
     })
     return verdict.behavior === 'ask' ? askPerson(warm, turn, toolName, input, signal) : verdict
+  }
+
+  /**
+   * A call of the thread's browser. Looking at a page changes nothing in the document, so every
+   * mode may; the person is asked before a browser is downloaded, and about local addresses.
+   */
+  async function permitBrowser(
+    warm: Warm,
+    browser: ThreadBrowser,
+    turn: Turn,
+    toolName: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal
+  ): Promise<PermissionDecision> {
+    const { channel, documentId, threadId } = warm
+    const run = { run: turn.runId }
+    for (;;) {
+      const verdict = await browser.decide(toolName.slice(BROWSER_PREFIX.length), input)
+      if (verdict.behavior !== 'ask') return verdict
+      const answer = await askPerson(warm, turn, verdict.tool, verdict.input, signal)
+      if (answer.behavior === 'deny') return answer
+      const downloads = verdict.tool === BROWSER_INSTALL
+      const shown = (reason?: string) =>
+        setState(channel, documentId, threadId, 'active', reason, run).catch(() => undefined)
+      if (downloads) await shown(BROWSER_DOWNLOADING)
+      try {
+        // A stopped run leaves the download to finish: the next page finds the browser there.
+        await untilAborted(Promise.resolve(verdict.granted()), signal)
+      } catch (error) {
+        if (signal.aborted) return { behavior: 'deny', message: 'The run was stopped.' }
+        return {
+          behavior: 'deny',
+          message: `The browser could not be downloaded: ${errorMessage(error)}. Tell the person; installing Google Chrome themselves works too.`
+        }
+      } finally {
+        if (downloads && warm.turn === turn) await shown()
+      }
+    }
   }
 
   /** Asks the person about a call through a box, while the thread shows it waits on them. */

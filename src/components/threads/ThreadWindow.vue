@@ -9,6 +9,7 @@ import { threadsRunIn } from '@/app/threads/live/access'
 import { chooseThreadAgent, waitsForFirstMessage } from '@/app/threads/live/agent-choice'
 import { composerStandIn } from '@/app/threads/live/availability'
 import { placeWindow } from '@/app/threads/live/hints'
+import { BROWSER_INSTALL } from '@/app/threads/live/labels'
 import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import {
@@ -148,6 +149,8 @@ const secondsLeft = computed(() => {
   if (!permission?.deadline) return permission?.secondsLeft ?? 0
   return Math.max(0, Math.ceil((permission.deadline - now.value.getTime()) / 1000))
 })
+/** The box asks to download a browser to look at pages with, not about a tool. */
+const installsBrowser = computed(() => thread.pendingPermission?.tool === BROWSER_INSTALL)
 /** Answers the box: the Companion closes it once it has the answer. */
 function answerPermission(behavior: 'allow' | 'deny', remember: 'once' | 'thread' = 'once') {
   if (threadsLive) void respondLive(thread, behavior, remember)
@@ -450,13 +453,30 @@ function undockAndOpen() {
         class="mx-3 mb-3 rounded border border-warning-border bg-warning-bg p-2 text-2xs"
       >
         <div class="mb-1 font-semibold text-warning">
-          許可を求めています: {{ thread.pendingPermission.tool }}
+          {{
+            installsBrowser
+              ? 'ページを見るには、ブラウザが必要です'
+              : `許可を求めています: ${thread.pendingPermission.tool}`
+          }}
         </div>
-        <pre class="overflow-auto rounded bg-black/30 p-1 text-[0.65rem] text-surface/80">{{
+        <p v-if="installsBrowser" class="text-surface">
+          このパソコンに Chrome か Edge が見つかりません。ページを見る専用のブラウザ(約
+          200MB)をダウンロードします。一度だけで済みます。
+        </p>
+        <pre v-else class="overflow-auto rounded bg-black/30 p-1 text-[0.65rem] text-surface/80">{{
           thread.pendingPermission.code
         }}</pre>
         <div class="mt-2 flex items-center gap-2">
-          <Tip label="許可"
+          <button
+            v-if="installsBrowser"
+            type="button"
+            class="rounded bg-accent px-2 py-1 text-white"
+            data-test-id="permission-install-browser"
+            @click="answerPermission('allow')"
+          >
+            ダウンロード
+          </button>
+          <Tip v-else label="許可"
             ><button
               aria-label="許可"
               type="button"
@@ -466,7 +486,7 @@ function undockAndOpen() {
             >
               <icon-lucide-check class="size-3.5" aria-hidden="true" /></button
           ></Tip>
-          <Tip label="このスレッドでは以後許可"
+          <Tip v-if="!installsBrowser" label="このスレッドでは以後許可"
             ><button
               aria-label="このスレッドでは以後許可"
               type="button"

@@ -4,10 +4,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { createBrowsers } from '#threads/browser/browsers'
+import { agentBrowserPath } from '#threads/browser/install'
 import { createCompanion } from '#threads/companion'
 import { claudeRunner } from '#threads/runners/claude'
 import { echoScript } from '#threads/runners/echo-script'
 import { scriptedRunner } from '#threads/runners/scripted'
+import { scriptedBrowsers } from '#threads/runners/scripted-browser'
 import { startEditorMCP } from '#threads/server/editor-bridge'
 import { BRIDGE_PATH, COMPANION_PATH, startRemoteGate } from '#threads/server/remote-gate'
 import { COMPANION_BUILD, startSelfUpdate } from '#threads/server/self-update'
@@ -94,8 +96,9 @@ const scripted = process.env.ATORIE_THREADS_RUNNER === 'scripted'
 // A compiled Companion has no Claude Code of its own inside: it runs the one installed.
 const executable =
   process.env.ATORIE_CLAUDE_PATH || (editorURL ? Bun.which('claude') : null) || undefined
-// Optional: without it, the agents say how to install it when they are given a web page.
-const browserPath = process.env.ATORIE_AGENT_BROWSER_PATH || Bun.which('agent-browser')
+// Without one, the agents say how to install it when they are given a web page.
+const browserPath = scripted ? null : await agentBrowserPath(dataRoot)
+const realBrowsers = browserPath ? createBrowsers({ executable: browserPath, dataRoot }) : null
 const companion = createCompanion({
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
   runner: scripted
@@ -115,7 +118,7 @@ const companion = createCompanion({
     : {}),
   // The browser tests have a conversation summarized without writing megabytes.
   compactOverBytes: Number(process.env.ATORIE_THREADS_COMPACT_OVER_BYTES) || undefined,
-  browsers: browserPath ? createBrowsers({ executable: browserPath, dataRoot }) : null,
+  browsers: scripted ? scriptedBrowsers(dataRoot) : realBrowsers,
   appGoneMs: remote ? REMOTE_AWAY_MS : undefined,
   workRoot,
   store,
