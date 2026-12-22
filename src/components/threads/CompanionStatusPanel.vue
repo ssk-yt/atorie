@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-import { claudeReady, companionRuntime, recheckCompanion } from '@/app/threads/companion/runtime'
+import { companionRuntime } from '@/app/threads/companion/runtime'
 import { companionHint } from '@/app/threads/live/availability'
 import { MAX_PARALLEL, setMaxParallel } from '@/app/threads/live/hints'
-import ClaudeSetupSteps from '@/components/threads/ClaudeSetupSteps.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
+import CLIStatusRows from './CLIStatusRows.vue'
+
 /**
- * Whether this machine's Companion answers, and what it found of Claude Code, at the top of the
+ * Whether this machine's Companion answers, and what it found of the coding agents, at the top of the
  * threads tab outside the mock. The live session connects; this only shows it.
  */
 
@@ -28,8 +29,6 @@ const PLACE_LABEL = {
   server: 'サーバー',
   remote: '別のマシン'
 } as const
-
-const checking = ref(false)
 
 /**
  * A Companion's build as the panel says it: when a build for release was made, in this machine's
@@ -62,18 +61,6 @@ async function stepCeiling(by: 1 | -1) {
     ceilingBusy.value = false
   }
 }
-
-async function recheck() {
-  checking.value = true
-  try {
-    await recheckCompanion()
-  } catch (error) {
-    // The connection dropped; reconnecting says hello again.
-    console.warn('[threads] could not ask the Companion again:', error)
-  } finally {
-    checking.value = false
-  }
-}
 </script>
 
 <template>
@@ -101,21 +88,7 @@ async function recheck() {
           >
         </span>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="shrink-0 text-muted">Claude Code</span>
-        <span class="ms-auto text-surface">
-          <template v-if="!companionRuntime.hello.clis.claude.found">見つかりません</template>
-          <template v-else-if="!companionRuntime.hello.clis.claude.loggedIn">未ログイン</template>
-          <template v-else
-            >{{ companionRuntime.hello.clis.claude.version }} ·
-            {{
-              companionRuntime.hello.clis.claude.apiKey
-                ? 'API キー'
-                : companionRuntime.hello.clis.claude.plan
-            }}</template
-          >
-        </span>
-      </div>
+      <CLIStatusRows />
       <!-- Fork: the limit changes here, as in 全般, a step at a time -->
       <div class="flex items-center gap-1" data-test-id="companion-ceiling">
         <span class="shrink-0 text-muted">同時に動かす上限</span>
@@ -139,14 +112,6 @@ async function recheck() {
           <icon-lucide-plus class="size-3" aria-hidden="true" />
         </IconButton>
       </div>
-      <ClaudeSetupSteps
-        v-if="!claudeReady()"
-        :claude="companionRuntime.hello.clis.claude"
-        :platform="companionRuntime.hello.platform"
-        :place="companionRuntime.place ?? 'server'"
-        :checking="checking"
-        @recheck="recheck"
-      />
     </template>
     <!-- What to do when this machine cannot run threads now -->
     <p v-if="companionHint()" class="text-2xs text-warning" data-test-id="companion-hint">

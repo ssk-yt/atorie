@@ -82,15 +82,23 @@ export type ThreadOrigin = v.InferOutput<typeof threadOriginSchema>
 export const permissionModeSchema = v.picklist(['auto', 'ask', 'plan'])
 export type PermissionMode = v.InferOutput<typeof permissionModeSchema>
 
+/** The coding agents a thread runs on; `agy` is Antigravity's. */
+export const cliNameSchema = v.picklist(['claude', 'codex', 'agy'])
+export type CLIName = v.InferOutput<typeof cliNameSchema>
+export const CLI_LABELS: Record<CLIName, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity'
+}
+
 export const runSettingsSchema = v.object({
+  /** The coding agent the model is one of; without it, the thread's own. */
+  cli: v.optional(cliNameSchema),
   model: v.optional(shortText(128)),
   effort: v.optional(shortText(32)),
   mode: v.optional(permissionModeSchema)
 })
 export type RunSettings = v.InferOutput<typeof runSettingsSchema>
-
-export const cliNameSchema = v.picklist(['claude', 'codex'])
-export type CLIName = v.InferOutput<typeof cliNameSchema>
 
 export const threadRecordSchema = v.object({
   id: threadIdSchema,
@@ -377,6 +385,8 @@ export const modelOptionSchema = v.object({
   /** The canonical model ID (`claude-opus-5-5`). */
   id: shortText(128),
   label: shortText(64),
+  /** What the CLI says it is good for, in its own words. */
+  description: v.optional(shortText(300)),
   /** Short names the CLI also takes for it (`opus`). */
   aliases: v.array(shortText(64)),
   efforts: v.array(shortText(32)),
@@ -384,7 +394,11 @@ export const modelOptionSchema = v.object({
 })
 export type ModelOption = v.InferOutput<typeof modelOptionSchema>
 
-export const modelsListParamsSchema = v.object({ cli: cliNameSchema })
+export const modelsListParamsSchema = v.object({
+  cli: cliNameSchema,
+  /** Asked as the person opens the menu: the CLI is asked again if it was updated since. */
+  fresh: v.optional(v.boolean())
+})
 
 /** Someone is typing in a thread: start its CLI now (03 §2.4 `threads.typing`). */
 export const threadsTypingParamsSchema = v.object({

@@ -1,6 +1,8 @@
 import { useIntervalFn } from '@vueuse/core'
 import * as v from 'valibot'
 
+import { CLI_LABELS, cliNameSchema, type CLIName } from '@open-pencil/threads/protocol'
+
 import type { CompanionClient } from '@/app/threads/companion/client'
 import { companionRuntime } from '@/app/threads/companion/runtime'
 import { SCHEDULER } from '@/app/threads/mock/store'
@@ -16,14 +18,14 @@ const WINDOWS: { window: string; label: string }[] = [
 const REDRAW_MS = 60_000
 
 const rateLimitSchema = v.object({
-  cli: v.picklist(['claude', 'codex']),
+  cli: cliNameSchema,
   window: v.string(),
   status: v.string(),
   utilization: v.optional(v.number()),
   resetsAt: v.optional(v.string())
 })
 
-const limits = new Map<string, { utilization: number; resetsAt?: number }>()
+const limits = new Map<CLIName, Map<string, { utilization: number; resetsAt?: number }>>()
 // The time to a reset is written again while any limit is shown.
 const redraw = useIntervalFn(() => render(), REDRAW_MS, { immediate: false })
 
@@ -37,27 +39,36 @@ export function resetsInLabel(ms: number): string {
 }
 
 function render() {
-  const shown = WINDOWS.flatMap(({ window, label }) => {
-    const limit = limits.get(window)
+  SCHEDULER.providers = cliNameSchema.options.flatMap((cli) => {
+    const shown = limitsOf(cli)
+    if (shown.length === 0) return []
+    return [{ id: cli, name: CLI_LABELS[cli], installed: true, limits: shown }]
+  })
+}
+
+/** A CLI's limits as the panel shows them, in order. */
+function limitsOf(cli: CLIName) {
+  return WINDOWS.flatMap(({ window, label }) => {
+    const limit = limits.get(cli)?.get(window)
     if (!limit) return []
     const resetsIn = limit.resetsAt === undefined ? '' : resetsInLabel(limit.resetsAt - Date.now())
     return [{ label, used: Math.round(limit.utilization * 100), resetsIn }]
   })
-  SCHEDULER.providers =
-    shown.length > 0 ? [{ id: 'claude', name: 'Claude Code', installed: true, limits: shown }] : []
 }
 
 /** A usage limit the Companion reported (03 §2.6 `rateLimit`). */
 function noteRateLimit(params: unknown) {
   const parsed = v.safeParse(rateLimitSchema, params)
-  // Codex is not wired yet; a limit without a number has nothing to draw.
-  if (!parsed.success || parsed.output.cli !== 'claude') return
-  const { window, utilization, resetsAt } = parsed.output
+  if (!parsed.success) return
+  // A limit without a number has nothing to draw.
+  const { cli, window, utilization, resetsAt } = parsed.output
   if (utilization === undefined) return
-  limits.set(window, {
+  const known = limits.get(cli) ?? new Map<string, { utilization: number; resetsAt?: number }>()
+  known.set(window, {
     utilization,
     ...(resetsAt === undefined ? {} : { resetsAt: Date.parse(resetsAt) })
   })
+  limits.set(cli, known)
   render()
   if (!redraw.isActive.value) redraw.resume()
 }

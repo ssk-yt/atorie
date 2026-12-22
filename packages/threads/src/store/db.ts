@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import type { CLIName } from '#threads/protocol/schema'
 import * as v from 'valibot'
 
 import { DAY_MS } from '@open-pencil/std/timing'
@@ -123,13 +124,19 @@ export function openStore(path: string) {
     },
 
     sessions: {
-      opened(session: { threadId: string; documentId: string; sessionId: string; cwd: string }) {
+      opened(session: {
+        threadId: string
+        documentId: string
+        cli: CLIName
+        sessionId: string
+        cwd: string
+      }) {
         db.query(
           `INSERT INTO sessions (thread_id, document_id, cli, session_id, cwd, process_state)
-           VALUES (?, ?, 'claude', ?, ?, 'warm')
+           VALUES (?, ?, ?, ?, ?, 'warm')
            ON CONFLICT (thread_id) DO UPDATE SET document_id = excluded.document_id,
-             session_id = excluded.session_id, cwd = excluded.cwd, process_state = 'warm'`
-        ).run(session.threadId, session.documentId, session.sessionId, session.cwd)
+             cli = excluded.cli, session_id = excluded.session_id, cwd = excluded.cwd, process_state = 'warm'`
+        ).run(session.threadId, session.documentId, session.cli, session.sessionId, session.cwd)
       },
       state(threadId: string, state: ProcessState) {
         const ran = state === 'running' ? now() : null

@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { onClickOutside, useEventListener } from '@vueuse/core'
-import { computed, markRaw, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, markRaw, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import { colorToHex } from '@open-pencil/scene-graph/color'
-import { useOverlayOpen } from '@open-pencil/vue/lifecycle/overlays'
 
 import { useCollabIdentity } from '@/app/collab/identity'
 import { useCollab } from '@/app/collab/use'
@@ -13,16 +11,9 @@ import { threadsLive } from '@/app/threads/enabled'
 import { sendBlockedReason } from '@/app/threads/live/availability'
 import { placeWindow, typingLive } from '@/app/threads/live/hints'
 import { interruptLive } from '@/app/threads/live/interrupt'
-import {
-  chooseLiveSetting,
-  liveModels,
-  liveSession,
-  menuModels,
-  modelLabel
-} from '@/app/threads/live/session'
+import { liveSession } from '@/app/threads/live/session'
 import { stopThread } from '@/app/threads/live/takeback'
 import { liveMe } from '@/app/threads/live/undo'
-import { agentDef, EFFORTS, MODELS, runtimeOf } from '@/app/threads/mock/agents'
 import {
   AGENT_ROLES,
   mentionQuery,
@@ -45,11 +36,12 @@ import Tip from '@/components/ui/overlay/Tip.vue'
 import Avatar from './Avatar.vue'
 import MessageContext from './MessageContext.vue'
 import RunnerMark from './RunnerMark.vue'
+import ThreadRunMenus from './ThreadRunMenus.vue'
 import ThreadTakeover from './ThreadTakeover.vue'
 
 /**
- * The input row of a thread: text, attachments, and the session's model, effort and permission
- * mode, with the context window's fill shown as a ring the way Claude Code shows it.
+ * The input row of a thread: text, attachments, and what the next message runs with
+ * (`ThreadRunMenus`), with the context window's fill shown as a ring the way Claude Code shows it.
  */
 /** `compact`: in a narrow place (the right panel), model, effort and mode share one button. */
 const {
@@ -58,58 +50,8 @@ const {
   compact = false
 } = defineProps<{ thread: MockThread; locked?: boolean; compact?: boolean }>()
 
-// The models and effort levels come from the CLI the thread's agent runs on: live, what this
-// machine's Claude Code offers; in the mock, a fixed list.
-const runtime = computed(() => runtimeOf(thread.agent.name))
-const MODELS_FOR = computed(() =>
-  threadsLive
-    ? menuModels(session.value.model).map((model) => ({ id: model.id, label: model.label }))
-    : MODELS[runtime.value].map((name) => ({ id: name, label: name }))
-)
-const EFFORTS_FOR = computed(() => {
-  if (!threadsLive) return EFFORTS[runtime.value]
-  const model = liveModels().find(
-    (option) => option.id === session.value.model || option.aliases.includes(session.value.model)
-  )
-  return (model?.efforts ?? EFFORTS.claude.map((effort) => effort.value)).map((effort) => ({
-    value: effort,
-    label: effort
-  }))
-})
-/** The chosen model's name: live models are chosen by ID. */
-const shownModel = computed(() =>
-  threadsLive ? modelLabel(session.value.model) : session.value.model
-)
-/** Whether a menu row is the chosen model (live, the thread may name it by an alias). */
-function isChosenModel(id: string) {
-  return threadsLive
-    ? modelLabel(session.value.model) === modelLabel(id)
-    : session.value.model === id
-}
-const MODES = [
-  { value: 'auto', label: 'Auto', hint: '設計ツールは自動許可、それ以外は確認' },
-  { value: 'ask', label: 'Ask', hint: '編集のたびに確認' },
-  { value: 'plan', label: 'Plan', hint: '計画だけ立てて編集しない' }
-] as const
-
-const def = agentDef(thread.agent.name)
-// The mock keeps its choices here; live ones go with the thread's next message.
-const mockSession = reactive({
-  model: thread.session?.model ?? def?.model ?? MODELS[runtimeOf(thread.agent.name)][0],
-  effort: (thread.session?.effort ?? def?.effort ?? 'medium') as string,
-  mode: thread.session?.mode ?? 'auto'
-})
-const session = computed(() => (threadsLive ? liveSession(thread) : mockSession))
-const openMenu = ref<'model' | 'effort' | 'mode' | 'all' | null>(null)
-const menus = useTemplateRef<HTMLElement>('menus')
-onClickOutside(menus, () => {
-  openMenu.value = null
-})
-// Open, it has the keys: Escape closes it rather than stop the thread or clear the selection.
-useOverlayOpen(() => openMenu.value !== null)
-useEventListener('keydown', (event) => {
-  if (event.key === 'Escape') openMenu.value = null
-})
+/** A menu of what the next message runs with is open. */
+const menuOpen = ref(false)
 const showContext = ref(false)
 
 // `@` offers agents and members, `#` offers comments; Tab or Enter picks, arrows move, Esc closes.
@@ -235,15 +177,6 @@ function placeFocus(focused: boolean) {
   if (threadsLive) placeWindow(thread.id, { focused })
 }
 
-/** A choice from the model, effort, or mode menu; `close` closes the menu after it. */
-function choose(key: 'model' | 'effort' | 'mode', value: string, close = true) {
-  if (threadsLive) chooseLiveSetting(thread, key, value)
-  else if (key === 'mode') {
-    if (value === 'auto' || value === 'ask' || value === 'plan') mockSession.mode = value
-  } else mockSession[key] = value
-  if (close) openMenu.value = null
-}
-
 /** Files picked with +: added, and the input cleared so the same file can be picked again. */
 function onFilesPicked(event: Event) {
   if (!(event.target instanceof HTMLInputElement)) return
@@ -266,7 +199,9 @@ function stop() {
 }
 
 /** Why this machine cannot send now: no Companion, another version, no Claude Code, no editing. */
-const blocked = computed(() => (threadsLive ? sendBlockedReason(store) : null))
+const blocked = computed(() =>
+  threadsLive ? sendBlockedReason(store, liveSession(thread).cli) : null
+)
 /** The machine running it went silent long enough to go on here instead (05 §9.3). */
 const takeable = computed(() => threadsLive && locked && thread.runner?.health === 'silent')
 /** Taken over: what waits in the composer goes, once the window knows the lock is here. */
@@ -367,7 +302,7 @@ function onKeydown(event: KeyboardEvent) {
   const count = suggestions.value.length
   if (count === 0) {
     // Escape stops what is going, or takes back a message sent by mistake; an open menu first.
-    if (event.key === 'Escape' && !openMenu.value && threadsLive && stopThread(thread)) {
+    if (event.key === 'Escape' && !menuOpen.value && threadsLive && stopThread(thread)) {
       event.preventDefault()
       event.stopPropagation()
       return
@@ -589,7 +524,7 @@ function shortCount(n: number) {
       />
     </div>
 
-    <div ref="menus" class="mt-1 flex items-center gap-0.5 text-2xs whitespace-nowrap text-muted">
+    <div class="mt-1 flex items-center gap-0.5 text-2xs whitespace-nowrap text-muted">
       <!-- Attach -->
       <Tip label="ファイルを添付(ドロップや貼り付けでも付けられます)"
         ><button
@@ -601,182 +536,7 @@ function shortCount(n: number) {
           <icon-lucide-plus class="size-3.5" aria-hidden="true" /></button
       ></Tip>
 
-      <!-- Narrow (docked): the three in one button, opening one menu -->
-      <div v-if="compact" class="min-w-0 flex-1">
-        <Tip label="モデル · Effort · 権限モード"
-          ><button
-            type="button"
-            class="flex max-w-full items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
-            @click="openMenu = openMenu === 'all' ? null : 'all'"
-          >
-            <span class="truncate"
-              >{{ shownModel }} · {{ session.effort }} ·
-              {{ MODES.find((m) => m.value === session.mode)?.label }}</span
-            >
-          </button></Tip
-        >
-        <div
-          v-if="openMenu === 'all'"
-          class="absolute inset-x-2 bottom-full z-10 mb-1 rounded-md border border-border bg-panel py-1 shadow-xl"
-        >
-          <div class="flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-[0.6rem] text-muted">
-            <icon-lucide-asterisk class="size-3" aria-hidden="true" />モデル
-          </div>
-          <button
-            v-for="m in MODELS_FOR"
-            :key="m.id"
-            type="button"
-            class="flex w-full items-center gap-2 px-2 py-1 text-start text-surface hover:bg-hover"
-            @click="choose('model', m.id, false)"
-          >
-            <icon-lucide-check
-              class="size-3"
-              :class="isChosenModel(m.id) ? '' : 'invisible'"
-              aria-hidden="true"
-            />{{ m.label }}
-          </button>
-          <div
-            class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"
-          >
-            <icon-lucide-brain class="size-3" aria-hidden="true" />Effort
-          </div>
-          <div class="flex px-2 py-1">
-            <button
-              v-for="e in EFFORTS_FOR"
-              :key="e.value"
-              type="button"
-              class="flex-1 basis-0 border border-border py-0.5 text-center text-[0.6rem] text-muted first:rounded-s last:rounded-e hover:text-surface data-[on]:bg-accent data-[on]:text-white"
-              :data-on="session.effort === e.value || undefined"
-              @click="choose('effort', e.value, false)"
-            >
-              {{ e.label }}
-            </button>
-          </div>
-          <div
-            class="mt-1 flex items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-0.5 text-[0.6rem] text-muted"
-          >
-            <icon-lucide-shield-check class="size-3" aria-hidden="true" />権限モード
-          </div>
-          <button
-            v-for="m in MODES"
-            :key="m.value"
-            type="button"
-            class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover"
-            @click="choose('mode', m.value, false)"
-          >
-            <icon-lucide-check
-              class="mt-0.5 size-3 shrink-0"
-              :class="session.mode === m.value ? '' : 'invisible'"
-              aria-hidden="true"
-            />
-            <span
-              ><span class="text-surface">{{ m.label }}</span
-              ><br /><span class="text-muted">{{ m.hint }}</span></span
-            >
-          </button>
-        </div>
-      </div>
-      <template v-else>
-        <!-- Model -->
-        <div class="relative">
-          <Tip label="モデル"
-            ><button
-              type="button"
-              class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
-              @click="openMenu = openMenu === 'model' ? null : 'model'"
-            >
-              <icon-lucide-asterisk class="size-3.5" aria-hidden="true" />
-              <span>{{ shownModel }}</span>
-              <icon-lucide-chevron-down class="size-3" aria-hidden="true" /></button
-          ></Tip>
-          <ul
-            v-if="openMenu === 'model'"
-            class="absolute bottom-full inset-s-0 z-10 mb-1 w-36 rounded-md border border-border bg-panel py-1 shadow-xl"
-          >
-            <li v-for="m in MODELS_FOR" :key="m.id">
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover"
-                @click="choose('model', m.id)"
-              >
-                <icon-lucide-check
-                  class="size-3"
-                  :class="isChosenModel(m.id) ? '' : 'invisible'"
-                  aria-hidden="true"
-                />{{ m.label }}
-              </button>
-            </li>
-          </ul>
-        </div>
-
-        <!-- Effort -->
-        <div class="relative">
-          <Tip label="Effort(思考の深さ)"
-            ><button
-              type="button"
-              class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
-              @click="openMenu = openMenu === 'effort' ? null : 'effort'"
-            >
-              <icon-lucide-brain class="size-3.5" aria-hidden="true" />
-              <span>{{ session.effort }}</span>
-              <icon-lucide-chevron-down class="size-3" aria-hidden="true" /></button
-          ></Tip>
-          <ul
-            v-if="openMenu === 'effort'"
-            class="absolute bottom-full inset-s-0 z-10 mb-1 w-28 rounded-md border border-border bg-panel py-1 shadow-xl"
-          >
-            <li v-for="e in EFFORTS_FOR" :key="e.value">
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 px-2 py-1 text-start hover:bg-hover"
-                @click="choose('effort', e.value)"
-              >
-                <icon-lucide-check
-                  class="size-3"
-                  :class="session.effort === e.value ? '' : 'invisible'"
-                  aria-hidden="true"
-                />{{ e.label }}
-              </button>
-            </li>
-          </ul>
-        </div>
-
-        <!-- Permission mode -->
-        <div class="relative">
-          <Tip label="権限モード"
-            ><button
-              type="button"
-              class="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-surface"
-              @click="openMenu = openMenu === 'mode' ? null : 'mode'"
-            >
-              <icon-lucide-shield-check class="size-3.5" aria-hidden="true" />
-              <span>{{ MODES.find((m) => m.value === session.mode)?.label }}</span>
-              <icon-lucide-chevron-down class="size-3" aria-hidden="true" /></button
-          ></Tip>
-          <ul
-            v-if="openMenu === 'mode'"
-            class="absolute bottom-full inset-s-0 z-10 mb-1 w-56 rounded-md border border-border bg-panel py-1 shadow-xl"
-          >
-            <li v-for="m in MODES" :key="m.value">
-              <button
-                type="button"
-                class="flex w-full items-start gap-2 px-2 py-1 text-start hover:bg-hover"
-                @click="choose('mode', m.value)"
-              >
-                <icon-lucide-check
-                  class="mt-0.5 size-3 shrink-0"
-                  :class="session.mode === m.value ? '' : 'invisible'"
-                  aria-hidden="true"
-                />
-                <span
-                  ><span class="text-surface">{{ m.label }}</span
-                  ><br /><span class="text-muted">{{ m.hint }}</span></span
-                >
-              </button>
-            </li>
-          </ul>
-        </div>
-      </template>
+      <ThreadRunMenus v-model:open="menuOpen" :thread="thread" :compact="compact" />
       <span v-if="!compact" class="flex-1" />
 
       <!-- Context window ring -->

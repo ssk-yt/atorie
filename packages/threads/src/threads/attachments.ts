@@ -42,6 +42,28 @@ function commentsSection(comments: CommentQuote[]): string {
   return ['Comments:', ...quotes].join('\n\n')
 }
 
+/** The most of an attached text file put into the message itself. */
+const MAX_INLINE_CHARS = 100_000
+
+/** A file's text, or null when it is not text. */
+function textOf(bytes: Uint8Array): string | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return text.includes('\0') ? null : text
+  } catch {
+    return null
+  }
+}
+
+/** A file for an agent that cannot open one: its text in the message, or word that it is lost. */
+function inlineFile(path: string, bytes: Uint8Array): string {
+  const text = textOf(bytes)
+  if (text === null)
+    return `You cannot open ${path} yourself: tell the person, who can paste its text or a picture.`
+  const cut = text.length > MAX_INLINE_CHARS ? '\n(The rest is left out: it is too long.)' : ''
+  return `<file path="${path}">\n${text.slice(0, MAX_INLINE_CHARS)}\n</file>${cut}`
+}
+
 function filesSection(paths: { path: string; mediaType: string; bytes: number }[]): string {
   if (paths.length === 0) return ''
   const rows = paths.map((file) => `- ${file.path} (${file.mediaType}, ${file.bytes} bytes)`)
@@ -68,20 +90,30 @@ function senderLine({ author, thread, hop }: Sender): string {
  */
 export async function composeMessage(
   message: OutgoingMessage,
-  context: { cwd: string; blobs: BlobStore; source: AttachmentSource; from?: Sender }
+  context: {
+    cwd: string
+    blobs: BlobStore
+    source: AttachmentSource
+    from?: Sender
+    /** The agent has no tool that reads a file: their text goes into the message. */
+    inlineFiles?: boolean
+  }
 ): Promise<{ prompt: string; images: { mediaType: string; data: string }[] }> {
   const images: { mediaType: string; data: string }[] = []
   for (const image of message.images ?? []) {
     const blob = await context.blobs.get(image.sha256).catch(() => null)
     if (blob) images.push({ mediaType: image.mediaType, data: blob.data })
   }
+  const inlined: string[] = []
   const files: { path: string; mediaType: string; bytes: number }[] = []
   if (message.files?.length) await mkdir(join(context.cwd, ATTACHMENT_FOLDER), { recursive: true })
   for (const file of message.files ?? []) {
     const blob = await context.blobs.get(file.sha256).catch(() => null)
     if (!blob) continue
     const path = join(ATTACHMENT_FOLDER, safeFileName(file.name))
-    await writeFile(join(context.cwd, path), toUint8Array(blob.data))
+    const bytes = toUint8Array(blob.data)
+    await writeFile(join(context.cwd, path), bytes)
+    if (context.inlineFiles) inlined.push(inlineFile(path, bytes))
     files.push({ path, mediaType: file.mediaType, bytes: file.bytes })
   }
   const layers = message.layers?.length
@@ -95,7 +127,8 @@ export async function composeMessage(
     message.text,
     layersSection(layers),
     commentsSection(comments),
-    filesSection(files)
+    filesSection(files),
+    ...inlined
   ]).join('\n\n')
   return { prompt, images }
 }

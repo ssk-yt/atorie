@@ -3,10 +3,12 @@ export { COMPACTING, isCompactBoundary } from './compaction'
 export {
   agentAccessSchema,
   cliStatusSchema,
+  cliStatusesSchema,
   helloParamsSchema,
   helloResultSchema,
   type AgentAccess,
   type CLIStatus,
+  type CLIStatuses,
   type HelloParams,
   type HelloResult
 } from './hello/schema'
@@ -19,6 +21,7 @@ export {
   UNRESPONSIVE_AFTER_MS,
   type TakeoverRefusal
 } from './locks'
+export { runSettingsOf } from './settings'
 export {
   parseRestoresSince,
   readDocRestore,
@@ -36,6 +39,7 @@ export {
   linesAppendParamsSchema,
   linesLostParamsSchema,
   runnerSchema,
+  CLI_LABELS,
   cliNameSchema,
   outgoingMessageSchema,
   commentQuoteSchema,

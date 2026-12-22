@@ -105,6 +105,8 @@ export interface RunnerSession {
   /** Sends one message and runs the turn it starts; one turn at a time. */
   send(turn: TurnInput): RunHandle
   setModel(model: string): Promise<void>
+  /** Without it, another effort takes a new process. */
+  setEffort?(effort: string | undefined): Promise<void>
   setMode(mode: PermissionMode): Promise<void>
   /** Ends the process. */
   close(): Promise<void>

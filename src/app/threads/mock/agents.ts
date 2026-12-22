@@ -6,6 +6,8 @@
  */
 import { reactive } from 'vue'
 
+import type { CLIName } from '@open-pencil/threads/protocol'
+
 import { threadsLive } from '@/app/threads/enabled'
 
 import { AGENT_ROLES } from './mentions'
@@ -17,7 +19,7 @@ export interface AgentDef {
   name: string
   description: string
   color: string
-  runtime: 'claude' | 'codex'
+  runtime: CLIName
   model: string
   effort: string
   mode: 'auto' | 'ask' | 'plan'
@@ -54,7 +56,8 @@ export const SKILLS = [
  */
 export const EFFORTS: Record<AgentDef['runtime'], { value: string; label: string }[]> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'].map((v) => ({ value: v, label: v })),
-  codex: ['minimal', 'low', 'medium', 'high', 'xhigh'].map((v) => ({ value: v, label: v }))
+  codex: ['minimal', 'low', 'medium', 'high', 'xhigh'].map((v) => ({ value: v, label: v })),
+  agy: ['low', 'medium', 'high'].map((v) => ({ value: v, label: v }))
 }
 
 /** The runtime an agent runs on, for picking its models and efforts. */
@@ -64,7 +67,8 @@ export function runtimeOf(agentName: string): AgentDef['runtime'] {
 
 export const MODELS: Record<AgentDef['runtime'], string[]> = {
   claude: ['Fable 5.1', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 4.5'],
-  codex: ['GPT-5.5', 'GPT-5.5 mini']
+  codex: ['GPT-5.5', 'GPT-5.5 mini'],
+  agy: ['Gemini 3 Pro', 'Gemini 3 Flash']
 }
 
 function preset(name: string, overrides: Partial<AgentDef>): AgentDef {

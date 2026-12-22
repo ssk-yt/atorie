@@ -1,7 +1,7 @@
 import type { Browsers } from '#threads/browser/browsers'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import type { CLIStatus } from '#threads/protocol/hello/schema'
-import type { ThreadNotification } from '#threads/protocol/schema'
+import { CLI_LABELS, type CLIName, type ThreadNotification } from '#threads/protocol/schema'
 import type { Runner } from '#threads/runners/types'
 import type { ThreadsStore } from '#threads/store/db'
 
@@ -15,7 +15,10 @@ import type { Scheduler } from './scheduler'
 export const GRACE_MS = { visible: 5 * 60_000, hidden: 2 * 60_000, closed: 30_000 }
 
 export interface ThreadServiceOptions {
+  /** Claude Code's. */
   runner: Runner
+  /** The other CLIs', for the threads that run on them. */
+  runners?: Partial<Record<CLIName, Runner>>
   /** The tab that writes a document's shared data (03 §2.1), or null when none is open. */
   channel(documentId: string): DocumentChannel | null
   /** Sends a notification to every connected tab, with its number in the event log if kept. */
@@ -61,19 +64,44 @@ export interface ThreadServiceOptions {
   /** This machine's own record (06 §3): settings, what was allowed, processes, events. */
   store?: ThreadsStore
   /**
-   * Whether Claude Code is here and logged in, looked at again when it was not: a run needs it
+   * Whether a CLI is here and logged in, looked at again when it was not: a run needs it
    * (03 §2.3 `-32004`). Without it, the runner is trusted.
    */
-  cliStatus?: () => Promise<CLIStatus>
+  cliStatus?: (cli: CLIName) => Promise<CLIStatus>
+  /** A CLI's version now, which changes as the person updates it: its models are asked again. */
+  cliVersion?: (cli: CLIName) => Promise<string | null>
 }
 
-/** Refuses before anything is written when Claude Code is missing or logged out (03 §2.3). */
-export async function requireCLI(cliStatus: (() => Promise<CLIStatus>) | undefined) {
-  const cli = await cliStatus?.()
-  if (!cli || (cli.found && cli.loggedIn)) return
+/** What runs a CLI's turns. */
+export function runnerFor(
+  options: Pick<ThreadServiceOptions, 'runner' | 'runners'>,
+  cli: CLIName
+): Runner {
+  const runner = cli === 'claude' ? options.runner : options.runners?.[cli]
+  if (runner) return runner
+  throw new RPCError(RPC_ERROR.cliMissing, `This Companion does not run ${CLI_LABELS[cli]}`, {
+    cli,
+    loggedIn: false
+  })
+}
+
+/** Refuses before anything is written when a run's CLI is missing or logged out (03 §2.3). */
+export async function requireCLI(
+  options: Pick<ThreadServiceOptions, 'runner' | 'runners' | 'cliStatus'>,
+  cli: CLIName
+) {
+  runnerFor(options, cli)
+  const status = await options.cliStatus?.(cli)
+  if (!status || (status.found && status.loggedIn)) return
   throw new RPCError(
     RPC_ERROR.cliMissing,
-    cli.found ? 'Claude Code is not logged in' : 'Claude Code is not installed',
-    { cli: 'claude', loggedIn: cli.loggedIn }
+    `${CLI_LABELS[cli]} is not ${status.found ? 'logged in' : 'installed'}`,
+    { cli, loggedIn: status.loggedIn }
   )
+}
+
+/** Refuses someone who may only view the document (03 §2.8). */
+export function requireEditor(permission: 'view' | 'edit' | undefined) {
+  if (permission === 'view')
+    throw new RPCError(RPC_ERROR.noEditPermission, 'Only people who may edit the document can send')
 }

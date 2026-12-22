@@ -30,10 +30,7 @@ function tab(app: App): Connection & { notes: { method: string; params: unknown 
 
 function companion(app: App, script = () => [{ say: 'one two three four five six seven' }]) {
   const companion = createCompanion({
-    detectCLIs: async () => ({
-      claude: { found: true, loggedIn: true },
-      codex: { found: false, loggedIn: false }
-    }),
+    detectCLI: async (cli) => ({ found: cli === 'claude', loggedIn: cli === 'claude' }),
     runner: scriptedRunner(script, { stepMs: 5 }),
     workRoot: '/tmp/atorie-threads-test',
     readOnlyTools: async () => new Set(),

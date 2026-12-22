@@ -214,7 +214,6 @@ export function displayLines(
       shown.push({ role: 'system', author: '', text: noticeText(line.notice, context) })
       continue
     }
-    if (line.cli !== 'claude') continue
     if (isCompactBoundary(line)) {
       reply = null
       shown.push({ role: 'system', author: '', compaction: 'done', runId: line.runId })

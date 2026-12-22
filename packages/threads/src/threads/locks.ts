@@ -2,6 +2,7 @@ import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import { RUNNER_LOST, UNRESPONSIVE_AFTER_MS, type TakeoverRefusal } from '#threads/protocol/locks'
 import {
   transcriptLineSchema,
+  type CLIName,
   type ThreadNotification,
   type ThreadRunner,
   type TranscriptLine
@@ -32,10 +33,10 @@ function refuse(reason: TakeoverRefusal, message: string): never {
 }
 
 /** The person's message of a turn, while the CLI's own line for it is not shared yet. */
-function personOf(turn: Turn): TranscriptLine | null {
+function personOf(cli: CLIName, turn: Turn): TranscriptLine | null {
   if (!turn.humanPending) return null
   const { author, message, via, started } = turn
-  return unansweredLine('claude', turn.runId, { author, message, via, at: started })
+  return unansweredLine(cli, turn.runId, { author, message, via, at: started })
 }
 
 /**
@@ -63,12 +64,8 @@ export function createLocks(options: {
    * What a run that lost its lock to another machine leaves (03 §2.7): the lines it wrote that the
    * taker never had go, and the person's message stays, unanswered.
    */
-  async function yieldRun(
-    channel: DocumentChannel,
-    documentId: string,
-    threadId: string,
-    turn: Turn
-  ) {
+  async function yieldRun(warm: Warm, turn: Turn) {
+    const { channel, documentId, threadId } = warm
     const record = await readThread(channel, documentId, threadId).catch(() => null)
     const taken = record?.takenOver?.run === turn.runId ? record.takenOver : undefined
     await channel.request('data.lines.lost', {
@@ -77,7 +74,7 @@ export function createLocks(options: {
       runId: turn.runId,
       after: taken?.after
     })
-    const person = personOf(turn)
+    const person = personOf(warm.cli, turn)
     if (person)
       await channel.request('data.lines.append', { documentId, threadId, lines: [person] })
   }
@@ -108,11 +105,11 @@ export function createLocks(options: {
     options.stopRun(threadId)
     if (why === 'appGone') {
       const runs = stale.get(documentId) ?? []
-      runs.push({ threadId, runId: turn.runId, person: personOf(turn) })
+      runs.push({ threadId, runId: turn.runId, person: personOf(warm.cli, turn) })
       stale.set(documentId, runs)
       return
     }
-    void yieldRun(warm.channel, documentId, threadId, turn).catch((error: unknown) =>
+    void yieldRun(warm, turn).catch((error: unknown) =>
       log(threadId, `could not drop what the run wrote unseen: ${String(error)}`)
     )
   }

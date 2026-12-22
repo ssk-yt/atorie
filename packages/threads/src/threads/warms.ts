@@ -4,25 +4,20 @@ import { join } from 'node:path'
 import {
   transcriptLineSchema,
   type AgentDef,
+  type CLIName,
   type RunSettings,
   type ThreadRecord
 } from '#threads/protocol/schema'
+import { runSettingsOf } from '#threads/protocol/settings'
 import type { RateLimitReport } from '#threads/runners/types'
 import * as v from 'valibot'
 
 import { restoreEntry } from './blobs'
-import {
-  anchorImages,
-  documentIO,
-  instructionsFor,
-  mcpFor,
-  settingsFor,
-  type DocumentChannel
-} from './context'
+import { anchorImages, documentIO, instructionsFor, mcpFor, type DocumentChannel } from './context'
 import { claudeSessionId } from './ids'
 import { carriedBytes, chainTip, sessionEntries } from './lines'
-import type { createModelPicker } from './models'
-import { GRACE_MS, type ThreadServiceOptions } from './options'
+import type { createModels } from './models'
+import { GRACE_MS, runnerFor, type ThreadServiceOptions } from './options'
 import { ALWAYS_ASK, OPENPENCIL_PREFIX } from './permissions'
 import { log, type ProcessIO, type Warm } from './process-io'
 import { cliSkillNames, type SkillInfo } from './skills'
@@ -39,9 +34,9 @@ export function createWarms(deps: {
   /** The document's data, through whichever tab has it open when asked. */
   channel(documentId: string): DocumentChannel
   io: Pick<ProcessIO, 'permit' | 'append' | 'eventsFor'>
-  runModel: ReturnType<typeof createModelPicker>['pick']
+  runModel: ReturnType<typeof createModels>['pick']
   skills(): Promise<SkillInfo[]>
-  noteLimit(report: RateLimitReport): void
+  noteLimit(cli: CLIName, report: RateLimitReport): void
 }) {
   const { options } = deps
   const store = options.store
@@ -91,8 +86,9 @@ export function createWarms(deps: {
       history.length === 0 && record.sessions.claude
         ? crypto.randomUUID()
         : (record.sessions.claude?.id ?? (await claudeSessionId(record.id)))
-    const wanted = settingsFor(settings, record, agent)
-    const { model, effort } = await deps.runModel(wanted.model, wanted.effort)
+    const wanted = runSettingsOf(settings, record, agent)
+    const { cli } = wanted
+    const { model, effort } = await deps.runModel(cli, wanted.model, wanted.effort)
     const readOnly = (await options.readOnlyTools?.()) ?? null
     const browser = (await options.browsers?.forThread(record.id, cwd)) ?? null
     const io = documentIO(channel, documentId)
@@ -102,6 +98,7 @@ export function createWarms(deps: {
       documentId,
       channel,
       record,
+      cli,
       model,
       effort,
       mode: wanted.mode,
@@ -121,14 +118,14 @@ export function createWarms(deps: {
       writing: Promise.resolve(),
       grace: null,
       closed: false,
-      session: options.runner.open({
+      session: runnerFor(options, cli).open({
         sessionId,
         resume: history.length > 0,
-        model,
+        model: model || undefined,
         effort,
         mode: wanted.mode,
         cwd,
-        instructions: instructionsFor(record, agent, browser !== null),
+        instructions: instructionsFor(record, agent, cli, browser !== null),
         browser: browser?.server ?? null,
         mcp: options.mcp ? mcpFor(options.mcp, record.id) : null,
         allowedTools: [...(readOnly ?? [])]
@@ -150,16 +147,16 @@ export function createWarms(deps: {
           toolResult: (...args) => events.toolResult(...args),
           compacting: (on) => events.compacting(on),
           usage: (report) => events.usage(report),
-          rateLimit: deps.noteLimit
+          rateLimit: (report) => deps.noteLimit(cli, report)
         }
       })
     }
     const events = deps.io.eventsFor(warm)
     warms.set(record.id, warm)
-    store?.sessions.opened({ threadId: record.id, documentId, sessionId, cwd })
+    store?.sessions.opened({ threadId: record.id, documentId, cli, sessionId, cwd })
     log(
       record.id,
-      `CLI started${history.length > 0 ? ', resuming' : ''} (${model}, ${effort ?? 'default'})`
+      `${cli} started${history.length > 0 ? ', resuming' : ''} (${model}, ${effort ?? 'default'})`
     )
     // A process that ends on its own is started again for the next message.
     void (async () => {
@@ -195,8 +192,8 @@ export function createWarms(deps: {
 
   /**
    * The thread's CLI for this message: the one already up, brought in line with the settings, or
-   * a new one. Effort, skills and instructions are fixed when a process starts, so a new effort, a
-   * skill turned on or off for the agent, or instructions saved since (the workspace's or the
+   * a new one. Skills and instructions are fixed when a process starts, and for Claude Code the
+   * effort, so a new one, another CLI, a skill turned on or off for the agent, or instructions saved since (the workspace's or the
    * document's) start a new one, which resumes the same conversation (fork: a thread already up
    * kept the skills and instructions it started with).
    */
@@ -206,8 +203,9 @@ export function createWarms(deps: {
     agent: AgentDef,
     settings: RunSettings | undefined
   ): Promise<{ warm: Warm; fallbackFrom: string | null }> {
-    const wanted = settingsFor(settings, record, agent)
-    const { model, effort, fallbackFrom } = await deps.runModel(wanted.model, wanted.effort)
+    const wanted = runSettingsOf(settings, record, agent)
+    const { cli } = wanted
+    const { model, effort, fallbackFrom } = await deps.runModel(cli, wanted.model, wanted.effort)
     // One starting as someone typed is the one to use, once it is up.
     let warm = warms.get(record.id) ?? (await opening.get(record.id)?.catch(() => undefined))
     const skills = cliSkillNames(agent.skills, await deps.skills())
@@ -215,7 +213,8 @@ export function createWarms(deps: {
       warm &&
       (warm.closed ||
         warm.documentId !== documentId ||
-        warm.effort !== effort ||
+        warm.cli !== cli ||
+        (warm.effort !== effort && !warm.session.setEffort) ||
         warm.instructions !== agent.instructions ||
         !sameSkills(warm.skills, skills))
     ) {
@@ -228,6 +227,10 @@ export function createWarms(deps: {
     if (warm.model !== model) {
       await warm.session.setModel(model)
       warm.model = model
+    }
+    if (warm.effort !== effort) {
+      await warm.session.setEffort?.(effort)
+      warm.effort = effort
     }
     if (warm.mode !== wanted.mode) {
       await warm.session.setMode(wanted.mode)

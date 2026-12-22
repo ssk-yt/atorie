@@ -172,13 +172,15 @@ async function claudeModels(executable?: string): Promise<ModelOption[]> {
           known.aliases.push(model.value)
         continue
       }
-      byId.set(id, {
+      const option: ModelOption = {
         id,
         label: model.displayName,
         aliases: model.value === id ? [] : [model.value],
-        efforts,
-        ...(efforts.includes('medium') ? { defaultEffort: 'medium' } : {})
-      })
+        efforts
+      }
+      if (model.description) option.description = model.description.slice(0, 300)
+      if (efforts.includes('medium')) option.defaultEffort = 'medium'
+      byId.set(id, option)
     }
     return [...byId.values()]
   } finally {

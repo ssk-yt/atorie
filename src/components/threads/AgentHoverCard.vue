@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { CLI_LABELS } from '@open-pencil/threads/protocol'
+
 import { threadsLive } from '@/app/threads/enabled'
 import { editAgentHere } from '@/app/threads/live/agents'
-import { liveRoom } from '@/app/threads/live/session'
+import { liveRoom, modelLabel } from '@/app/threads/live/session'
 import { agentDef, TOOL_GROUPS } from '@/app/threads/mock/agents'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
@@ -39,7 +41,8 @@ const tools = computed(() =>
       </div>
       <div class="mt-2 flex flex-wrap gap-1 text-2xs">
         <span class="rounded bg-hover px-1.5 py-0.5"
-          >{{ def.runtime === 'claude' ? 'Claude Code' : 'Codex' }} · {{ def.model }}</span
+          >{{ CLI_LABELS[def.runtime] }} ·
+          {{ threadsLive ? modelLabel(def.model) : def.model }}</span
         >
         <span class="rounded bg-hover px-1.5 py-0.5 capitalize">{{ def.effort }}</span>
         <span v-if="def.orchestrates" class="rounded bg-hover px-1.5 py-0.5">まとめ役</span>

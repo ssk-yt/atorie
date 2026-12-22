@@ -38,6 +38,20 @@ describe('shareable session lines', () => {
     expect(tip).toBe('m1')
   })
 
+  test("leaves out what Claude Code writes as the agent's while it resumes", () => {
+    const said = (uuid: string, model: string, text: string) =>
+      entry('assistant', uuid, null, { message: { model, content: [{ type: 'text', text }] } })
+    const { lines } = shareableLines(
+      [
+        said('a', '<synthetic>', 'No response requested.'),
+        said('b', '<synthetic>', 'API Error: overloaded'),
+        said('c', 'claude-opus-5-6', 'No response requested.')
+      ],
+      { cli: 'claude', runId: 'r_00000001', tip: null }
+    )
+    expect(lines.map((line) => line.uuid)).toEqual(['b', 'c'])
+  })
+
   test('continues the chain from the last shared line of an earlier run', () => {
     const { lines } = shareableLines([entry('user', 'u2', 'cost-entry-of-last-run')], {
       cli: 'claude',

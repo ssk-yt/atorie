@@ -71,5 +71,24 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX local_inbox_created ON local_inbox (created_at);
 
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `,
+  // 2: any CLI's sessions; the threads' protocol says which there are.
+  `
+  CREATE TABLE sessions_2 (
+    thread_id       TEXT PRIMARY KEY,
+    document_id     TEXT NOT NULL,
+    cli             TEXT NOT NULL,
+    session_id      TEXT NOT NULL,
+    cwd             TEXT NOT NULL,
+    last_run_at     TEXT,
+    last_focused_at TEXT,
+    process_state   TEXT NOT NULL DEFAULT 'none'
+      CHECK (process_state IN ('none', 'starting', 'warm', 'running'))
+  );
+  INSERT INTO sessions_2
+    SELECT thread_id, document_id, cli, session_id, cwd, last_run_at, last_focused_at, process_state
+    FROM sessions;
+  DROP TABLE sessions;
+  ALTER TABLE sessions_2 RENAME TO sessions;
   `
 ]

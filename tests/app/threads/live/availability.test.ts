@@ -1,18 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
 import { remoteCompanion } from '@/app/threads/companion/remote'
-import { claudeReady, companionRuntime } from '@/app/threads/companion/runtime'
+import { cliReady, companionRuntime } from '@/app/threads/companion/runtime'
 import {
-  claudeInstallCommand,
   companionHint,
   composerStandIn,
+  installCommand,
   sendBlockedReason
 } from '@/app/threads/live/availability'
 
-const hello = (claude: { found: boolean; loggedIn: boolean }) => ({
+type Status = { found: boolean; loggedIn: boolean }
+const MISSING = { found: false, loggedIn: false }
+const hello = (claude: Status, codex: Status = MISSING) => ({
   protocol: 1,
   companionVersion: '0.0.0',
-  clis: { claude, codex: { found: false, loggedIn: false } },
+  clis: { claude, codex },
   limits: { maxParallel: 3 }
 })
 
@@ -29,17 +31,17 @@ describe('whether this machine can send now (03 §2.1, §2.3)', () => {
     companionRuntime.hello = hello({ found: true, loggedIn: true })
     expect(sendBlockedReason()).toBeNull()
     expect(companionHint()).toBeNull()
-    expect(claudeReady()).toBe(true)
+    expect(cliReady('claude')).toBe(true)
   })
 
   test('says why not, and what to do', () => {
     companionRuntime.status = 'connected'
     companionRuntime.hello = hello({ found: false, loggedIn: false })
     expect(sendBlockedReason()).toContain('Claude Code が見つかりません')
-    expect(claudeReady()).toBe(false)
+    expect(cliReady('claude')).toBe(false)
     companionRuntime.hello = hello({ found: true, loggedIn: false })
     expect(sendBlockedReason()).toContain('ログインしていません')
-    expect(claudeReady()).toBe(false)
+    expect(cliReady('claude')).toBe(false)
     // The steps for a missing or logged-out Claude Code are the panel's, not a one-line hint.
     expect(companionHint()).toBeNull()
     companionRuntime.status = 'unavailable'
@@ -47,6 +49,16 @@ describe('whether this machine can send now (03 §2.1, §2.3)', () => {
     expect(companionHint()).toBe('自動でつなぎ直します')
     companionRuntime.status = 'mismatch'
     expect(sendBlockedReason()).toContain('アプリを更新してください')
+  })
+
+  test('asks about the CLI the thread runs on, and points at the others', () => {
+    companionRuntime.status = 'connected'
+    companionRuntime.hello = hello(MISSING, { found: true, loggedIn: true })
+    expect(sendBlockedReason(undefined, 'codex')).toBeNull()
+    expect(sendBlockedReason(undefined, 'claude')).toContain('ほかのモデルを選ぶと送れます')
+    expect(sendBlockedReason(undefined, 'agy')).toContain('Antigravity が見つかりません')
+    companionRuntime.hello = hello(MISSING, { found: true, loggedIn: false })
+    expect(sendBlockedReason(undefined, 'codex')).toContain('codex login')
   })
 
   test('with no Companion paired, threads stay readable and say how to connect one', () => {
@@ -75,10 +87,14 @@ describe('where the composer would be, on a device with no Companion of its own'
 
 describe('installing Claude Code', () => {
   test('the command is the one for the machine the Companion runs on', () => {
-    expect(claudeInstallCommand('win32')).toBe('irm https://claude.ai/install.ps1 | iex')
-    expect(claudeInstallCommand('darwin')).toBe('curl -fsSL https://claude.ai/install.sh | bash')
-    expect(claudeInstallCommand('linux')).toBe('curl -fsSL https://claude.ai/install.sh | bash')
+    expect(installCommand('claude', 'win32')).toBe('irm https://claude.ai/install.ps1 | iex')
+    expect(installCommand('claude', 'darwin')).toBe(
+      'curl -fsSL https://claude.ai/install.sh | bash'
+    )
+    expect(installCommand('claude', 'linux')).toBe('curl -fsSL https://claude.ai/install.sh | bash')
     // A Companion built before it said its platform gets the macOS and Linux command.
-    expect(claudeInstallCommand(undefined)).toBe('curl -fsSL https://claude.ai/install.sh | bash')
+    expect(installCommand('claude', undefined)).toBe(
+      'curl -fsSL https://claude.ai/install.sh | bash'
+    )
   })
 })

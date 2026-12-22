@@ -1,12 +1,14 @@
 import { hostname } from 'node:os'
 
-import { claudeStatus } from '#threads/clis/claude'
-import { createClaudeMCP, keepDisabledTools } from '#threads/clis/claude-mcp'
+import { createAgentMCP, keepDisabledTools } from '#threads/clis/agent-mcp'
+import { cliStatus, cliVersion, type CLIExecutables } from '#threads/clis/status'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
+  agentAccessParamsSchema,
   agentAccessToolsParamsSchema,
   helloParamsSchema,
   type CLIStatus,
+  type CLIStatuses,
   type HelloResult
 } from '#threads/protocol/hello/schema'
 import { APP_GONE_MS } from '#threads/protocol/locks'
@@ -22,6 +24,7 @@ import {
   threadsInterruptParamsSchema,
   threadsRewindParamsSchema,
   threadsSendParamsSchema,
+  type CLIName,
   type ThreadNotification
 } from '#threads/protocol/schema'
 import { threadsTakeoverParamsSchema } from '#threads/protocol/takeover/schema'
@@ -36,10 +39,15 @@ import { createThreadService, type ThreadServiceOptions } from '#threads/threads
 import { cachedReadOnlyTools } from '#threads/threads/tool-effects'
 import * as v from 'valibot'
 
+import { sleep } from '@open-pencil/std/timing'
+
 /** The Companion's own version, which `companion.hello` reports. */
 /** When a Companion made for release was compiled (`build.ts`); empty otherwise (fork). */
 export const COMPANION_BUILD = process.env.ATORIE_COMPANION_BUILD ?? ''
 export const COMPANION_VERSION = COMPANION_BUILD || '0.0.0'
+
+/** How long a hello waits for a CLI that takes its time to say what it is. */
+const CLI_WAIT_MS = 500
 
 const subscribeParamsSchema = v.object({
   documentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
@@ -49,9 +57,11 @@ const subscribeParamsSchema = v.object({
 
 export interface CompanionOptions {
   /** How the CLIs on this machine are found; tests replace it. */
-  detectCLIs?: () => Promise<{ claude: CLIStatus; codex: CLIStatus }>
-  /** What runs a thread's turn; tests and the mock use the scripted runner. */
+  detectCLI?: (cli: CLIName) => Promise<CLIStatus>
+  /** What runs a thread's turn on Claude Code; tests and the mock use the scripted runner. */
   runner?: Runner
+  /** What runs one on the other CLIs. */
+  runners?: ThreadServiceOptions['runners']
   workRoot?: string
   mcp?: ThreadServiceOptions['mcp']
   /**
@@ -76,8 +86,8 @@ export interface CompanionOptions {
   compactOverBytes?: number
   /** Where the program a person's own coding agent starts is, once it is in place. */
   agentCommand?: () => string | undefined
-  /** The Claude Code to look at, when it is not the `claude` on the PATH. */
-  executable?: string
+  /** The CLIs to look at, where they are not the ones on the PATH. */
+  executables?: CLIExecutables
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -92,20 +102,37 @@ function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOu
  * (the first to subscribe, 03 §2.1), and the JSON-RPC methods the app may call (03 §2.4).
  */
 export function createCompanion(options: CompanionOptions = {}) {
-  // Codex is out of scope for now (03 §3.3): it is always reported missing.
-  const detectCLIs =
-    options.detectCLIs ??
-    (async () => ({
-      claude: await claudeStatus(options.executable),
-      codex: { found: false, loggedIn: false }
-    }))
-  // What the CLIs were when last looked at; a missing or logged-out one is looked at again.
-  let clis: Promise<{ claude: CLIStatus; codex: CLIStatus }> | null = null
-  const currentCLIs = async () => {
-    const known = clis ? await clis : null
-    if (known?.claude.found && known.claude.loggedIn) return known
-    clis = detectCLIs()
-    return clis
+  const detectCLI = options.detectCLI ?? ((cli: CLIName) => cliStatus(cli, options.executables))
+  // What each CLI was when last looked at; a missing or logged-out one is looked at again.
+  const clis = new Map<CLIName, Promise<CLIStatus>>()
+  async function currentCLI(cli: CLIName): Promise<CLIStatus> {
+    const looked = clis.get(cli)
+    const known = await looked?.catch(() => null)
+    if (looked && known?.found && known.loggedIn) return known
+    // Someone else may have looked again meanwhile.
+    const latest = clis.get(cli)
+    if (latest && latest !== looked) return latest
+    const now = detectCLI(cli)
+    clis.set(cli, now)
+    return now
+  }
+  /**
+   * What the CLIs are, for a page that says hello. Antigravity asks its server who is signed in:
+   * a page does not wait for that, and hears of it afterwards (`companion.clis`).
+   */
+  async function currentCLIs(connection: Connection): Promise<CLIStatuses> {
+    const slow = currentCLI('agy')
+    const [claude, codex, agy] = await Promise.all([
+      currentCLI('claude'),
+      currentCLI('codex'),
+      Promise.race([slow, sleep(CLI_WAIT_MS).then(() => undefined)])
+    ])
+    if (agy) return { claude, codex, agy }
+    void slow.then(
+      (late) => connection.notify('companion.clis', { clis: { claude, codex, agy: late } }),
+      () => undefined
+    )
+    return { claude, codex }
   }
   // The MCP server the agents edit through: the one the Companion was started with, or else the
   // one the app says its editor uses (`companion.useEditor`), as on a person's own machine.
@@ -201,6 +228,7 @@ export function createCompanion(options: CompanionOptions = {}) {
   const service = options.runner
     ? createThreadService({
         runner: options.runner,
+        runners: options.runners,
         channel: writerOf,
         // A kept notification carries its number, for the tab to subscribe again from (03 §2.6).
         broadcast: (notification: ThreadNotification, seq?: number) => {
@@ -211,7 +239,9 @@ export function createCompanion(options: CompanionOptions = {}) {
         get mcp() {
           return mcp
         },
-        cliStatus: async () => (await currentCLIs()).claude,
+        cliStatus: currentCLI,
+        // A stand-in has no version to ask for.
+        cliVersion: options.detectCLI ? undefined : (cli) => cliVersion(cli, options.executables),
         readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(() => mcp),
         browsers: options.browsers,
         store: options.store,
@@ -242,14 +272,16 @@ export function createCompanion(options: CompanionOptions = {}) {
     if (!program) throw new RPCError(RPC_ERROR.badState, 'This Companion has no atorie mcp to add')
     return program
   }
-  const agentAccess = () =>
-    createClaudeMCP({ program: agentProgram(), executable: options.executable })
+  const agentAccess = (params: unknown) => {
+    const { cli } = parse(agentAccessParamsSchema, params ?? {})
+    return createAgentMCP({ cli, program: agentProgram(), executable: options.executables?.[cli] })
+  }
 
   const methods = new Map<string, MethodHandler>([
-    // The person's own Claude Code gets headless Atorie, or loses it (fork, 03 §2.4).
-    ['agentAccess.get', async () => ({ state: await agentAccess().state() })],
-    ['agentAccess.add', async () => ({ state: await agentAccess().add() })],
-    ['agentAccess.remove', async () => ({ state: await agentAccess().remove() })],
+    // The person's own coding agents get headless Atorie, or lose it (fork, 03 §2.4).
+    ['agentAccess.get', async (params) => ({ state: await agentAccess(params).state() })],
+    ['agentAccess.add', async (params) => ({ state: await agentAccess(params).add() })],
+    ['agentAccess.remove', async (params) => ({ state: await agentAccess(params).remove() })],
     [
       'agentAccess.setTools',
       async (params) => {
@@ -278,7 +310,7 @@ export function createCompanion(options: CompanionOptions = {}) {
         return {
           protocol: PROTOCOL_VERSION,
           companionVersion: COMPANION_VERSION,
-          clis: await currentCLIs(),
+          clis: await currentCLIs(connection),
           limits: {
             maxParallel: service?.scheduler.ceiling ?? DEFAULT_MAX_PARALLEL,
             maxFrameBytes: MAX_FRAME_BYTES
@@ -374,9 +406,8 @@ export function createCompanion(options: CompanionOptions = {}) {
     [
       'models.list',
       (params) => {
-        // Codex is not wired yet (03 §3.3): it offers nothing.
-        if (parse(modelsListParamsSchema, params).cli !== 'claude') return { models: [] }
-        return threads().models()
+        const { cli, fresh } = parse(modelsListParamsSchema, params)
+        return threads().models(cli, fresh)
       }
     ],
     [

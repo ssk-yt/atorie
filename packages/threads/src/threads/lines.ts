@@ -18,6 +18,13 @@ const entrySchema = v.looseObject({ type: v.string(), uuid: v.optional(v.string(
 type SharedType = TranscriptLine['type']
 const isShared = (type: string): type is SharedType => SHARED_TYPES.has(type)
 
+const fillerSchema = v.object({ message: v.object({ model: v.literal('<synthetic>') }) })
+/** What Claude Code writes as the agent's as it resumes from a line of the person's: nobody's words. */
+const isFiller = (entry: SessionEntry) =>
+  entry.type === 'assistant' &&
+  v.is(fillerSchema, entry) &&
+  JSON.stringify(entry).includes('"No response requested."')
+
 /**
  * The lines of a CLI's session that go into the shared transcript (04 §1.3): message lines only,
  * images replaced by a reference until blobs are wired, and nothing over the size limit.
@@ -43,6 +50,7 @@ export function shareableLines(
   let first = true
   for (const entry of entries) {
     if (!isShared(entry.type) || 'attachment' in entry || typeof entry.uuid !== 'string') continue
+    if (isFiller(entry)) continue
     const linked = 'parentUuid' in entry ? { ...entry, parentUuid: tip } : entry
     const raw = JSON.stringify(linked).replace(
       IMAGE_BLOCK,

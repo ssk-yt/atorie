@@ -26,6 +26,27 @@ describe("the Companion's own record", () => {
     raw.close()
   })
 
+  test('a record from before the other CLIs keeps its sessions, and takes theirs', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'atorie-store-')), 'threads.db')
+    const old = new Database(path)
+    old.exec(MIGRATIONS[0] ?? '')
+    old.exec('PRAGMA user_version = 1')
+    old.exec(
+      "INSERT INTO sessions (thread_id, document_id, cli, session_id, cwd) VALUES ('t_1', 'd', 'claude', 's', '/tmp')"
+    )
+    old.close()
+    const store = openStore(path)
+    const at = { documentId: 'd', sessionId: 's', cwd: '/tmp' }
+    store.sessions.opened({ threadId: 't_2', cli: 'agy', ...at })
+    store.close()
+    const raw = new Database(path)
+    expect(raw.query('SELECT thread_id, cli FROM sessions ORDER BY thread_id').all()).toEqual([
+      { thread_id: 't_1', cli: 'claude' },
+      { thread_id: 't_2', cli: 'agy' }
+    ])
+    raw.close()
+  })
+
   test('numbers events, and gives a document what came after a number', () => {
     const store = openStore(':memory:')
     const one = store.events.add('d_1', 't_1', 'run.started', { a: 1 })

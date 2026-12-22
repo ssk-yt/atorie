@@ -98,8 +98,9 @@ test('the composer runs the next message on the chosen model, and the ring fills
 
   // The stand-in offers two models; the agent's `opus` is not one of them.
   await footer.getByRole('button', { name: 'opus' }).click()
-  await expect(footer.locator('ul').first()).toContainText('Scripted L')
-  await footer.locator('ul').first().getByRole('button', { name: 'Scripted S' }).click()
+  const menu = editor.page.getByTestId('model-menu')
+  await expect(menu).toContainText('Scripted L')
+  await menu.getByRole('button', { name: 'Scripted S' }).click()
   await expect(footer).toContainText('Scripted S')
   await send('こんにちは')
   await expect(threadWindow()).toContainText('受け取りました: こんにちは')
@@ -108,6 +109,30 @@ test('the composer runs the next message on the chosen model, and the ring fills
     'aria-label',
     'コンテキストウィンドウ 0% 使用'
   )
+})
+
+test('a thread goes on with another coding agent, found by its name', async () => {
+  test.setTimeout(60_000)
+  await panel()
+    .getByRole('button', { name: /^新しいスレッド/ })
+    .click()
+  const footer = threadWindow().locator('footer')
+  await send('こんにちは')
+  await expect(threadWindow()).toContainText('受け取りました: こんにちは')
+
+  await footer.getByTestId('thread-model').click()
+  const menu = editor.page.getByTestId('model-menu')
+  await menu.getByTestId('model-menu-agy').click()
+  await expect(menu).toContainText('Scripted L')
+  await menu.screenshot({ path: test.info().outputPath('model-menu.png') })
+  await menu.getByRole('textbox').fill('codex small')
+  await expect(menu.getByRole('button', { name: 'Scripted S' })).toHaveCount(1)
+  await menu.getByRole('textbox').press('Enter')
+  await expect(menu).toBeHidden()
+  await expect(footer).toContainText('Scripted S')
+  await send('続けて')
+  await expect(threadWindow()).toContainText('受け取りました: 続けて')
+  await expect(threadWindow()).toContainText('受け取りました: こんにちは')
 })
 
 test('a model this machine lacks runs on the nearest, and the conversation says so', async () => {

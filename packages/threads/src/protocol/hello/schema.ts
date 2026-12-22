@@ -1,5 +1,7 @@
 import * as v from 'valibot'
 
+import { cliNameSchema } from '../schema'
+
 /* What the app and the Companion tell each other as they meet: `companion.hello` (03 §2.4). */
 
 export const helloParamsSchema = v.object({
@@ -21,12 +23,20 @@ export const cliStatusSchema = v.object({
   apiKey: v.optional(v.boolean())
 })
 export type CLIStatus = v.InferOutput<typeof cliStatusSchema>
+/** What each coding agent is on the Companion's machine. */
+export const cliStatusesSchema = v.object({
+  claude: cliStatusSchema,
+  codex: cliStatusSchema,
+  /** Left out by a Companion older than it, and while it takes long to answer (`companion.clis`). */
+  agy: v.optional(cliStatusSchema)
+})
+export type CLIStatuses = v.InferOutput<typeof cliStatusesSchema>
 
 const BRIDGE_URL = /^(ws:\/\/127\.0\.0\.1:\d{2,5}|wss:\/\/[\w.-]+:\d{2,5}\/bridge)$/
 export const helloResultSchema = v.object({
   protocol: v.number(),
   companionVersion: v.string(),
-  clis: v.object({ claude: cliStatusSchema, codex: cliStatusSchema }),
+  clis: cliStatusesSchema,
   limits: v.object({ maxParallel: v.number(), maxFrameBytes: v.optional(v.number()) }),
   /** The name of the computer the Companion runs on; Companions built before it leave it out. */
   machine: v.optional(v.string()),
@@ -48,7 +58,8 @@ export const helloResultSchema = v.object({
     })
   )
 })
-/** The person's own Claude Code and headless Atorie (`agentAccess.*`, `clis/claude-mcp.ts`). */
+/** The person's own coding agents and headless Atorie (`agentAccess.*`, `clis/agent-mcp.ts`). */
+export const agentAccessParamsSchema = v.object({ cli: v.optional(cliNameSchema, 'claude') })
 export const agentAccessSchema = v.object({ state: v.picklist(['added', 'not-added', 'other']) })
 export type AgentAccess = v.InferOutput<typeof agentAccessSchema>
 export const agentAccessToolsParamsSchema = v.object({

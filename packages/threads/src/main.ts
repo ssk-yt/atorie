@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { createBrowsers } from '#threads/browser/browsers'
 import { agentBrowserPath } from '#threads/browser/install'
 import { COMPANION_BUILD, createCompanion } from '#threads/companion'
+import { agyRunner } from '#threads/runners/agy'
 import { claudeRunner } from '#threads/runners/claude'
+import { codexRunner } from '#threads/runners/codex'
 import { echoScript } from '#threads/runners/echo-script'
 import { scriptedRunner } from '#threads/runners/scripted'
 import { scriptedBrowsers } from '#threads/runners/scripted-browser'
@@ -92,8 +94,11 @@ store.cleanup()
 const cleanup = setInterval(() => store.cleanup(), DAY_MS)
 const scripted = process.env.ATORIE_THREADS_RUNNER === 'scripted'
 // A compiled Companion has no Claude Code of its own inside: it runs the one installed.
-const executable =
-  process.env.ATORIE_CLAUDE_PATH || (editorURL ? Bun.which('claude') : null) || undefined
+const executables = {
+  claude: process.env.ATORIE_CLAUDE_PATH || (editorURL ? Bun.which('claude') : null) || undefined,
+  codex: process.env.ATORIE_CODEX_PATH || undefined,
+  agy: process.env.ATORIE_AGY_PATH || undefined
+}
 // Without one, the agents say how to install it when they are given a web page.
 const browserPath = scripted ? null : await agentBrowserPath(dataRoot)
 const realBrowsers = browserPath ? createBrowsers({ executable: browserPath, dataRoot }) : null
@@ -103,22 +108,23 @@ void installAgentCommand({
   dataRoot,
   log: (line) => process.stderr.write(`${line}\n`)
 }).then((place) => (agentCommand = place ?? undefined))
+const scriptedAgent = () =>
+  scriptedRunner(echoScript, { startMs: Number(process.env.ATORIE_THREADS_SCRIPT_START_MS ?? 0) })
 const companion = createCompanion({
   agentCommand: () => agentCommand,
   // Browser tests run a scripted stand-in: no login, no cost, the same reply every time.
-  runner: scripted
-    ? scriptedRunner(echoScript, {
-        startMs: Number(process.env.ATORIE_THREADS_SCRIPT_START_MS ?? 0)
-      })
-    : claudeRunner({ executable }),
-  executable,
-  // The stand-in is always there and logged in, wherever Claude Code is or is not.
+  runner: scripted ? scriptedAgent() : claudeRunner({ executable: executables.claude }),
+  runners: scripted
+    ? { codex: scriptedAgent(), agy: scriptedAgent() }
+    : {
+        codex: codexRunner({ executable: executables.codex }),
+        agy: agyRunner({ executable: executables.agy })
+      },
+  executables,
+  // The stand-ins are always there and logged in, whatever CLIs are here.
   ...(scripted
     ? {
-        detectCLIs: async () => ({
-          claude: { found: true, loggedIn: true, version: 'scripted' },
-          codex: { found: false, loggedIn: false }
-        })
+        detectCLI: async () => ({ found: true, loggedIn: true, version: 'scripted' })
       }
     : {}),
   // The browser tests have a conversation summarized without writing megabytes.

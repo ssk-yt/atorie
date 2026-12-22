@@ -1,4 +1,4 @@
-import type { ThreadNotification } from '#threads/protocol/schema'
+import type { CLIName, ThreadNotification } from '#threads/protocol/schema'
 import type { RateLimitReport } from '#threads/runners/types'
 import type { ThreadsStore } from '#threads/store/db'
 
@@ -25,9 +25,9 @@ export function keep(store: ThreadsStore, notification: ThreadNotification): num
 }
 
 /** A usage limit as the `rateLimit` notification carries it (03 §2.6). */
-export function rateLimitParams(report: RateLimitReport) {
+export function rateLimitParams(cli: CLIName, report: RateLimitReport) {
   const params: Extract<ThreadNotification, { method: 'rateLimit' }>['params'] = {
-    cli: 'claude',
+    cli,
     window: report.window,
     status: report.status
   }

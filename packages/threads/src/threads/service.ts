@@ -3,6 +3,7 @@ import { LOCK_SETTLE_MS, TAKEOVER_AFTER_MS } from '#threads/protocol/locks'
 import { restorePreface, restoresAnswered } from '#threads/protocol/restores'
 import {
   type AgentDef,
+  type CLIName,
   type OutgoingMessage,
   type RunSettings,
   type RunTrigger,
@@ -12,26 +13,28 @@ import {
   type ThreadsSendParams,
   type Via
 } from '#threads/protocol/schema'
+import { runSettingsOf } from '#threads/protocol/settings'
 import type { ThreadsTakeoverParams } from '#threads/protocol/takeover/schema'
 import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
 import * as v from 'valibot'
 
 import { composeMessage } from './attachments'
 import { createCompaction } from './compaction'
+import { startedPatch } from './context'
 import { keep, rateLimitParams } from './events'
 import { newRunId } from './ids'
 import { createLocks, type Peer } from './locks'
-import { createModelPicker } from './models'
+import { createModels } from './models'
 import { permissionRequests, rememberedTools, type PermissionAnswer } from './permissions'
 import { createProcessIO, log, type Turn, type Warm } from './process-io'
 import { createRecords } from './records'
-import { createMessageQueue, createScheduler, waitReason } from './scheduler'
+import { createMessageQueue, createScheduler, waitReason, type WaitReason } from './scheduler'
 import { bundledSkills, type SkillInfo } from './skills'
 import { createWarms } from './warms'
 
 export type { DocumentChannel } from './context'
 export { GRACE_MS, type ThreadServiceOptions } from './options'
-import { requireCLI, type ThreadServiceOptions } from './options'
+import { requireCLI, requireEditor, type ThreadServiceOptions } from './options'
 
 export { PERMISSION_REASON_PREFIX } from './process-io'
 
@@ -52,12 +55,6 @@ type ActiveRun = {
 }
 
 const lockedDataSchema = v.object({ runner: v.object({ peer: v.string(), user: v.string() }) })
-
-/** Refuses someone who may only view the document (03 §2.8). */
-function requireEditor(permission: 'view' | 'edit' | undefined) {
-  if (permission === 'view')
-    throw new RPCError(RPC_ERROR.noEditPermission, 'Only people who may edit the document can send')
-}
 
 /**
  * Threads on this machine (03 §2.4): starts a run for a message when the scheduler lets it,
@@ -104,9 +101,9 @@ export function createThreadService(options: ThreadServiceOptions) {
   })
 
   /** A usage limit changed: the panel shows it, and a spent one holds new runs (02 §2.2). */
-  function noteLimit(report: RateLimitReport) {
-    scheduler.noteLimit(report)
-    broadcast({ method: 'rateLimit', params: rateLimitParams(report) })
+  function noteLimit(cli: CLIName, report: RateLimitReport) {
+    scheduler.noteLimit(report, cli)
+    broadcast({ method: 'rateLimit', params: rateLimitParams(cli, report) })
   }
 
   const io = createProcessIO({
@@ -128,13 +125,16 @@ export function createThreadService(options: ThreadServiceOptions) {
   /** The bundled skills, read once. */
   const skills = () => (bundled ??= bundledSkills())
 
-  const { list: listModels, pick: runModel } = createModelPicker(() => options.runner.models())
+  // An updated CLI: what waits for a next message is of the old one, and makes room for the new.
+  const models = createModels(options, (cli) => {
+    for (const warm of warms.values()) if (warm.cli === cli && !warm.turn) void closeWarm(warm)
+  })
   const queued = createMessageQueue()
   const { warms, focus, openWarm, closeWarm, scheduleGrace, warmFor, anchorsFor } = createWarms({
     options,
     channel: followingChannel,
     io,
-    runModel,
+    runModel: models.pick,
     skills,
     noteLimit
   })
@@ -161,24 +161,20 @@ export function createThreadService(options: ThreadServiceOptions) {
       })
     const anchors = await anchorsFor(warm, record)
     const from = how.via && { author, ...how.via }
-    const composed = await composeMessage(message, { cwd: warm.cwd, ...warm.io, from })
+    const composed = await composeMessage(message, {
+      cwd: warm.cwd,
+      ...warm.io,
+      from,
+      inlineFiles: warm.cli === 'codex'
+    })
     // The design restored since the thread's last run: the agent hears it first (06 §2.4).
     const restored = await channel
       .request('data.restores.since', { documentId, threadId: record.id })
       .catch(() => null)
     const preface = restorePreface(restoresAnswered(restored))
     const prompt = preface ? `${preface}\n\n${composed.prompt}` : composed.prompt
-    await patch(channel, documentId, record.id, {
-      runner: {
-        peer: how.who.peer,
-        user: how.who.user,
-        since: new Date().toISOString(),
-        run: runId,
-        ...(how.who.account ? { account: how.who.account } : {})
-      },
-      sessions: { ...record.sessions, claude: { id: warm.sessionId } },
-      settings: { ...record.settings, ...settings }
-    })
+    const started = startedPatch(at, settings, { runId, who: how.who, ...warm })
+    await patch(channel, documentId, record.id, started)
     await setState(channel, documentId, record.id, 'active', undefined, { run: runId })
     if (fallbackFrom) await noteFallback(warm, runId, fallbackFrom)
     broadcast({
@@ -187,7 +183,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         documentId,
         threadId: record.id,
         runId,
-        cli: 'claude',
+        cli: warm.cli,
         model: warm.model,
         trigger: how.trigger,
         startedBy: author,
@@ -351,16 +347,21 @@ export function createThreadService(options: ThreadServiceOptions) {
     }
     if (runs.has(record.id))
       throw new RPCError(RPC_ERROR.busy, 'This thread is already running', { reason: 'running' })
-    await requireCLI(options.cliStatus)
     const channel = channelOf(documentId)
     // Refused here, while the sender can hear it, when the agent is gone.
-    await readAgent(channel, documentId, record.agent)
+    const { cli } = runSettingsOf(
+      settings,
+      record,
+      await readAgent(channel, documentId, record.agent)
+    )
+    await requireCLI(options, cli)
     const runId = newRunId()
-    const ticket = scheduler.admit(record.id, (reason) => {
+    const waits = (reason: WaitReason) => {
       void setState(channel, documentId, record.id, 'pending', waitReason(reason)).catch(
         () => undefined
       )
-    })
+    }
+    const ticket = scheduler.admit(record.id, waits, cli)
     let admitted = false
     const active: ActiveRun = {
       runId,
@@ -405,9 +406,10 @@ export function createThreadService(options: ThreadServiceOptions) {
   return {
     async create(params: ThreadsCreateParams, who: Peer = options.peer) {
       requireEditor(params.permission)
-      await requireCLI(options.cliStatus)
       const channel = channelOf(params.documentId)
       const agent = await readAgent(channel, params.documentId, params.agent)
+      const cli = params.settings?.cli ?? agent.runtime
+      await requireCLI(options, cli)
       const now = new Date().toISOString()
       const record: ThreadRecord = {
         id: params.id,
@@ -417,7 +419,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         title: params.title,
         state: 'pending',
         origin: params.origin,
-        cli: agent.runtime,
+        cli,
         settings: params.settings ?? {},
         sessions: {},
         createdBy: params.author,
@@ -550,17 +552,18 @@ export function createThreadService(options: ThreadServiceOptions) {
     /** The skills an agent can be given (03 §2.4 `skills.list`). */
     skills: async () => ({ skills: await skills() }),
 
-    /** The models this machine's CLI offers (03 §2.4 `models.list`). */
-    models: async () => ({ models: await listModels() }),
+    /** The models one of this machine's CLIs offers (03 §2.4 `models.list`). */
+    models: async (cli: CLIName, fresh?: boolean) => ({ models: await models.list(cli, fresh) }),
 
     /** Permission boxes still open in a document, sent again to a tab that subscribes. */
     openRequests: (documentId: string) => requests.openIn(documentId),
 
     /** The usage limits as last reported, sent again to a tab that subscribes. */
     limits: () =>
-      scheduler
-        .limits()
-        .map((report) => ({ method: 'rateLimit' as const, params: rateLimitParams(report) })),
+      scheduler.limits().map(({ cli, report }) => ({
+        method: 'rateLimit' as const,
+        params: rateLimitParams(cli, report)
+      })),
 
     scheduler,
 

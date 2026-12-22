@@ -4,6 +4,7 @@ import { COMPACTING } from '#threads/protocol/compaction'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   runnerSchema,
+  type CLIName,
   type OutgoingMessage,
   type PermissionMode,
   type RunTrigger,
@@ -64,6 +65,8 @@ export interface Warm {
   channel: DocumentChannel
   record: ThreadRecord
   session: RunnerSession
+  /** Which CLI it is of. */
+  cli: CLIName
   /** What the process was started with or set to since. */
   model: string
   effort: string | undefined
@@ -111,7 +114,7 @@ export function createProcessIO(options: {
   /** Tools allowed for the rest of a thread on this machine (03 §2.4 `remember: 'thread'`). */
   rememberedIn(threadId: string): ReadonlySet<string>
   remember(threadId: string, toolName: string): void
-  noteLimit(report: RateLimitReport): void
+  noteLimit(cli: CLIName, report: RateLimitReport): void
 }) {
   const { patch, setState } = options.records
   const { requests, rememberedIn } = options
@@ -146,7 +149,7 @@ export function createProcessIO(options: {
 
   /** Says in the conversation that the run uses another model than the thread's (03 §2.4). */
   async function noteFallback(warm: Warm, runId: string, from: string) {
-    const line = noticeLine('claude', runId, { kind: 'modelFallback', from, to: warm.model })
+    const line = noticeLine(warm.cli, runId, { kind: 'modelFallback', from, to: warm.model })
     const { documentId, threadId } = warm
     await warm.channel.request('data.lines.append', {
       documentId,
@@ -261,7 +264,7 @@ export function createProcessIO(options: {
       for (const entry of kept) warm.early.push(entry)
       return
     }
-    const context = { cli: 'claude' as const, runId: turn.runId, tip: warm.tip }
+    const context = { cli: warm.cli, runId: turn.runId, tip: warm.tip }
     const shared = shareableLines(
       kept,
       turn.humanPending
@@ -349,7 +352,7 @@ export function createProcessIO(options: {
           )
         }),
       usage: (report: RunUsage) => forTurn((runId) => recordUsage(warm, runId, report)),
-      rateLimit: options.noteLimit
+      rateLimit: (report: RateLimitReport) => options.noteLimit(warm.cli, report)
     }
   }
 

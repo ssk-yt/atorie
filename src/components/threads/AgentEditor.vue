@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import * as v from 'valibot'
 import { computed, ref, watch } from 'vue'
+
+import { CLI_LABELS, cliNameSchema } from '@open-pencil/threads/protocol'
 
 import { toast } from '@/app/shell/ui'
 import { companionRuntime } from '@/app/threads/companion/runtime'
@@ -15,7 +18,7 @@ import {
 } from '@/app/threads/live/agents'
 import {
   ensureLiveRoom,
-  liveModels,
+  liveModel,
   liveRoom,
   liveSkills,
   menuModels
@@ -60,7 +63,7 @@ import Avatar from './Avatar.vue'
 /**
  * Adding and editing agents, built like Settings: the roster as the dialog's side list, and one
  * agent's settings as sections of rows. A definition has who it is (name, color, role), how it
- * runs (Claude Code or Codex, model, effort, permission mode), what it may use (tool groups,
+ * runs (which coding agent, model, effort, permission mode), what it may use (tool groups,
  * skills), how it behaves (orchestrator, replies to comments, turn limit), and its instructions.
  */
 const NEW = '@new'
@@ -105,11 +108,6 @@ watch(
     if (!open) return
     const def = name ? agentDef(name) : undefined
     form.value = def ? { ...def, tools: [...def.tools], skills: [...def.skills] } : blank()
-    // An agent may name its model by the CLI's short name (`opus`); the menu lists it by ID.
-    const model = threadsLive
-      ? liveModels().find((option) => option.aliases.includes(form.value.model))
-      : undefined
-    if (model) form.value.model = model.id
   },
   { immediate: true }
 )
@@ -117,22 +115,48 @@ watch(
 // Live, the CLIs the Companion found on this machine.
 const installed = computed(() => {
   if (!threadsLive) return new Set(SCHEDULER.providers.filter((p) => p.installed).map((p) => p.id))
-  const clis = companionRuntime.hello?.clis
-  return new Set((['claude', 'codex'] as const).filter((cli) => clis?.[cli].found))
+  return new Set(cliNameSchema.options.filter((cli) => companionRuntime.hello?.clis[cli]?.found))
 })
 const runtimeOptions = computed(() =>
-  (['claude', 'codex'] as const).map((value) => ({
+  cliNameSchema.options.map((value) => ({
     value,
-    label: value === 'claude' ? 'Claude Code' : 'Codex',
+    label: CLI_LABELS[value],
     disabled: !installed.value.has(value)
   }))
 )
-const modelOptions = computed(() =>
-  threadsLive
-    ? menuModels(form.value.model).map((m) => ({ value: m.id, label: m.label }))
-    : MODELS[form.value.runtime].map((m) => ({ value: m, label: m }))
-)
-const effortOptions = computed(() => EFFORTS[form.value.runtime])
+/**
+ * The models of the agent's CLI. Where the CLI has a short name for a line's newest (`opus`), that
+ * comes first: the agent moves on to the next version by itself.
+ */
+const modelOptions = computed(() => {
+  const { runtime: cli, model } = form.value
+  if (!threadsLive) return MODELS[cli].map((name) => ({ value: name, label: name }))
+  const { newest, older } = menuModels(cli)
+  const options = [
+    ...newest.flatMap((option) =>
+      option.aliases
+        .slice(0, 1)
+        .map((alias) => ({ value: alias, label: `${option.label}(常に最新)` }))
+    ),
+    ...[...newest, ...older].map((option) => ({ value: option.id, label: option.label }))
+  ]
+  // One this machine does not offer stays as it is, until another is chosen.
+  if (model && !options.some((option) => option.value === model))
+    options.push({ value: model, label: model })
+  return options
+})
+const effortOptions = computed(() => {
+  const { runtime: cli, model } = form.value
+  const efforts = threadsLive ? liveModel(cli, model)?.efforts : undefined
+  return efforts?.length
+    ? efforts.map((effort) => ({ value: effort, label: effort }))
+    : EFFORTS[cli]
+})
+// A level the chosen model does not take gives way to the model's own.
+watch(effortOptions, (options) => {
+  if (!agentEditor.open || options.some((option) => option.value === form.value.effort)) return
+  form.value.effort = liveModel(form.value.runtime, form.value.model)?.defaultEffort ?? 'medium'
+})
 const MODES = [
   { value: 'auto', label: 'Auto', hint: '設計ツールは自動で許可し、それ以外は確認する' },
   { value: 'ask', label: 'Ask', hint: '編集のたびに確認する' },
@@ -179,12 +203,12 @@ const skillSwitches = computed(() =>
 const runtime = computed({
   get: () => form.value.runtime,
   set: (value: string) => {
-    if (value !== 'claude' && value !== 'codex') return
-    form.value.runtime = value
-    if (!threadsLive && !MODELS[value].includes(form.value.model))
-      form.value.model = MODELS[value][0]
-    // Each CLI names its levels differently: keep the level when the other has it, else medium.
-    if (!EFFORTS[value].some((e) => e.value === form.value.effort)) form.value.effort = 'medium'
+    const parsed = v.safeParse(cliNameSchema, value)
+    if (!parsed.success || parsed.output === form.value.runtime) return
+    form.value.runtime = parsed.output
+    // The other CLI's own default: the short name of its line's newest, where it has one.
+    const first = modelOptions.value.at(0)
+    if (first) form.value.model = first.value
   }
 })
 const maxTurns = computed({
@@ -402,11 +426,7 @@ async function remove() {
                 </SettingsRow>
                 <SettingsRow
                   label="Effort"
-                  :description="
-                    form.runtime === 'claude'
-                      ? '考える深さ(Claude Code の --effort)'
-                      : '考える深さ(Codex の reasoning effort。モデルによって選べる段階が違う)'
-                  "
+                  description="考える深さ。モデルによって選べる段階が違う"
                 >
                   <AppSelect
                     v-model="form.effort"

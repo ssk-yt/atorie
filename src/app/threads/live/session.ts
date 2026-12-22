@@ -3,7 +3,9 @@ import { effectScope, watch } from 'vue'
 
 import {
   permissionModeSchema,
+  runSettingsOf,
   threadIdSchema,
+  type CLIName,
   type OutgoingMessage,
   type PermissionMode,
   type RunSettings,
@@ -37,7 +39,7 @@ import { keepRoom, keptRoom, leaveClosedRooms, leaveKeptRoom } from './kept-room
 import { ageLabel, costLabel, permissionCode, shownState, stateDetail } from './labels'
 import { dropStaleStreams, runnerHealth, runnerOf } from './liveness'
 import { keepLocally, keepPrefsLocally } from './local'
-import { liveModels, loadModels, loadSkills } from './models'
+import { followModels, liveModel, liveModels, loadSkills } from './models'
 import { noticeAccount, noticeSent } from './notices'
 import { listen } from './notifications'
 import { commentRef, storeAttachments } from './outgoing'
@@ -66,12 +68,17 @@ function replaceItems<T>(list: T[], items: readonly T[]) {
 /** How large a context the ring assumes before a run has said. */
 const DEFAULT_CONTEXT_WINDOW = 200_000
 
+/** What an agent runs with before the document's agents are known. */
+const NEW_AGENT = { runtime: 'claude', model: 'opus', effort: 'medium', mode: 'auto' } as const
+
 /**
- * The model, effort and mode a thread's next message runs with (05 §5.5): what its composer chose,
+ * The CLI, model, effort and mode a thread's next message runs with (05 §5.5): what its composer chose,
  * else what the thread ran with, else its agent's.
  */
 export function liveSession(thread: MockThread): {
+  cli: CLIName
   model: string
+  /** Empty for a model that has none to choose. */
   effort: string
   mode: PermissionMode
 } {
@@ -82,12 +89,10 @@ export function liveSession(thread: MockThread): {
   const agent =
     agents.find((candidate) => candidate.id === record?.agent) ??
     agents.find((candidate) => candidate.name === name)
-  const fallback: Required<RunSettings> = {
-    model: agent?.model ?? 'opus',
-    effort: agent?.effort ?? 'medium',
-    mode: agent?.mode ?? 'auto'
-  }
-  return { ...fallback, ...record?.settings, ...live.choices.get(thread.id) }
+  const run = runSettingsOf(live.choices.get(thread.id), record, agent ?? NEW_AGENT)
+  // With none chosen, its CLI's own default, which it lists first.
+  const model = run.model ?? liveModels(run.cli).at(0)?.id ?? ''
+  return { ...run, model, effort: run.effort ?? liveModel(run.cli, model)?.defaultEffort ?? '' }
 }
 
 /** The permission box a thread shows: its oldest open request. */
@@ -309,7 +314,7 @@ function wire(client: CompanionClient) {
   wired = client
   listen(client, refresh)
   followScheduler(client)
-  void loadModels(client)
+  followModels(client)
   void loadSkills(client)
   if (!again) return
   live.runs.clear()
@@ -501,30 +506,30 @@ export async function sendLive(
   return acceptedRun(answer)
 }
 
-/**
- * A model, effort or mode chosen in a thread's composer; it goes with the next message. A model
- * that does not take the chosen effort brings its own default with it.
- */
-export function chooseLiveSetting(
-  thread: MockThread,
-  key: 'model' | 'effort' | 'mode',
-  value: string
-) {
+/** An effort or mode chosen in a thread's composer; it goes with the next message. */
+export function chooseLiveSetting(thread: MockThread, key: 'effort' | 'mode', value: string) {
   const chosen: RunSettings = { ...live.choices.get(thread.id) }
-  if (key === 'mode') {
+  if (key === 'effort') chosen.effort = value
+  else {
     const parsed = v.safeParse(permissionModeSchema, value)
     if (!parsed.success) return
     chosen.mode = parsed.output
-  } else if (key === 'effort') {
-    chosen.effort = value
-  } else {
-    chosen.model = value
-    const model = liveModels().find((option) => option.id === value)
-    const effort = liveSession(thread).effort
-    if (model && !model.efforts.includes(effort) && model.defaultEffort)
-      chosen.effort = model.defaultEffort
   }
   live.choices.set(thread.id, chosen)
+  refresh()
+}
+
+/**
+ * A model chosen in a thread's composer, and with it the CLI that has it, which may be another
+ * than the thread ran on so far: the conversation goes on there. The effort stays where the model
+ * takes it; else the model brings its own.
+ */
+export function chooseLiveModel(thread: MockThread, cli: CLIName, id: string) {
+  const model = liveModel(cli, id)
+  const { effort: before } = liveSession(thread)
+  const effort = model?.efforts.includes(before) ? before : model?.defaultEffort
+  const { mode } = live.choices.get(thread.id) ?? {}
+  live.choices.set(thread.id, { cli, model: id, ...(effort && { effort }), ...(mode && { mode }) })
   refresh()
 }
 
@@ -548,7 +553,7 @@ export function forgetSending(threadId: string) {
   live.sending.delete(threadId)
 }
 
-export { liveModels, liveSkills, menuModels, modelLabel } from './models'
+export { liveModel, liveModels, liveSkills, menuModels, modelLabel } from './models'
 
 /**
  * Puts threads away or brings them back in the document's threads (04 §1.2 `archived`): the app

@@ -70,6 +70,16 @@ describe('the scheduler', () => {
     expect(a.admitted()).toBe(true)
   })
 
+  test('a spent limit holds only the runs of its own CLI', async () => {
+    const scheduler = createScheduler({ freeMemory: () => Infinity, now: () => 0 })
+    scheduler.noteLimit({ window: '5h', status: 'rejected', resetsAt: 60_000 }, 'claude')
+    const a = line(scheduler, 'a')
+    const reasons: unknown[] = []
+    await scheduler.admit('b', (reason) => reasons.push(reason), 'codex').admitted
+    expect(reasons).toEqual([])
+    expect(a.admitted()).toBe(false)
+  })
+
   test('a cancelled run leaves the line and the rest move up', async () => {
     const scheduler = createScheduler({ ceiling: 1, freeMemory: () => Infinity })
     line(scheduler, 'a')

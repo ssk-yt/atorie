@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import type { ModelOption } from '#threads/protocol/schema'
-import { pickEffort, pickModel } from '#threads/threads/models'
+import { createModelPicker, pickEffort, pickModel } from '#threads/threads/models'
 
 const model = (id: string, aliases: string[] = []): ModelOption => ({
   id,
@@ -40,5 +40,52 @@ describe('picking a model', () => {
     expect(pickEffort('max', CLAUDE[0] ?? null)).toBe('medium')
     expect(pickEffort('low', CLAUDE[0] ?? null)).toBe('low')
     expect(pickEffort('max', null)).toBe('max')
+  })
+})
+
+describe('an updated CLI', () => {
+  test('its new models are there the next time the menu opens, asked once a version', async () => {
+    let version = '1.0.0'
+    let asked = 0
+    const updates: string[] = []
+    const picker = createModelPicker({
+      models: async () => {
+        asked += 1
+        return [model(version === '1.0.0' ? 'claude-opus-5-5' : 'claude-opus-6')]
+      },
+      version: async () => version,
+      updated: () => updates.push(version)
+    })
+    expect((await picker.list()).map((m) => m.id)).toEqual(['claude-opus-5-5'])
+    await picker.refresh()
+    expect(asked).toBe(1)
+    version = '1.1.0'
+    expect((await picker.refresh()).map((m) => m.id)).toEqual(['claude-opus-6'])
+    await picker.refresh()
+    expect(asked).toBe(2)
+    expect(updates).toEqual(['1.1.0'])
+    expect((await picker.pick('claude-opus-6', undefined)).fallbackFrom).toBeNull()
+  })
+
+  test('a list that cannot be read keeps the one before', async () => {
+    let version = '1.0.0'
+    const picker = createModelPicker({
+      models: async () => {
+        if (version !== '1.0.0') throw new Error('no answer')
+        return [model('claude-opus-5-5')]
+      },
+      version: async () => version
+    })
+    await picker.list()
+    version = '1.1.0'
+    expect((await picker.refresh()).map((m) => m.id)).toEqual(['claude-opus-5-5'])
+  })
+
+  test('with no model asked for, its default runs, and nothing is said of it', async () => {
+    const picker = createModelPicker({ models: async () => [model('gpt-2'), model('gpt-1')] })
+    expect(await picker.pick(undefined, undefined)).toMatchObject({
+      model: 'gpt-2',
+      fallbackFrom: null
+    })
   })
 })

@@ -5,10 +5,13 @@ import { reactive, watch } from 'vue'
 import { errorMessage } from '@open-pencil/std/errors'
 import { BACKOFF, backoffDelay } from '@open-pencil/std/timing'
 import {
+  cliNameSchema,
+  cliStatusesSchema,
   helloResultSchema,
   PROTOCOL_VERSION,
   RPC_ERROR,
   RPCError,
+  type CLIName,
   type HelloResult
 } from '@open-pencil/threads/protocol'
 
@@ -209,6 +212,7 @@ export async function startCompanion(identity: {
     if (endpoint.at === 'remote') remoteCompanion.reached = true
     client = connected
     attempts = 0
+    connected.on('companion.clis', noteCLIs)
     if (endpoint.at === 'remote') connectOnReturn(identity)
     companionRuntime.connections += 1
     watchFocus()
@@ -241,15 +245,28 @@ function helloParams(identity: { peerId: string; userName: string }) {
   }
 }
 
-/** Whether the Companion found Claude Code installed and logged in when last asked. */
-export function claudeReady(): boolean {
-  const claude = companionRuntime.hello?.clis.claude
-  return Boolean(claude?.found && claude.loggedIn)
+const CLIS = cliNameSchema.options
+
+/** Whether the Companion found a CLI installed and logged in when last asked. */
+export function cliReady(cli: CLIName): boolean {
+  const status = companionRuntime.hello?.clis[cli]
+  return Boolean(status?.found && status.loggedIn)
+}
+
+/** The CLIs a thread can run on here. */
+export const readyCLIs = (): CLIName[] => CLIS.filter(cliReady)
+
+const clisSchema = v.object({ clis: cliStatusesSchema })
+
+/** What a CLI that took its time is, which came after the hello. */
+function noteCLIs(params: unknown) {
+  const parsed = v.safeParse(clisSchema, params)
+  if (parsed.success && companionRuntime.hello) companionRuntime.hello.clis = parsed.output.clis
 }
 
 /**
- * Asks the Companion again what it finds of Claude Code, as after the person installs it or logs
- * in from a terminal: the Companion looks again at a CLI it last found missing or logged out.
+ * Asks the Companion again what it finds of the CLIs, as after the person installs one or logs in
+ * from a terminal: the Companion looks again at a CLI it last found missing or logged out.
  */
 export function recheckCompanion(): Promise<void> {
   const connected = client
@@ -258,7 +275,13 @@ export function recheckCompanion(): Promise<void> {
   rechecking ??= (async () => {
     try {
       const answer = await connected.request('companion.hello', helloParams(identity))
-      if (client === connected) companionRuntime.hello = v.parse(helloResultSchema, answer)
+      if (client !== connected) return
+      const hello = v.parse(helloResultSchema, answer)
+      // One still being looked at stays as it was, until `companion.clis` says.
+      companionRuntime.hello = {
+        ...hello,
+        clis: { ...companionRuntime.hello?.clis, ...hello.clis }
+      }
     } finally {
       rechecking = null
     }
@@ -266,12 +289,12 @@ export function recheckCompanion(): Promise<void> {
   return rechecking
 }
 
-/** Coming back to the window, as from the terminal Claude Code was set up in, asks again. */
+/** Coming back to the window, as from the terminal a CLI was set up in, asks again. */
 function watchFocus() {
   if (watchingFocus) return
   watchingFocus = true
   useEventListener(window, 'focus', () => {
-    if (!claudeReady()) void recheckCompanion().catch(() => undefined)
+    if (readyCLIs().length < CLIS.length) void recheckCompanion().catch(() => undefined)
   })
 }
 

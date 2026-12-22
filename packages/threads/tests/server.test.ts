@@ -20,10 +20,8 @@ function start() {
   server = startCompanionServer({
     token: TOKEN,
     methods: createCompanion({
-      detectCLIs: async () => ({
-        claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' },
-        codex: NO_CLI
-      })
+      detectCLI: async (cli) =>
+        cli === 'claude' ? { found: true, version: '2.1.328', loggedIn: true, plan: 'max' } : NO_CLI
     }).methods
   })
   return server.port
@@ -94,7 +92,8 @@ describe('Companion socket', () => {
         companionVersion: '0.0.0',
         clis: {
           claude: { found: true, version: '2.1.328', loggedIn: true, plan: 'max' },
-          codex: NO_CLI
+          codex: NO_CLI,
+          agy: NO_CLI
         },
         limits: { maxParallel: 3, maxFrameBytes: MAX_FRAME_BYTES },
         machine: hostname(),
@@ -181,10 +180,7 @@ describe('a Companion that serves the editor’s MCP tools itself', () => {
   const EDITOR = { mcpUrl: 'https://editor.example:28492/__mcp/mcp', mcpToken: 'token' }
   const methods = (options: Parameters<typeof createCompanion>[0]) => {
     const { methods: all } = createCompanion({
-      detectCLIs: async () => ({
-        claude: { found: true, loggedIn: true },
-        codex: { found: false, loggedIn: false }
-      }),
+      detectCLI: async (cli) => ({ found: cli === 'claude', loggedIn: cli === 'claude' }),
       ...options
     })
     return (name: string, params: unknown) => {

@@ -406,7 +406,7 @@ describe('models and usage', () => {
 
   test('lists the models the CLI offers', async () => {
     const { service } = setup()
-    const { models } = await service.models()
+    const { models } = await service.models('claude')
     expect(models.map((model) => model.id)).toEqual(['scripted-large', 'scripted-small'])
   })
 })
