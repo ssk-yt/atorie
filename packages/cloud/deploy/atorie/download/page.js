@@ -173,6 +173,13 @@ function markShown() {
   const lit = at < 0 ? demos.length - 1 : at
   $$('.full a').forEach((part, index) => part.setAttribute('aria-current', String(index === lit)))
   descriptions.forEach((text, index) => text.classList.toggle('on', index === lit))
+  // The name shows only while its section holds the whole of it, so no edge passes through it.
+  const features = $('.feat').getBoundingClientRect()
+  const name = $('.stick').getBoundingClientRect()
+  $('.feat').classList.toggle(
+    'shown',
+    features.top < name.top - 32 && features.bottom > name.bottom + 32
+  )
 }
 
 const logo = createLogo({

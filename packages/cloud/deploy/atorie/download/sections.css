@@ -1,16 +1,29 @@
-/* The name read as one phrase, the part on show lit; the demos pass beside it. */
+/* The name read as one phrase, the part on show lit. It stays in the middle of the screen and
+   fades in while the demos pass beside it, rather than scrolling with them. */
 .feat {
   display: grid;
   grid-template-columns: var(--x) minmax(0, 1fr);
   --h: max(640px, 76vh);
 }
 .stick {
-  position: sticky;
-  top: max(0px, calc((100vh - var(--h))/2));
-  height: var(--h);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  position: fixed;
+  z-index: 1;
+  left: 0;
+  top: 50%;
+  width: var(--x);
+  padding: 0 40px 0 var(--pad);
+  transform: translateY(calc(-50% + 14px));
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.45s,
+    transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
+    visibility 0.45s;
+}
+.feat.shown .stick {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%);
 }
 .full {
   font-size: clamp(32px, 3.7vw, 54px);
@@ -349,7 +362,12 @@
   }
   .stick {
     position: static;
-    height: auto;
+    width: auto;
+    padding: 0;
+    transform: none;
+    opacity: 1;
+    visibility: visible;
+    transition: none;
   }
   .full a,
   .full a:hover {
