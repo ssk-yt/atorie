@@ -136,7 +136,7 @@ export function createWSL(
 ): WSL {
   const program = options.program ?? 'wsl.exe'
   const distros = options.distros ?? installedDistros
-  let looked: { at: number; what: Promise<Looked | null> } | null = null
+  const looks = new Map<string, { at: number; what: Promise<Looked | null> }>()
 
   /** Runs `script` in a distribution, with the rest of the input left to what it becomes. */
   const starting = (distro: string, script: string): Start => ({
@@ -144,9 +144,7 @@ export function createWSL(
     first: `${encode(`unset IFS;set +f\n${script}`)}\n`
   })
 
-  async function look(): Promise<Looked | null> {
-    const distro = (await distros()).at(0)
-    if (distro === undefined) return null
+  async function look(distro: string): Promise<Looked | null> {
     // Through the person's shell, whichever it is: it only has to run `sh`.
     const script = [
       `ATORIE_LOOK=${quoted(LOOK_SCRIPT)}`,
@@ -160,18 +158,28 @@ export function createWSL(
   }
 
   /** One look for all who ask together. What was found stays; what was not is looked for again. */
-  async function lookFor(name: CLIName): Promise<Looked | null> {
+  async function lookIn(distro: string, name: CLIName): Promise<Looked | null> {
     for (;;) {
-      const now = (looked ??= startLook())
+      const now = looks.get(distro) ?? startLook(distro)
       const found = await now.what
       if (found?.paths[name] || Date.now() - now.at < LOOKED_MS) return found
-      if (looked === now) looked = null
+      if (looks.get(distro) === now) looks.delete(distro)
     }
   }
-  function startLook() {
-    const now = { at: Infinity, what: look() }
+  function startLook(distro: string) {
+    const now = { at: Infinity, what: look(distro) }
+    looks.set(distro, now)
     void now.what.finally(() => (now.at = Date.now()))
     return now
+  }
+
+  /** The first distribution that has it: the person may work in another than their default. */
+  async function lookFor(name: CLIName): Promise<Looked | null> {
+    for (const distro of await distros()) {
+      const found = await lookIn(distro, name)
+      if (found?.paths[name]) return found
+    }
+    return null
   }
 
   return {

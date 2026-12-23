@@ -30,9 +30,11 @@ const standIn = join(folder, 'wsl.exe')
 writeFileSync(
   standIn,
   `#!/bin/sh
-[ "$1 $2 $3" = "-d Ubuntu --exec" ] || exit 64
+[ "$1 $3" = "-d --exec" ] || exit 64
+home='${folder}'
+[ "$2" = Ubuntu ] || home=/nonexistent
 shift 3
-HOME='${folder}' PATH=/usr/bin:/bin exec "$@"
+HOME=$home PATH=/usr/bin:/bin exec "$@"
 `
 )
 chmodSync(standIn, 0o755)
@@ -95,6 +97,12 @@ test('runs a thread on the CLI here when it is ready, on the one in WSL otherwis
     found: false,
     loggedIn: false
   })
+})
+
+test('finds a CLI in a distribution other than the default', async () => {
+  const several = createWSL({ program: standIn, distros: async () => ['Ubuntu-22.04', 'Ubuntu'] })
+  expect((await several.cli('codex'))?.start([]).command).toContain('Ubuntu')
+  expect(await several.cli('agy')).toBeNull()
 })
 
 describe('what WSL and Windows say', () => {
