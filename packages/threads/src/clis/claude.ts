@@ -2,6 +2,8 @@ import type { CLIStatus } from '#threads/protocol/hello/schema'
 import * as v from 'valibot'
 
 import { output, versionIn } from './find'
+import { cliStart } from './start'
+import type { WSLCLI } from './wsl'
 
 /** What `claude auth status --json` says that we read; everything else in it stays unread. */
 const authStatusSchema = v.object({
@@ -15,10 +17,11 @@ const authStatusSchema = v.object({
  * it signs in, and the plan's name from its status, never the account it is logged in as (01
  * FR-H05).
  */
-export async function claudeStatus(executable = 'claude'): Promise<CLIStatus> {
-  const version = await output([executable, '--version'])
+export async function claudeStatus(executable?: string, wsl?: WSLCLI | null): Promise<CLIStatus> {
+  const at = { executable, wsl }
+  const version = await output(cliStart('claude', ['--version'], at))
   if (version === null) return { found: false, loggedIn: false }
-  const status = await output([executable, 'auth', 'status', '--json'])
+  const status = await output(cliStart('claude', ['auth', 'status', '--json'], at))
   const parsed =
     status === null
       ? null

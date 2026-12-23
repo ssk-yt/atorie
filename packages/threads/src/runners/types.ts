@@ -1,4 +1,5 @@
 import type { LocalServer } from '#threads/browser/browsers'
+import type { WSLCLI } from '#threads/clis/wsl'
 import type { ModelOption, PermissionMode } from '#threads/protocol/schema'
 
 /** One line of a CLI's session file, as the CLI writes it; the threads never interpret it. */
@@ -10,6 +11,12 @@ export interface SessionTranscript {
   load(): Promise<SessionEntry[] | null>
   /** Lines the CLI just wrote; the transcript keeps the ones it shares. */
   append(entries: SessionEntry[]): Promise<void>
+}
+
+/** An MCP server reached at an address. */
+export interface HTTPServer {
+  url: string
+  headers: Record<string, string>
 }
 
 /**
@@ -25,12 +32,17 @@ export interface SessionOptions {
   model?: string
   effort?: string
   mode: PermissionMode
-  /** The thread's working folder. */
+  /** The CLI inside WSL to run, in place of the one here; every path is then one in WSL. */
+  wsl?: WSLCLI | null
+  /** The thread's working folder, as the CLI sees it. */
   cwd: string
   /** What the Companion adds to the system prompt: the thread, document, anchors, policy. */
   instructions: string
-  /** The OpenPencil MCP server the agent edits through, with the headers that name the thread. */
-  mcp: { url: string; headers: Record<string, string> } | null
+  /**
+   * The OpenPencil MCP server the agent edits through, with the headers that name the thread, or
+   * what the CLI starts to reach it (`relay.ts`).
+   */
+  mcp: HTTPServer | LocalServer | null
   /** The browser the agent looks at web pages with, or null when this machine has none. */
   browser: LocalServer | null
   /** Tools the CLI may call without asking at all: the OpenPencil tools that only read. */
@@ -119,5 +131,5 @@ export interface Runner {
   /** Starts the CLI for a thread: at once when a person starts typing (02 §2.2), or to send. */
   open(options: SessionOptions): RunnerSession
   /** The models the CLI offers on this machine, for the composer's menu (03 §2.4 `models.list`). */
-  models(): Promise<ModelOption[]>
+  models(wsl?: WSLCLI | null): Promise<ModelOption[]>
 }

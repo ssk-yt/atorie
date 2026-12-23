@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import type { LocalServer } from '#threads/browser/browsers'
 import {
   transcriptLineSchema,
   type AgentDef,
@@ -9,6 +10,7 @@ import {
   type ThreadRecord
 } from '#threads/protocol/schema'
 import { runSettingsOf } from '#threads/protocol/settings'
+import { relayTo } from '#threads/relay'
 import type { RateLimitReport } from '#threads/runners/types'
 import * as v from 'valibot'
 
@@ -64,6 +66,20 @@ export function createWarms(deps: {
     }
   }
 
+  /** The CLI's place, and the thread's folder and servers as it reaches them from there. */
+  async function reachFrom(cli: CLIName, threadId: string, cwd: string, page: LocalServer | null) {
+    const wsl = (await options.wslCLI?.(cli)) ?? null
+    const mcp = options.mcp ? mcpFor(options.mcp, threadId) : null
+    if (!wsl) return { wsl, cwd, mcp, browser: page }
+    const relay = mcp && relayTo(mcp, options.relayProgram?.() ?? process.execPath)
+    return {
+      wsl,
+      cwd: wsl.pathOf(cwd),
+      mcp: relay && wsl.server(relay),
+      browser: page && wsl.server(page)
+    }
+  }
+
   /** Starts a thread's CLI, resuming its session from the shared transcript. */
   async function startWarm(
     documentId: string,
@@ -92,6 +108,7 @@ export function createWarms(deps: {
     const readOnly = (await options.readOnlyTools?.()) ?? null
     const browser = (await options.browsers?.forThread(record.id, cwd)) ?? null
     const io = documentIO(channel, documentId)
+    const reach = await reachFrom(cli, record.id, cwd, browser?.server ?? null)
     const skills = cliSkillNames(agent.skills, await deps.skills())
     const warm: Warm = {
       threadId: record.id,
@@ -106,6 +123,7 @@ export function createWarms(deps: {
       instructions: agent.instructions,
       sessionId,
       cwd,
+      cliCwd: reach.cwd,
       browser,
       history,
       turns: 0,
@@ -124,10 +142,11 @@ export function createWarms(deps: {
         model: model || undefined,
         effort,
         mode: wanted.mode,
-        cwd,
-        instructions: instructionsFor(record, agent, cli, browser !== null),
-        browser: browser?.server ?? null,
-        mcp: options.mcp ? mcpFor(options.mcp, record.id) : null,
+        ...reach,
+        instructions: instructionsFor(record, agent, cli, {
+          browser: browser !== null,
+          windowsFolder: reach.wsl && { cwd, seenAs: reach.cwd }
+        }),
         allowedTools: [...(readOnly ?? [])]
           .filter((tool) => !ALWAYS_ASK.has(tool))
           .map((tool) => OPENPENCIL_PREFIX + tool),

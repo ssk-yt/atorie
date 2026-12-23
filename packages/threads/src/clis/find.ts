@@ -3,6 +3,14 @@ import { delimiter, join } from 'node:path'
 
 import { DEADLINE_MS } from '@open-pencil/std/timing'
 
+/** How a program is started: what to run, where, and what it is given to read first. */
+export interface Start {
+  command: string[]
+  cwd?: string
+  /** Written to its input before anything else (`clis/wsl.ts`). */
+  first?: string
+}
+
 /** Where the installers put the CLIs, which an app opened from a dock or a service may not search. */
 function usualFolders(): string[] {
   const home = homedir()
@@ -34,17 +42,18 @@ export function cliCommand(name: string, executable?: string): string[] {
 
 /** Runs a short command and returns what it printed, or null when it is missing, fails, or hangs. */
 export async function output(
-  command: string[],
-  options: { withErrors?: boolean } = {}
+  { command, cwd, first }: Start,
+  options: { withErrors?: boolean; waitMs?: number } = {}
 ): Promise<string | null> {
   try {
     const child = Bun.spawn(command, {
+      cwd,
       stdout: 'pipe',
       stderr: options.withErrors ? 'pipe' : 'ignore',
-      stdin: 'ignore',
+      stdin: first === undefined ? 'ignore' : new Blob([first]),
       windowsHide: true
     })
-    const timer = setTimeout(() => child.kill(), DEADLINE_MS.request)
+    const timer = setTimeout(() => child.kill(), options.waitMs ?? DEADLINE_MS.request)
     const [text, errors, code] = await Promise.all([
       new Response(child.stdout).text(),
       options.withErrors ? new Response(child.stderr).text() : '',

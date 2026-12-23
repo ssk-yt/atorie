@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from 'node:path'
+import native, { posix } from 'node:path'
 
 import type { PermissionMode, ThreadNotification } from '#threads/protocol/schema'
 import type { ThreadsStore } from '#threads/store/db'
@@ -48,6 +48,9 @@ function readsOnly(tool: string, readOnly: ReadonlySet<string> | null): boolean 
 }
 
 function inside(folder: string, path: string): boolean {
+  // A folder of WSL's has paths of its own kind, on a Companion on Windows, whose own are not in it.
+  if (folder.startsWith('/') && /^[a-z]:[\\/]/i.test(path)) return false
+  const { relative, resolve, isAbsolute } = folder.startsWith('/') ? posix : native
   const from = relative(folder, resolve(folder, path))
   return from === '' || (!from.startsWith('..') && !isAbsolute(from))
 }

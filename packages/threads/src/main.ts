@@ -5,6 +5,7 @@ import { join } from 'node:path'
 
 import { createBrowsers } from '#threads/browser/browsers'
 import { agentBrowserPath } from '#threads/browser/install'
+import { createWSL } from '#threads/clis/wsl'
 import { COMPANION_BUILD, createCompanion } from '#threads/companion'
 import { agyRunner } from '#threads/runners/agy'
 import { claudeRunner } from '#threads/runners/claude'
@@ -121,6 +122,7 @@ const companion = createCompanion({
         agy: agyRunner({ executable: executables.agy })
       },
   executables,
+  wsl: process.platform === 'win32' ? createWSL() : null,
   // The stand-ins are always there and logged in, whatever CLIs are here.
   ...(scripted
     ? {

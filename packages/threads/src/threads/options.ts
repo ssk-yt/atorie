@@ -1,4 +1,5 @@
 import type { Browsers } from '#threads/browser/browsers'
+import type { WSLCLI } from '#threads/clis/wsl'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import type { CLIStatus } from '#threads/protocol/hello/schema'
 import { CLI_LABELS, type CLIName, type ThreadNotification } from '#threads/protocol/schema'
@@ -68,6 +69,10 @@ export interface ThreadServiceOptions {
    * (03 §2.3 `-32004`). Without it, the runner is trusted.
    */
   cliStatus?: (cli: CLIName) => Promise<CLIStatus>
+  /** The CLI inside WSL that threads run on, or null for the one here (`clis/places.ts`). */
+  wslCLI?: (cli: CLIName) => Promise<WSLCLI | null>
+  /** This program where it stays, which a CLI inside WSL starts to reach `mcp` (`relay.ts`). */
+  relayProgram?: () => string
   /** A CLI's version now, which changes as the person updates it: its models are asked again. */
   cliVersion?: (cli: CLIName) => Promise<string | null>
 }

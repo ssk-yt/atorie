@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 
-import type { CLIName } from '@open-pencil/threads/protocol'
+import type { CLIName, CLIPlace, CLIsWhere } from '@open-pencil/threads/protocol'
 import { useAutomationMessages, useSettingsMessages } from '@open-pencil/vue/i18n'
 
 import { openToolAccessSettings, toolAccessCounts } from '@/app/automation/tool-access/settings/use'
-import { agentsToGive, useAgentProgram } from '@/app/threads/companion/agent-access'
+import { agentsToGive, agentsWithWSL, useAgentProgram } from '@/app/threads/companion/agent-access'
 import { companionRuntime } from '@/app/threads/companion/runtime'
 import SettingsGroup from '@/components/settings/layout/SettingsGroup.vue'
 import SettingsRow from '@/components/settings/layout/SettingsRow.vue'
@@ -27,9 +27,19 @@ const settings = useSettingsMessages()
 /** What to ask once it is added, for example; the tools tell the agent the rest themselves. */
 const EXAMPLE = 'Atorie の「<文書名>」のデザインどおりに実装してください。'
 
-const agents = computed(agentsToGive)
-const added = reactive<Partial<Record<CLIName, boolean>>>({})
-const anyAdded = computed(() => agents.value.some((cli) => added[cli]))
+/** What Windows and its WSL have, once WSL has started; until then, what threads run on here. */
+const where = ref<CLIsWhere | null>(null)
+type Agent = { key: string; cli: CLIName; place: CLIPlace }
+const agents = computed<Agent[]>(() => {
+  const inWSL = (cli: CLIName) => companionRuntime.hello?.clis[cli]?.place === 'wsl'
+  const here = where.value?.here ?? agentsToGive().filter((cli) => !inWSL(cli))
+  return [
+    ...here.map((cli) => ({ key: cli, cli, place: 'here' as const })),
+    ...(where.value?.wsl ?? []).map((cli) => ({ key: `${cli}-wsl`, cli, place: 'wsl' as const }))
+  ]
+})
+const added = reactive<Record<string, boolean>>({})
+const anyAdded = computed(() => agents.value.some(({ key }) => added[key]))
 /** Why nothing can be switched now, or null. */
 const waiting = computed(() => {
   if (lacking.value)
@@ -45,6 +55,18 @@ const elsewhere = computed(() =>
 )
 
 onMounted(() => void connect())
+watch(
+  available,
+  async (now) => {
+    if (!now) return
+    try {
+      where.value = await agentsWithWSL()
+    } catch (error) {
+      console.warn('[threads] could not look inside WSL:', error)
+    }
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -59,10 +81,11 @@ onMounted(() => void connect())
     <SettingsGroup data-test-id="settings-headless">
       <p v-if="waiting" class="px-3 py-2.5 text-2xs leading-relaxed text-muted">{{ waiting }}</p>
       <HeadlessSwitch
-        v-for="cli in agents"
-        :key="cli"
-        v-model:added="added[cli]"
+        v-for="{ key, cli, place } in agents"
+        :key="key"
+        v-model:added="added[key]"
         :cli="cli"
+        :place="place"
         :available="available"
       />
       <!-- The same choices as the local server's, which may be off. -->

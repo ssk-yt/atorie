@@ -5,6 +5,7 @@ import {
   UNUSED_BROWSER_TOOLS,
   withoutBrowserSettings
 } from '#threads/browser/browsers'
+import type { WSLCLI } from '#threads/clis/wsl'
 import type { ModelOption } from '#threads/protocol/schema'
 import { pluginPath } from '#threads/threads/skills'
 import {
@@ -19,6 +20,7 @@ import * as v from 'valibot'
 
 import { errorMessage } from '@open-pencil/std/errors'
 
+import { claudeInWSL } from './claude-wsl'
 import { createInbox } from './inbox'
 import type {
   RateLimitReport,
@@ -136,11 +138,19 @@ function usageOf(message: SDKMessage, contextUsed: number, spent: number): RunUs
   }
 }
 
+/** Has the SDK run the Claude Code inside WSL, `executable`, or its own. */
+function runWith(options: Options, executable?: string, wsl?: WSLCLI | null) {
+  if (wsl) {
+    options.pathToClaudeCodeExecutable = wsl.path
+    options.spawnClaudeCodeProcess = claudeInWSL(wsl)
+  } else if (executable) options.pathToClaudeCodeExecutable = executable
+}
+
 /**
  * The models Claude Code offers this login, newest first, each once: the CLI lists a model under
  * its alias (`opus`) and again under its ID, and `default` repeats one of them.
  */
-async function claudeModels(executable?: string): Promise<ModelOption[]> {
+async function claudeModels(executable?: string, wsl?: WSLCLI | null): Promise<ModelOption[]> {
   const abort = new AbortController()
   const closed = new Promise<void>((resolve) => {
     abort.signal.addEventListener('abort', () => resolve(), { once: true })
@@ -155,9 +165,9 @@ async function claudeModels(executable?: string): Promise<ModelOption[]> {
     settingSources: [],
     strictMcpConfig: true,
     settings: { disableClaudeAiConnectors: true },
-    cwd: tmpdir()
+    cwd: wsl ? '/tmp' : tmpdir()
   }
-  if (executable) options.pathToClaudeCodeExecutable = executable
+  runWith(options, executable, wsl)
   const session = query({ prompt: idle(), options })
   try {
     const listed = await session.supportedModels()
@@ -253,7 +263,13 @@ function queryOptions(
     settings: { disableClaudeAiConnectors: true },
     includePartialMessages: true,
     // Atorie's own skills, and only those the agent turns on (04 §3.3).
-    plugins: [{ type: 'local', path: pluginPath(), skipMcpDiscovery: true }],
+    plugins: [
+      {
+        type: 'local',
+        path: input.wsl?.pathOf(pluginPath()) ?? pluginPath(),
+        skipMcpDiscovery: true
+      }
+    ],
     skills: input.skills,
     // Not recorded in the session: a resumed conversation would keep the instructions it began
     // with, whatever was saved since (04 §3.3).
@@ -292,13 +308,10 @@ function queryOptions(
   if (input.effort && isEffort(input.effort)) options.effort = input.effort
   options.mcpServers = {}
   if (input.mcp)
-    options.mcpServers.openpencil = {
-      type: 'http',
-      url: input.mcp.url,
-      headers: input.mcp.headers
-    }
+    options.mcpServers.openpencil =
+      'url' in input.mcp ? { type: 'http', ...input.mcp } : { type: 'stdio', ...input.mcp }
   if (input.browser) options.mcpServers[BROWSER_SERVER] = { type: 'stdio', ...input.browser }
-  if (executable) options.pathToClaudeCodeExecutable = executable
+  runWith(options, executable, input.wsl)
   return options
 }
 
@@ -411,7 +424,7 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
  */
 export function claudeRunner(options: { executable?: string } = {}): Runner {
   return {
-    models: () => claudeModels(options.executable),
+    models: (wsl) => claudeModels(options.executable, wsl),
     open: (session) => claudeSession(session, options.executable)
   }
 }

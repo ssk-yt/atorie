@@ -18,8 +18,12 @@ const { cli } = defineProps<{ cli: CLIName }>()
 const WHERE = { own: 'このパソコンの', server: 'サーバーの', remote: '別のマシンの' } as const
 const label = computed(() => CLI_LABELS[cli])
 const found = computed(() => companionRuntime.hello?.clis[cli]?.found ?? false)
-const platform = computed(() => companionRuntime.hello?.platform)
-const shell = computed(() => (platform.value === 'win32' ? 'PowerShell' : 'ターミナル'))
+const inWSL = computed(() => companionRuntime.hello?.clis[cli]?.place === 'wsl')
+const platform = computed(() => (inWSL.value ? 'linux' : companionRuntime.hello?.platform))
+const shell = computed(() => {
+  if (inWSL.value) return 'WSL'
+  return platform.value === 'win32' ? 'PowerShell' : 'ターミナル'
+})
 const place = computed(() => WHERE[companionRuntime.place ?? 'server'] + shell.value)
 
 const checking = ref(false)

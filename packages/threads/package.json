@@ -11,6 +11,11 @@
       "bun": "./src/main.ts",
       "default": "./src/main.ts"
     },
+    "./relay": {
+      "types": "./src/relay.ts",
+      "bun": "./src/relay.ts",
+      "default": "./src/relay.ts"
+    },
     ".": {
       "types": "./src/index.ts",
       "bun": "./src/index.ts",

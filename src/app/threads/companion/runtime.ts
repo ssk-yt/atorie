@@ -3,8 +3,9 @@ import * as v from 'valibot'
 import { reactive, watch } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
-import { BACKOFF, backoffDelay } from '@open-pencil/std/timing'
+import { BACKOFF, backoffDelay, DEADLINE_MS } from '@open-pencil/std/timing'
 import {
+  clisChooseResultSchema,
   cliNameSchema,
   cliStatusesSchema,
   helloResultSchema,
@@ -12,6 +13,7 @@ import {
   RPC_ERROR,
   RPCError,
   type CLIName,
+  type CLIPlace,
   type HelloResult
 } from '@open-pencil/threads/protocol'
 
@@ -262,6 +264,16 @@ const clisSchema = v.object({ clis: cliStatusesSchema })
 function noteCLIs(params: unknown) {
   const parsed = v.safeParse(clisSchema, params)
   if (parsed.success && companionRuntime.hello) companionRuntime.hello.clis = parsed.output.clis
+}
+
+/**
+ * Has threads run on Windows' own CLI or on the one inside WSL, which the Companion keeps. WSL may
+ * have to start first.
+ */
+export async function chooseCLI(cli: CLIName, place: CLIPlace) {
+  const answer = await client?.request('clis.choose', { cli, place }, DEADLINE_MS.transfer)
+  const { status } = v.parse(clisChooseResultSchema, answer)
+  if (companionRuntime.hello) companionRuntime.hello.clis[cli] = status
 }
 
 /**

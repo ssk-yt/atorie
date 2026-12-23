@@ -555,6 +555,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     /** The models one of this machine's CLIs offers (03 §2.4 `models.list`). */
     models: async (cli: CLIName, fresh?: boolean) => ({ models: await models.list(cli, fresh) }),
 
+    /** The person chose the CLI of another place: what comes next runs on that one. */
+    cliMoved: (cli: CLIName) => models.forget(cli),
     /** Permission boxes still open in a document, sent again to a tab that subscribes. */
     openRequests: (documentId: string) => requests.openIn(documentId),
 

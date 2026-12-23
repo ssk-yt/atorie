@@ -1,3 +1,4 @@
+import type { Start } from '#threads/clis/find'
 import * as v from 'valibot'
 
 import { errorMessage } from '@open-pencil/std/errors'
@@ -33,19 +34,16 @@ export interface RPCHandlers {
  * A coding agent's CLI spoken to over its stdin and stdout, a JSON-RPC message a line, as both
  * `codex app-server` and an ACP agent take it.
  */
-export function startChildRPC(
-  command: string[],
-  options: { cwd: string; env?: Record<string, string | undefined> },
-  handlers: RPCHandlers
-): ChildRPC {
+export function startChildRPC({ command, cwd, first }: Start, handlers: RPCHandlers): ChildRPC {
   const child = Bun.spawn(command, {
-    cwd: options.cwd,
-    env: options.env ?? process.env,
+    cwd,
+    env: process.env,
     stdin: 'pipe',
     stdout: 'pipe',
     stderr: 'pipe',
     windowsHide: true
   })
+  if (first !== undefined) void child.stdin.write(first)
   const waiting = new Map<number | string, PromiseWithResolvers<unknown>>()
   let nextId = 1
   let over = false

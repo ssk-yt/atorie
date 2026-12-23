@@ -25,7 +25,9 @@ describe('thread service', () => {
     expect(inputs[0]?.resume).toBe(false)
     // The first message shows the agent its anchor (FR-B07).
     expect(inputs[0]?.images).toEqual([{ mediaType: 'image/webp', data: 'UklGRg==' }])
-    expect(inputs[0]?.mcp?.headers['x-openpencil-chat']).toBe('0123456789abcdef')
+    expect(inputs[0]?.mcp).toMatchObject({
+      headers: { 'x-openpencil-chat': '0123456789abcdef' }
+    })
     const states = notifications
       .filter((n) => n.method === 'thread.state')
       .map((n) => n.params.state)

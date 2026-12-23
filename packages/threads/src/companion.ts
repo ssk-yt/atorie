@@ -1,18 +1,24 @@
 import { hostname } from 'node:os'
 
 import { createAgentMCP, keepDisabledTools } from '#threads/clis/agent-mcp'
-import { cliStatus, cliVersion, type CLIExecutables } from '#threads/clis/status'
+import { createPlaces } from '#threads/clis/places'
+import { cliVersion, type CLIExecutables } from '#threads/clis/status'
+import type { WSL } from '#threads/clis/wsl'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   agentAccessParamsSchema,
   agentAccessToolsParamsSchema,
+  clisChooseParamsSchema,
   helloParamsSchema,
   type CLIStatus,
   type CLIStatuses,
+  type CLIsWhere,
   type HelloResult
 } from '#threads/protocol/hello/schema'
 import { APP_GONE_MS } from '#threads/protocol/locks'
 import {
+  CLI_LABELS,
+  cliNameSchema,
   companionUseEditorParamsSchema,
   modelsListParamsSchema,
   permissionRespondParamsSchema,
@@ -39,15 +45,19 @@ import { createThreadService, type ThreadServiceOptions } from '#threads/threads
 import { cachedReadOnlyTools } from '#threads/threads/tool-effects'
 import * as v from 'valibot'
 
-import { sleep } from '@open-pencil/std/timing'
+import { SECOND_MS, sleep } from '@open-pencil/std/timing'
 
-/** The Companion's own version, which `companion.hello` reports. */
 /** When a Companion made for release was compiled (`build.ts`); empty otherwise (fork). */
 export const COMPANION_BUILD = process.env.ATORIE_COMPANION_BUILD ?? ''
+/** The Companion's own version, which `companion.hello` reports. */
 export const COMPANION_VERSION = COMPANION_BUILD || '0.0.0'
 
 /** How long a hello waits for a CLI that takes its time to say what it is. */
 const CLI_WAIT_MS = 500
+/** As long for the CLIs every page is told of at once, which may be inside a WSL not started yet. */
+const CLIS_WAIT_MS = 4 * SECOND_MS
+/** What a CLI is said to be until it is known. */
+const UNKNOWN: CLIStatus = { found: false, loggedIn: false }
 
 const subscribeParamsSchema = v.object({
   documentId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
@@ -88,6 +98,8 @@ export interface CompanionOptions {
   agentCommand?: () => string | undefined
   /** The CLIs to look at, where they are not the ones on the PATH. */
   executables?: CLIExecutables
+  /** Where else they may be, on Windows (`clis/wsl.ts`). */
+  wsl?: WSL | null
 }
 
 function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOutput<T> {
@@ -102,7 +114,9 @@ function parse<T extends v.GenericSchema>(schema: T, params: unknown): v.InferOu
  * (the first to subscribe, 03 §2.1), and the JSON-RPC methods the app may call (03 §2.4).
  */
 export function createCompanion(options: CompanionOptions = {}) {
-  const detectCLI = options.detectCLI ?? ((cli: CLIName) => cliStatus(cli, options.executables))
+  const { executables, store } = options
+  const places = createPlaces({ executables, wsl: options.wsl, settings: store?.settings })
+  const detectCLI = options.detectCLI ?? ((cli: CLIName) => places.status(cli))
   // What each CLI was when last looked at; a missing or logged-out one is looked at again.
   const clis = new Map<CLIName, Promise<CLIStatus>>()
   async function currentCLI(cli: CLIName): Promise<CLIStatus> {
@@ -117,22 +131,30 @@ export function createCompanion(options: CompanionOptions = {}) {
     return now
   }
   /**
-   * What the CLIs are, for a page that says hello. Antigravity asks its server who is signed in:
-   * a page does not wait for that, and hears of it afterwards (`companion.clis`).
+   * What the CLIs are, for a page that says hello. Antigravity asks its server who is signed in,
+   * and WSL may have to start first: a page does not wait long for either, and hears of it
+   * afterwards (`companion.clis`).
    */
   async function currentCLIs(connection: Connection): Promise<CLIStatuses> {
-    const slow = currentCLI('agy')
-    const [claude, codex, agy] = await Promise.all([
-      currentCLI('claude'),
-      currentCLI('codex'),
-      Promise.race([slow, sleep(CLI_WAIT_MS).then(() => undefined)])
+    const known: CLIStatuses = { claude: UNKNOWN, codex: UNKNOWN }
+    async function learn(cli: CLIName, waitMs: number) {
+      const asked = currentCLI(cli)
+      const now = await Promise.race([asked, sleep(waitMs).then(() => undefined)])
+      if (now) {
+        known[cli] = now
+        return
+      }
+      void (async () => {
+        known[cli] = await asked
+        connection.notify('companion.clis', { clis: { ...known } })
+      })().catch(() => undefined)
+    }
+    await Promise.all([
+      learn('claude', CLIS_WAIT_MS),
+      learn('codex', CLIS_WAIT_MS),
+      learn('agy', CLI_WAIT_MS)
     ])
-    if (agy) return { claude, codex, agy }
-    void slow.then(
-      (late) => connection.notify('companion.clis', { clis: { claude, codex, agy: late } }),
-      () => undefined
-    )
-    return { claude, codex }
+    return { ...known }
   }
   // The MCP server the agents edit through: the one the Companion was started with, or else the
   // one the app says its editor uses (`companion.useEditor`), as on a person's own machine.
@@ -241,10 +263,14 @@ export function createCompanion(options: CompanionOptions = {}) {
         },
         cliStatus: currentCLI,
         // A stand-in has no version to ask for.
-        cliVersion: options.detectCLI ? undefined : (cli) => cliVersion(cli, options.executables),
+        cliVersion: options.detectCLI
+          ? undefined
+          : async (cli) => cliVersion(cli, executables, await places.at(cli)),
+        wslCLI: (cli) => places.at(cli),
+        relayProgram: () => options.agentCommand?.() ?? process.execPath,
         readOnlyTools: options.readOnlyTools ?? cachedReadOnlyTools(() => mcp),
         browsers: options.browsers,
-        store: options.store,
+        store,
         permissionTimeoutMs: options.permissionTimeoutMs,
         get peer() {
           return peer
@@ -272,22 +298,59 @@ export function createCompanion(options: CompanionOptions = {}) {
     if (!program) throw new RPCError(RPC_ERROR.badState, 'This Companion has no atorie mcp to add')
     return program
   }
-  const agentAccess = (params: unknown) => {
-    const { cli } = parse(agentAccessParamsSchema, params ?? {})
-    return createAgentMCP({ cli, program: agentProgram(), executable: options.executables?.[cli] })
+  const agentAccess = async (params: unknown) => {
+    const { cli, place } = parse(agentAccessParamsSchema, params ?? {})
+    const wsl = place === 'wsl' ? await places.wsl?.cli(cli) : null
+    if (wsl === undefined || (place === 'wsl' && !wsl))
+      throw new RPCError(RPC_ERROR.cliMissing, `${CLI_LABELS[cli]} is not in WSL`, {
+        cli,
+        loggedIn: false
+      })
+    return createAgentMCP({ cli, program: agentProgram(), executable: executables?.[cli], wsl })
   }
 
   const methods = new Map<string, MethodHandler>([
     // The person's own coding agents get headless Atorie, or lose it (fork, 03 §2.4).
-    ['agentAccess.get', async (params) => ({ state: await agentAccess(params).state() })],
-    ['agentAccess.add', async (params) => ({ state: await agentAccess(params).add() })],
-    ['agentAccess.remove', async (params) => ({ state: await agentAccess(params).remove() })],
+    ['agentAccess.get', async (params) => ({ state: await (await agentAccess(params)).state() })],
+    ['agentAccess.add', async (params) => ({ state: await (await agentAccess(params)).add() })],
+    [
+      'agentAccess.remove',
+      async (params) => ({ state: await (await agentAccess(params)).remove() })
+    ],
     [
       'agentAccess.setTools',
       async (params) => {
         const { disabledTools } = parse(agentAccessToolsParamsSchema, params)
         await keepDisabledTools(agentProgram(), disabledTools)
         return {}
+      }
+    ],
+    [
+      // Looking starts WSL, so only someone who wants to know asks.
+      'clis.where',
+      async (): Promise<CLIsWhere> => {
+        const having = async (has: (cli: CLIName) => Promise<unknown>) => {
+          const found = await Promise.all(
+            cliNameSchema.options.map(async (cli) => ((await has(cli)) ? [cli] : []))
+          )
+          return found.flat()
+        }
+        const [here, wsl] = await Promise.all([
+          having((cli) => cliVersion(cli, executables)),
+          having(async (cli) => places.wsl?.cli(cli))
+        ])
+        return { here, wsl }
+      }
+    ],
+    [
+      'clis.choose',
+      async (params) => {
+        const { cli, place } = parse(clisChooseParamsSchema, params)
+        places.choose(cli, place)
+        clis.delete(cli)
+        const status = await currentCLI(cli)
+        service?.cliMoved(cli)
+        return { status }
       }
     ],
     [
@@ -317,6 +380,7 @@ export function createCompanion(options: CompanionOptions = {}) {
           },
           machine: hostname(),
           platform: process.platform,
+          wsl: await places.wsl?.present(),
           agentCommand: options.agentCommand?.(),
           bridge: served && !ownMCP ? served.bridge : undefined
         }

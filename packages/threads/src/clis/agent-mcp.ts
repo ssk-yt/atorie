@@ -6,7 +6,9 @@ import * as v from 'valibot'
 
 import { DEADLINE_MS } from '@open-pencil/std/timing'
 
-import { cliCommand } from './find'
+import type { Start } from './find'
+import { cliStart } from './start'
+import type { WSLCLI } from './wsl'
 
 /*
  * Headless Atorie in the person's own coding agents (fork, docs/03 §2.4 `agentAccess.*`): a switch
@@ -27,8 +29,10 @@ export type AgentMCPOptions = {
   cli: CLIName
   /** Where it is, when it is not the one on the PATH. */
   executable?: string
-  /** The program to register. */
+  /** The program to register, of Windows for one inside WSL too. */
   program: string
+  /** The coding agent inside WSL, in place of the one here. */
+  wsl?: WSLCLI | null
   run?: (command: string[]) => Promise<Ran>
 }
 
@@ -77,10 +81,15 @@ const COMMANDS: Record<CLIName, Commands> = {
   }
 }
 
-async function runCommand(command: string[], cwd: string): Promise<Ran> {
-  // Outside any project, where only what is registered for every project shows.
-  const child = Bun.spawn(command, { cwd, stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' })
-  const timer = setTimeout(() => child.kill(), DEADLINE_MS.request)
+async function runCommand({ command, cwd, first }: Start): Promise<Ran> {
+  const child = Bun.spawn(command, {
+    cwd,
+    stdout: 'pipe',
+    stderr: 'pipe',
+    stdin: first === undefined ? 'ignore' : new Blob([first]),
+    windowsHide: true
+  })
+  const timer = setTimeout(() => child.kill(), DEADLINE_MS.slowRequest)
   try {
     const [out, err, code] = await Promise.all([
       new Response(child.stdout).text(),
@@ -94,10 +103,16 @@ async function runCommand(command: string[], cwd: string): Promise<Ran> {
 }
 
 export function createAgentMCP(options: AgentMCPOptions) {
-  const { cli, program } = options
+  const { cli, executable, wsl } = options
+  const pathOf = (path: string) => wsl?.pathOf(path) ?? path
+  const program = pathOf(options.program)
+  // Outside any project, where only what is registered for every project shows.
+  const cwd = pathOf(dirname(options.program))
   const commands = COMMANDS[cli]
-  const run = options.run ?? ((command) => runCommand(command, dirname(program)))
-  const mcp = (args: string[]) => run([...cliCommand(cli, options.executable), 'mcp', ...args])
+  const mcp = (args: string[]) => {
+    const start = cliStart(cli, ['mcp', ...args], { executable, wsl, cwd })
+    return options.run ? options.run(start.command) : runCommand(start)
+  }
 
   /** Whether it is registered for every project; `other` names another program of the same name. */
   async function state(): Promise<AgentAccessState> {

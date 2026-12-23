@@ -24,8 +24,11 @@ const frameSchema = v.pipe(v.string(), v.parseJson())
 export type RequestHandler = (params: unknown) => Promise<unknown>
 
 export interface CompanionClient {
-  /** Calls a method and resolves with its result; rejects with RPCError when it answers one. */
-  request(method: string, params?: unknown): Promise<unknown>
+  /**
+   * Calls a method and resolves with its result; rejects with RPCError when it answers one, and
+   * when it takes longer than `waitMs`.
+   */
+  request(method: string, params?: unknown, waitMs?: number): Promise<unknown>
   /** Listens to one notification method; returns a function that stops listening. */
   on(method: string, listener: (params: unknown) => void): () => void
   close(): void
@@ -56,13 +59,13 @@ export function connectCompanion(
     const listeners = new Map<string, Set<(params: unknown) => void>>()
 
     const client: CompanionClient = {
-      request(method, params) {
+      request(method, params, waitMs = DEADLINE_MS.request) {
         const id = nextId++
         return new Promise((resolveRequest, rejectRequest) => {
           const timer = setTimeout(() => {
             pending.delete(id)
             rejectRequest(new Error(`${method} timed out`))
-          }, DEADLINE_MS.request)
+          }, waitMs)
           pending.set(id, { resolve: resolveRequest, reject: rejectRequest, timer })
           socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
         })

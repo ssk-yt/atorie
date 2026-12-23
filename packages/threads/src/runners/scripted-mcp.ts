@@ -1,5 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
+import type { HTTPServer } from './types'
+
 /** The prefix Claude Code puts on the OpenPencil MCP server's tools. */
 const OPENPENCIL_PREFIX = 'mcp__openpencil__'
 
@@ -9,7 +11,7 @@ const OPENPENCIL_PREFIX = 'mcp__openpencil__'
  * the tool's text, and whether it failed.
  */
 export async function callOpenPencilTool(
-  mcp: { url: string; headers: Record<string, string> },
+  mcp: HTTPServer,
   tool: string,
   input: Record<string, unknown>
 ): Promise<{ ok: boolean; text: string }> {

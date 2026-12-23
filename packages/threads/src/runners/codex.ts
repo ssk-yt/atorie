@@ -1,7 +1,8 @@
 import { tmpdir } from 'node:os'
 
 import { BROWSER_PREFIX, BROWSER_SERVER, UNUSED_BROWSER_TOOLS } from '#threads/browser/browsers'
-import { cliCommand } from '#threads/clis/find'
+import { cliStart } from '#threads/clis/start'
+import type { WSLCLI } from '#threads/clis/wsl'
 import type { ModelOption } from '#threads/protocol/schema'
 import * as v from 'valibot'
 
@@ -165,10 +166,9 @@ async function initialize(rpc: ChildRPC) {
 }
 
 /** The models Codex offers this login, its default first. */
-async function codexModels(executable?: string): Promise<ModelOption[]> {
+async function codexModels(executable?: string, wsl?: WSLCLI | null): Promise<ModelOption[]> {
   const rpc = startChildRPC(
-    [...cliCommand('codex', executable), 'app-server'],
-    { cwd: tmpdir() },
+    cliStart('codex', ['app-server'], { executable, wsl, cwd: wsl ? '/tmp' : tmpdir() }),
     { notified: () => undefined, asked: () => Promise.reject(new Error('Not available')) }
   )
   try {
@@ -203,10 +203,11 @@ function mcpServers(options: SessionOptions, own: OwnServers) {
   )
   // Every call is asked about, but for the tools that only read.
   const asked = { default_tools_approval_mode: 'prompt', tool_timeout_sec: TOOL_TIMEOUT_SECONDS }
-  if (options.mcp)
+  const { mcp } = options
+  const reached = mcp && 'url' in mcp ? { url: mcp.url, http_headers: mcp.headers } : mcp
+  if (reached)
     servers[OPENPENCIL_SERVER] = {
-      url: options.mcp.url,
-      http_headers: options.mcp.headers,
+      ...reached,
       ...asked,
       enabled: true,
       tools: Object.fromEntries(
@@ -364,12 +365,11 @@ async function codexDriver(
   }
 
   const rpc = startChildRPC(
-    [
-      ...cliCommand('codex', executable),
-      'app-server',
-      ...FEATURES_OFF.flatMap((feature) => ['--disable', feature])
-    ],
-    { cwd: options.cwd },
+    cliStart(
+      'codex',
+      ['app-server', ...FEATURES_OFF.flatMap((feature) => ['--disable', feature])],
+      { executable, wsl: options.wsl, cwd: options.cwd }
+    ),
     {
       notified: (method, params) => heard[method]?.(params),
       async asked(method, params) {
@@ -455,7 +455,7 @@ async function codexDriver(
  */
 export function codexRunner(options: { executable?: string } = {}): Runner {
   return {
-    models: () => codexModels(options.executable),
+    models: (wsl) => codexModels(options.executable, wsl),
     open: (session) => cliSession(session, (context) => codexDriver(context, options.executable))
   }
 }

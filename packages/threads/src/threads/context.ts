@@ -161,8 +161,13 @@ export function instructionsFor(
   record: ThreadRecord,
   agent: AgentDef,
   cli: CLIName,
-  browser: boolean
+  has: {
+    browser: boolean
+    /** Its working folder as Windows' programs name it, for a CLI inside WSL, and as it does. */
+    windowsFolder?: { cwd: string; seenAs: string } | null
+  }
 ): string {
+  const { browser, windowsFolder } = has
   return [
     '# Atorie thread',
     `- Thread: ${record.id} (agent: ${agent.name})`,
@@ -181,6 +186,11 @@ export function instructionsFor(
     '- Other threads: list_threads and get_thread read them; start_thread hands another agent a piece of work, post_to_thread messages a thread. A message from another thread says which thread to answer.',
     '- Motion is a code layer: create_code_layer runs HTML, CSS, and JavaScript on the canvas with values people tune without you (the animate skill says how).',
     ...(browser ? [...WEB_PAGES, ...WEB_PAGES_WITH[cli]] : NO_BROWSER),
+    ...(windowsFolder
+      ? [
+          `- The tools name files as Windows does: ${windowsFolder.cwd} is your working folder, ${windowsFolder.seenAs}.`
+        ]
+      : []),
     agent.instructions ? `\n${agent.instructions}` : ''
   ].join('\n')
 }

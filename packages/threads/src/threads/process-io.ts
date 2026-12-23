@@ -76,7 +76,9 @@ export interface Warm {
   /** The agent's instructions it was started with, the document's own among them; fixed too. */
   instructions: string
   sessionId: string
+  /** Its working folder, and the same as its CLI sees it, which differs inside WSL. */
   cwd: string
+  cliCwd: string
   /** What the agent looks at web pages with; null when this machine has no agent-browser. */
   browser: ThreadBrowser | null
   /** The transcript when it started; empty means no turn has run yet. */
@@ -183,7 +185,7 @@ export function createProcessIO(options: {
     }
     const verdict = decide(toolName, input, {
       mode: turn.mode,
-      cwd: warm.cwd,
+      cwd: warm.cliCwd,
       readOnly: warm.readOnly,
       remembered: rememberedIn(threadId)
     })

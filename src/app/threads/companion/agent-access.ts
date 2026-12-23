@@ -3,11 +3,15 @@ import * as v from 'valibot'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
+import { DEADLINE_MS } from '@open-pencil/std/timing'
 import {
   agentAccessSchema,
+  clisWhereSchema,
   cliNameSchema,
   type AgentAccess,
-  type CLIName
+  type CLIName,
+  type CLIPlace,
+  type CLIsWhere
 } from '@open-pencil/threads/protocol'
 
 import { disabledMCPTools } from '@/app/automation/mcp/preferences'
@@ -84,8 +88,15 @@ export function agentsToGive(): CLIName[] {
   return cliNameSchema.options.filter((cli) => cli === 'claude' || clis[cli]?.found)
 }
 
+/** Which coding agents Windows has and which its WSL has, which looking starts; null without one. */
+export async function agentsWithWSL(): Promise<CLIsWhere | null> {
+  if (!companionRuntime.hello?.wsl) return null
+  const client = await companion()
+  return v.parse(clisWhereSchema, await client?.request('clis.where', {}, DEADLINE_MS.transfer))
+}
+
 /** Headless Atorie in one of the person's coding agents, added and taken away by its own command. */
-export function useAgentAccess(cli: CLIName) {
+export function useAgentAccess(cli: CLIName, place: CLIPlace = 'here') {
   const state = ref<AgentAccess['state'] | null>(null)
   const busy = ref(false)
   const problem = ref<string | null>(null)
@@ -99,7 +110,11 @@ export function useAgentAccess(cli: CLIName) {
       if (!client) throw new Error('Companion とつながっていません')
       if (action === 'add')
         await client.request('agentAccess.setTools', { disabledTools: disabledMCPTools.value })
-      const answer = await client.request(`agentAccess.${action}`, { cli })
+      const answer = await client.request(
+        `agentAccess.${action}`,
+        { cli, place },
+        DEADLINE_MS.transfer
+      )
       state.value = v.parse(agentAccessSchema, answer).state
     } catch (error) {
       problem.value = errorMessage(error)

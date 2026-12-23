@@ -2,20 +2,24 @@ import type { CLIStatus } from '#threads/protocol/hello/schema'
 import type { CLIName } from '#threads/protocol/schema'
 
 import { claudeStatus } from './claude'
-import { cliCommand, output, versionIn } from './find'
+import { output, versionIn } from './find'
+import { cliStart } from './start'
+import type { WSLCLI } from './wsl'
 
 /** The CLIs to run where they are not the ones on the PATH. */
 export type CLIExecutables = Partial<Record<CLIName, string>>
 
+/** Where a CLI is. */
+type At = { executable?: string; wsl?: WSLCLI | null }
+
 const MISSING: CLIStatus = { found: false, loggedIn: false }
 
 /** Whether Codex is here and signed in; it says how, and never as whom (01 FR-H05). */
-async function codexStatus(executable?: string): Promise<CLIStatus> {
-  const command = cliCommand('codex', executable)
-  const version = await output([...command, '--version'])
+async function codexStatus(at: At): Promise<CLIStatus> {
+  const version = await output(cliStart('codex', ['--version'], at))
   if (version === null) return MISSING
   // It says so on stderr, and fails when nobody is signed in.
-  const login = await output([...command, 'login', 'status'], { withErrors: true })
+  const login = await output(cliStart('codex', ['login', 'status'], at), { withErrors: true })
   const status: CLIStatus = {
     found: true,
     version: versionIn(version),
@@ -26,27 +30,31 @@ async function codexStatus(executable?: string): Promise<CLIStatus> {
 }
 
 /** Whether the Antigravity CLI is here and signed in: only then does it list its models. */
-async function agyStatus(executable?: string): Promise<CLIStatus> {
-  const command = cliCommand('agy', executable)
-  const version = await output([...command, '--version'])
+async function agyStatus(at: At): Promise<CLIStatus> {
+  const version = await output(cliStart('agy', ['--version'], at))
   if (version === null) return MISSING
-  const models = await output([...command, 'models'])
+  const models = await output(cliStart('agy', ['models'], at))
   return { found: true, version: versionIn(version), loggedIn: /\t/.test(models ?? '') }
 }
 
-/** What one of the CLIs is on this machine. */
-export function cliStatus(cli: CLIName, executables: CLIExecutables = {}): Promise<CLIStatus> {
-  if (cli === 'claude') return claudeStatus(executables.claude)
-  return cli === 'codex' ? codexStatus(executables.codex) : agyStatus(executables.agy)
+/** What one of the CLIs is on this machine, or inside its WSL. */
+export function cliStatus(
+  cli: CLIName,
+  executables: CLIExecutables = {},
+  wsl?: WSLCLI | null
+): Promise<CLIStatus> {
+  if (cli === 'claude') return claudeStatus(executables.claude, wsl)
+  const at = { executable: executables[cli], wsl }
+  return cli === 'codex' ? codexStatus(at) : agyStatus(at)
 }
 
 /** The version of a CLI now, which changes as the person updates it; null when it is not here. */
 export async function cliVersion(
   cli: CLIName,
-  executables: CLIExecutables = {}
+  executables: CLIExecutables = {},
+  wsl?: WSLCLI | null
 ): Promise<string | null> {
-  const command =
-    cli === 'claude' ? [executables.claude ?? 'claude'] : cliCommand(cli, executables[cli])
-  const version = await output([...command, '--version'])
+  const at = { executable: executables[cli], wsl }
+  const version = await output(cliStart(cli, ['--version'], at))
   return version === null ? null : (versionIn(version) ?? version.trim())
 }

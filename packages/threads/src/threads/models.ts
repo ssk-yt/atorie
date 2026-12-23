@@ -102,7 +102,7 @@ export function createModelPicker(options: {
 
 /** Every CLI's models, each asked of its own (03 §2.4 `models.list`). */
 export function createModels(
-  options: Pick<ThreadServiceOptions, 'runner' | 'runners' | 'cliVersion'>,
+  options: Pick<ThreadServiceOptions, 'runner' | 'runners' | 'cliVersion' | 'wslCLI'>,
   updated: (cli: CLIName) => void
 ) {
   const pickers = new Map<CLIName, ReturnType<typeof createModelPicker>>()
@@ -111,7 +111,7 @@ export function createModels(
     if (known) return known
     const runner = runnerFor(options, cli)
     const picker = createModelPicker({
-      models: () => runner.models(),
+      models: async () => runner.models(await options.wslCLI?.(cli)),
       version: () => options.cliVersion?.(cli) ?? Promise.resolve(null),
       updated: () => updated(cli)
     })
@@ -119,6 +119,11 @@ export function createModels(
     return picker
   }
   return {
+    /** The CLI is another one now, whose models are asked of it. */
+    forget(cli: CLIName) {
+      pickers.delete(cli)
+      updated(cli)
+    },
     list: (cli: CLIName, fresh = false) => (fresh ? of(cli).refresh() : of(cli).list()),
     pick: (cli: CLIName, requested: string | undefined, effort: string | undefined) =>
       of(cli).pick(requested, effort)

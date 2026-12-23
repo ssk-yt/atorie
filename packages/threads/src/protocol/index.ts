@@ -2,13 +2,17 @@ export { BROWSER_DOWNLOADING } from './browser'
 export { COMPACTING, isCompactBoundary } from './compaction'
 export {
   agentAccessSchema,
+  clisChooseResultSchema,
+  clisWhereSchema,
   cliStatusSchema,
   cliStatusesSchema,
   helloParamsSchema,
   helloResultSchema,
   type AgentAccess,
+  type CLIPlace,
   type CLIStatus,
   type CLIStatuses,
+  type CLIsWhere,
   type HelloParams,
   type HelloResult
 } from './hello/schema'

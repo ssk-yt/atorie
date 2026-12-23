@@ -1,0 +1,44 @@
+name: Fork WSL check
+
+# Starts the CLIs inside a real WSL as the desktop app's Companion does (fork, docs/03 §3.6): the
+# unit tests have only a stand-in for `wsl.exe`. Run by hand after changing `clis/wsl.ts`,
+# `runners/claude-wsl.ts` or `relay.ts`: `gh workflow run fork-wsl.yml --ref main`
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wsl:
+    name: Run a CLI inside WSL
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.x
+          package-manager-cache: false
+      - uses: ./.github/actions/setup/workspace
+        with:
+          cache-scope: fork-wsl
+      - name: Install a distribution
+        shell: pwsh
+        run: |
+          wsl --update
+          wsl --install Ubuntu-24.04 --no-launch --web-download
+          wsl -d Ubuntu-24.04 --user root --exec /bin/true
+          reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss /s
+      - name: Build the packages
+        shell: bash
+        run: bun run build:packages >/dev/null
+      - name: Compile the relay
+        shell: bash
+        run: bun build --compile packages/threads/tests/fakes/relay.ts --outfile "$RUNNER_TEMP/relay.exe"
+      - name: Run it
+        shell: bash
+        run: bun packages/threads/tests/real-wsl.ts "$RUNNER_TEMP/relay.exe"

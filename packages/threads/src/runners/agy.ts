@@ -1,5 +1,6 @@
-import { BROWSER_SERVER } from '#threads/browser/browsers'
-import { cliCommand, output } from '#threads/clis/find'
+import { BROWSER_SERVER, type LocalServer } from '#threads/browser/browsers'
+import { output } from '#threads/clis/find'
+import { cliStart } from '#threads/clis/start'
 import type { ModelOption } from '#threads/protocol/schema'
 import * as v from 'valibot'
 
@@ -131,18 +132,18 @@ function resultParts(call: Call): ResultPart[] {
 function mcpServers(options: SessionOptions) {
   const pairs = (record: Record<string, string>) =>
     Object.entries(record).map(([name, value]) => ({ name, value }))
+  const local = (name: string, { command, args, env }: LocalServer) => ({
+    name,
+    command,
+    args,
+    env: pairs(env)
+  })
   const servers: object[] = []
-  if (options.mcp)
-    servers.push({
-      type: 'http',
-      name: 'openpencil',
-      url: options.mcp.url,
-      headers: pairs(options.mcp.headers)
-    })
-  if (options.browser) {
-    const { command, args, env } = options.browser
-    servers.push({ name: BROWSER_SERVER, command, args, env: pairs(env) })
-  }
+  if (options.mcp && 'url' in options.mcp) {
+    const { url, headers } = options.mcp
+    servers.push({ type: 'http', name: 'openpencil', url, headers: pairs(headers) })
+  } else if (options.mcp) servers.push(local('openpencil', options.mcp))
+  if (options.browser) servers.push(local(BROWSER_SERVER, options.browser))
   return servers
 }
 
@@ -237,8 +238,7 @@ async function agyDriver(
   }
 
   const rpc = startChildRPC(
-    [...cliCommand('agy', executable), 'acp'],
-    { cwd: options.cwd },
+    cliStart('agy', ['acp'], { executable, wsl: options.wsl, cwd: options.cwd }),
     {
       notified: (method, params) => {
         if (method === 'session/update') updated(params)
@@ -336,8 +336,10 @@ async function agyDriver(
  */
 export function agyRunner(options: { executable?: string } = {}): Runner {
   return {
-    async models() {
-      const listed = await output([...cliCommand('agy', options.executable), 'models'])
+    async models(wsl) {
+      const listed = await output(
+        cliStart('agy', ['models'], { executable: options.executable, wsl })
+      )
       if (listed === null) throw new Error('Antigravity did not list its models')
       return agyModelsIn(listed)
     },

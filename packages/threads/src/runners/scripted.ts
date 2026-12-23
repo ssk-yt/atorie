@@ -55,8 +55,9 @@ type ToolStep = Extract<ScriptStep, { tool: string }>
 
 /** What an allowed tool step answers: the server's result for a live step, else the script's. */
 async function toolOutcome(step: ToolStep, session: SessionOptions) {
+  const { mcp } = session
   const called =
-    step.live && session.mcp ? await callOpenPencilTool(session.mcp, step.tool, step.input) : null
+    step.live && mcp && 'url' in mcp ? await callOpenPencilTool(mcp, step.tool, step.input) : null
   return { ok: called?.ok ?? step.ok ?? true, result: called?.text ?? step.result ?? 'ok' }
 }
 
