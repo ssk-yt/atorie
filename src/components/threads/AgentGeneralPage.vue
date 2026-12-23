@@ -16,6 +16,8 @@ import AppSelect from '@/components/ui/select/AppSelect.vue'
 import AppSwitch from '@/components/ui/toggle/AppSwitch.vue'
 import { settingsSelectUI } from '@/theme/settings/controls'
 
+import CLIPlaceSection from './CLIPlaceSection.vue'
+
 /**
  * The Agents dialog's General page: the document's thread rules, which everyone who edits it
  * shares, and this machine's own settings, which nobody else sees. Changes apply at once.
@@ -197,6 +199,8 @@ const fold = zoomPref('foldBelowZoom', DEFAULT_FOLD)
           </SettingsRow>
         </SettingsGroup>
       </SettingsSection>
+
+      <CLIPlaceSection />
     </div>
 
     <template #footer>

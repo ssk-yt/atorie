@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { companionRuntime } from '@/app/threads/companion/runtime'
 import { companionHint } from '@/app/threads/live/availability'
 import { MAX_PARALLEL, setMaxParallel } from '@/app/threads/live/hints'
+import { editGeneral } from '@/app/threads/mock/agents'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
@@ -70,6 +71,16 @@ async function stepCeiling(by: 1 | -1) {
       <Tip :label="companionRuntime.reason ?? undefined" :disabled="!companionRuntime.reason">
         <span class="ms-auto text-surface">{{ STATUS_LABEL[companionRuntime.status] }}</span>
       </Tip>
+      <!-- Fork: this machine's settings, such as Windows' agents or those in WSL -->
+      <IconButton
+        v-if="companionRuntime.hello"
+        class="-my-1 size-5"
+        label="スレッドの設定"
+        data-test-id="companion-settings"
+        @click="editGeneral"
+      >
+        <icon-lucide-settings class="size-3" aria-hidden="true" />
+      </IconButton>
     </div>
     <template v-if="companionRuntime.hello">
       <!-- Fork: the build a Companion made for release is, which updates itself -->

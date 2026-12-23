@@ -1,4 +1,6 @@
-import { CLI_LABELS, type CLIName } from '@open-pencil/threads/protocol'
+import { compact } from 'es-toolkit'
+
+import { CLI_LABELS, type CLIName, type CLIStatus } from '@open-pencil/threads/protocol'
 
 import type { EditorStore } from '@/app/editor/active-store'
 import { isTauri } from '@/app/tauri/env'
@@ -15,6 +17,13 @@ import {
  * Whether this machine can run a thread now, and if not why, in words (03 §2.1, §2.3). Threads
  * stay readable either way: only sending waits.
  */
+
+/** What the Companion found of a CLI, in a few words. */
+export function cliSummary(status: CLIStatus): string {
+  if (!status.found) return '見つかりません'
+  if (!status.loggedIn) return '未ログイン'
+  return compact([status.version, status.apiKey ? 'API キー' : status.plan]).join(' · ')
+}
 
 /** Why a CLI cannot run a thread on the Companion's machine, or null when it can. */
 export function cliProblem(cli: CLIName): string | null {
