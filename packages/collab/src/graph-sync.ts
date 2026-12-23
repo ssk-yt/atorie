@@ -219,6 +219,11 @@ export function registerYjsObservers({
   }
 }
 
+/** Whether a layer is an instance or sits in one, whose layers follow a component. */
+function isInstanceLayer(graph: SceneGraph, id: string): boolean {
+  return graph.closest(id, (node) => node.type === 'INSTANCE') !== undefined
+}
+
 export function createYjsGraphSync({
   getEditor,
   getYdoc,
@@ -466,25 +471,39 @@ export function createYjsGraphSync({
   }
 
   /**
-   * Removes the layers under the document's root that the room does not hold. A stored document
-   * opened in several tabs numbers its layers afresh each time, so its copies of layers the room
-   * already has would otherwise sit beside the room's own.
+   * Settles the layers under the document's root that the room does not hold, once this peer's
+   * document gives way to the room's copy. A layer keeps its ID in the stored file, so one the
+   * room never held is of a page nobody there had read yet: it stays, and joins the room. One
+   * deleted in the room goes, and so does what sits in an instance the room holds: each time a
+   * file opens, those layers are numbered afresh, and the room's own would sit beside them.
    */
   function dropLayersOutsideRoom() {
     const graph = getEditor().graph
     const ynodes = getYnodes()
     if (!ynodes) return
-    const outside: string[] = []
-    const visit = (id: string) => {
-      for (const childId of graph.getNode(id)?.childIds ?? []) {
-        if (ynodes.has(childId)) visit(childId)
-        else outside.push(childId)
+    const dropped: string[] = []
+    const unread = createLocalEdit()
+    const take = (id: string) => {
+      if (wasDeletedFromRoom(ynodes, id)) {
+        dropped.push(id)
+        return
       }
+      for (const ids of [unread.changed, unread.placed, unread.loaded]) ids.add(id)
+      for (const childId of graph.getNode(id)?.childIds ?? []) visitChild(id, childId)
+    }
+    const visitChild = (parentId: string, childId: string) => {
+      if (ynodes.has(childId)) visit(childId)
+      else if (ynodes.has(parentId) && isInstanceLayer(graph, parentId)) dropped.push(childId)
+      else take(childId)
+    }
+    const visit = (id: string) => {
+      for (const childId of graph.getNode(id)?.childIds ?? []) visitChild(id, childId)
     }
     visit(graph.rootId)
-    for (const id of outside) graph.deleteNode(id)
+    for (const id of dropped) graph.deleteNode(id)
     // The page the tab was on may have been the file's own; it moves to one of the room's.
-    if (outside.length > 0) onApplied?.()
+    if (dropped.length > 0) onApplied?.()
+    if (unread.loaded.size > 0 && !getEditor().isReadOnly()) syncLocalEdit(unread)
   }
 
   return {

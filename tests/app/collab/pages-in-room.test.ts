@@ -1,11 +1,17 @@
 import { expect, test } from 'bun:test'
 
+import * as Y from 'yjs'
+
 import { exportFigFile, parseFigFile, populateFigPage } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
-import { settleGraphSync, withSyncedStores } from '#tests/helpers/collab/synced-stores'
+import {
+  settleGraphSync,
+  withSyncedStores,
+  type SyncedStores
+} from '#tests/helpers/collab/synced-stores'
 import { connectYDocs } from '#tests/helpers/yjs'
 
 /** Three pages: the second and third use components of the third, one nested in another. */
@@ -88,4 +94,114 @@ test('a page someone in the room has visited is read from the file without its l
     },
     { connectImmediately: false, bindGraphEvents: true, fromStoredFile: true }
   )
+})
+
+/** A document as a save writes it. */
+async function saved(graph: SceneGraph): Promise<ArrayBuffer> {
+  const bytes = await exportFigFile(graph)
+  return bytes.slice().buffer as ArrayBuffer
+}
+
+const PAGE_NAMES = ['Page 1', 'Second', 'Third']
+/** Which page the room was shared from, and which one the next tab was left on. */
+const OPENINGS = PAGE_NAMES.flatMap((shared) => PAGE_NAMES.map((left) => [shared, left] as const))
+
+/** A stored document opened on one page, its other pages unread, as a tab opens it. */
+async function openedOn(bytes: ArrayBuffer, page: string): Promise<SceneGraph> {
+  const graph = await parseFigFile(bytes.slice(0), { populate: 'none' })
+  populateFigPage(graph, pageNamed(graph, page))
+  return graph
+}
+
+/**
+ * A tab joining a room that has its document, as the session does once the room has arrived:
+ * what it holds is settled with the room, and the pages it has not read stay in its file.
+ */
+async function join({ hostDoc, peerDoc, peerSync }: SyncedStores): Promise<() => void> {
+  const disconnect = connectYDocs(hostDoc, peerDoc)
+  await settleGraphSync()
+  peerSync.syncHeldBackEdits()
+  peerSync.dropLayersOutsideRoom()
+  await settleGraphSync()
+  return disconnect
+}
+
+const ROOM = { connectImmediately: false, bindGraphEvents: true, fromStoredFile: true } as const
+
+test.each(OPENINGS)(
+  'a room shared from %s and a tab left on %s keep every page once',
+  async (shared, left) => {
+    const bytes = await threePages()
+    const whole = pages(await parseFigFile(bytes.slice(0)))
+    await withSyncedStores(async (stores) => {
+      stores.hostStore.replaceGraph(await openedOn(bytes, shared))
+      stores.hostSync.syncAllNodesToYjs()
+      stores.peerStore.replaceGraph(await openedOn(bytes, left))
+      const disconnect = await join(stores)
+      const graphs = [stores.hostStore.graph, stores.peerStore.graph]
+      // The tab still shows the page it was left on.
+      const [, peer] = graphs
+      const page = whole.find(([name]) => name === left)
+      expect([left, outline(peer, pageNamed(peer, left))]).toEqual(expectDefined(page, left))
+
+      for (const graph of graphs)
+        expect(pages(await parseFigFile(await saved(graph)))).toEqual(whole)
+      for (const graph of graphs) {
+        for (const name of PAGE_NAMES) populateFigPage(graph, pageNamed(graph, name))
+        await settleGraphSync()
+      }
+      for (const graph of graphs) expect(pages(graph)).toEqual(whole)
+      disconnect()
+    }, ROOM)
+  }
+)
+
+test('a save keeps what others changed and deleted on pages this tab has not read', async () => {
+  const bytes = await threePages()
+  await withSyncedStores(async (stores) => {
+    stores.hostStore.replaceGraph(await openedOn(bytes, 'Third'))
+    const host = stores.hostStore.graph
+    stores.hostSync.syncAllNodesToYjs()
+    host.updateNode(layerNamed(host, 'heading').id, { text: 'Changed' })
+    host.deleteNode(layerNamed(host, 'footer').id)
+    await settleGraphSync()
+    stores.peerStore.replaceGraph(await openedOn(bytes, 'Page 1'))
+    const disconnect = await join(stores)
+    const written = await parseFigFile(await saved(stores.peerStore.graph))
+    expect(pages(written)).toEqual(pages(await parseFigFile(await saved(host))))
+    expect(layerNamed(written, 'heading').text).toBe('Changed')
+    expect([...written.getAllNodes()].some((node) => node.name === 'footer')).toBe(false)
+    disconnect()
+  }, ROOM)
+})
+
+/** Opens the file in the room, on the page the tab was left on, and saves it. */
+async function reopened(bytes: ArrayBuffer, left: string, room: Y.Doc): Promise<ArrayBuffer> {
+  const written: ArrayBuffer[] = []
+  await withSyncedStores(async ({ peerStore, peerSync, peerDoc }) => {
+    peerStore.replaceGraph(await openedOn(bytes, left))
+    if (room.getMap('nodes').size === 0) {
+      peerSync.syncAllNodesToYjs()
+      Y.applyUpdate(room, Y.encodeStateAsUpdate(peerDoc))
+    }
+    const disconnect = connectYDocs(room, peerDoc)
+    peerSync.syncHeldBackEdits()
+    peerSync.dropLayersOutsideRoom()
+    await settleGraphSync()
+    written.push(await saved(peerStore.graph))
+    disconnect()
+  }, ROOM)
+  return expectDefined(written[0], 'the saved file')
+}
+
+test('opening and saving again and again in one room changes nothing', async () => {
+  let bytes = await threePages()
+  const whole = pages(await parseFigFile(bytes.slice(0)))
+  // The room outlives its tabs, as its saved copy does.
+  const room = new Y.Doc()
+  for (const left of ['Page 1', 'Second', 'Third', 'Second', 'Page 1']) {
+    bytes = await reopened(bytes, left, room)
+    expect(pages(await parseFigFile(bytes.slice(0)))).toEqual(whole)
+  }
+  room.destroy()
 })

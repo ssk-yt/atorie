@@ -307,6 +307,23 @@ function editedComponents(
 }
 
 /**
+ * Loads the pages not loaded yet that changed all the same, as a live room does by handing over
+ * the layers of pages others visited. The reader has not matched those layers with the file's
+ * records, so a patch would add each beside its record, and could not tell which were deleted.
+ */
+async function loadChangedPages(graph: SceneGraph, changes: ArchiveChangeSummary): Promise<void> {
+  const pageIds = new Set<string>()
+  for (const id of changes.touched) {
+    const pageId = graph.pageOf(id)
+    if (pageId && isReaderPagePending(graph, pageId)) pageIds.add(pageId)
+  }
+  if (pageIds.size === 0) return
+  for (const pageId of pageIds) populateFigPage(graph, pageId)
+  // A room settles what a load brings back of its deleted layers once the load's events have run.
+  await Promise.resolve()
+}
+
+/**
  * Instances on pages not loaded yet still carry the overrides and sizes derived from their
  * components as saved. Loading those pages lets the edits reach them, and their records follow.
  */
@@ -521,8 +538,10 @@ export async function writePatchedFigFile(
 ): Promise<ReadableStream<Uint8Array> | null> {
   const archive = figArchive(source)
   const changes = archiveChanges(source)
+  if (!archive || !changes) return null
+  await loadChangedPages(source, changes)
   const loaded = archiveRecords(source)
-  if (!archive || !changes || !loaded) return null
+  if (!loaded) return null
   // Pages loaded for the components add their records, so the map is read again after them.
   const archived = (await loadComponentUsePages(source, archive, changes, loaded))
     ? archiveRecords(source)

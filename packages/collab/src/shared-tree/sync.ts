@@ -355,12 +355,23 @@ function applyMoves(graph: SceneGraph, moves: TreeMove[], touched: Set<string>):
   }
 }
 
+/**
+ * Orders a parent's children as the shared tree does. A layer the tree lacks, such as one of a
+ * page nobody in the room has read, stays behind the sibling it follows now, or first.
+ */
 function sortChildren(graph: SceneGraph, tree: LayerTree, parentId: string): void {
   const parent = graph.getNode(parentId)
   if (!parent) return
   const shared = tree.childrenOf(parentId).filter((id) => graph.getNode(id)?.parentId === parentId)
   const sharedIds = new Set(shared)
-  const desired = [...shared, ...parent.childIds.filter((id) => !sharedIds.has(id))]
+  const first: string[] = []
+  const following = new Map<string, string[]>()
+  let run = first
+  for (const id of parent.childIds) {
+    if (sharedIds.has(id)) following.set(id, (run = []))
+    else run.push(id)
+  }
+  const desired = [...first, ...shared.flatMap((id) => [id, ...(following.get(id) ?? [])])]
   desired.forEach((id, index) => {
     if (parent.childIds[index] !== id) graph.insertChildAt(id, parentId, index)
   })
