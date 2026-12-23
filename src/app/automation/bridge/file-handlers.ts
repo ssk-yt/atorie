@@ -12,6 +12,7 @@ import {
   type AutomationTarget,
   type TargetResponse
 } from '@/app/automation/bridge/target'
+import { saveDocument } from '@/app/cloud/integration'
 import { resolveBrowserFileURL } from '@/app/document/io/browser'
 import { documentPathFor } from '@/app/document/io/names'
 import type { EditorStore } from '@/app/editor/active-store'
@@ -132,7 +133,8 @@ export function createFileHandlers(files?: AutomationFiles) {
     }
     if (path) await ensureTauriParentDirectory(path)
     // A failed save to a new path leaves the document with the source it had.
-    const saved = path ? await store.saveFigFileToPath(path) : await store.saveFigFile()
+    // In a room the document's saver stores it, as for the person's own Save.
+    const saved = path ? await store.saveFigFileToPath(path) : (await saveDocument(store)) !== false
     if (!saved) throw new Error(`Could not save "${name}"`)
   }
 

@@ -32,6 +32,8 @@ function cloudServer() {
   }
   const documents = new Map<string, Doc>()
   const objects = new Map<string, Uint8Array>()
+  /** Whether the person is in the workspace; one invited to a document may not list it. */
+  let listable = true
   let fullReads = 0
   let cancelledReads = 0
   /**
@@ -65,7 +67,10 @@ function cloudServer() {
     [
       'GET',
       documentsPath,
-      () => json({ documents: [...documents].map(([id, doc]) => summary(id, doc)) })
+      () =>
+        listable
+          ? json({ documents: [...documents].map(([id, doc]) => summary(id, doc)) })
+          : json({ error: { code: 'not_found' } }, 404)
     ],
     [
       'POST',
@@ -269,7 +274,9 @@ function cloudServer() {
   /** Someone else saves the document, moving its revision on. */
   function saveElsewhere(id: string) {
     const doc = documents.get(id)
-    if (doc) doc.revision = crypto.randomUUID()
+    if (!doc) return
+    doc.revision = crypto.randomUUID()
+    objects.set(doc.revision, new Uint8Array([9]))
   }
 
   const client = createCloudAPIClient('https://cloud.test/api', { fetch: api })
@@ -277,6 +284,10 @@ function cloudServer() {
     client,
     objectFetch,
     saveElsewhere,
+    documents,
+    refuseListing() {
+      listable = false
+    },
     objects,
     /** The checksums of every image an upload was offered for. */
     imageUploads,
@@ -431,6 +442,25 @@ describe('Cloud storage adapter', () => {
       }
     )
     await expect(stale).rejects.toBeInstanceOf(StorageRevisionConflictError)
+  })
+
+  // A 409 taken for a plain failure is tried again from the same old revision, never to succeed.
+  test('names the newer revision to someone who may not list the workspace', async () => {
+    const server = cloudServer()
+    const storage = adapter(server)
+    const id = crypto.randomUUID()
+    const first = await storage.putDocument(id, new Uint8Array([1]), { name: 'Doc', updatedAt: '' })
+    server.saveElsewhere(id)
+    const newer = server.documents.get(id)?.revision
+    server.refuseListing()
+    const error = await storage
+      .putDocument(id, new Uint8Array([3]), { name: 'Doc', updatedAt: '' }, undefined, {
+        baseRevision: first.revision
+      })
+      .catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(StorageRevisionConflictError)
+    expect(error).toHaveProperty('currentRevision', newer)
+    expect(await storage.getDocumentRevision?.(id)).toBe(newer ?? '')
   })
 
   test('rejects bytes that do not match what the server stored', async () => {

@@ -10,6 +10,8 @@ export {
   dropCanvasUploads,
   keepBothVersions,
   replaceStoredVersion,
+  settleStoredConflict,
+  storedRevision,
   takeStoredVersion
 } from './conflicts'
 export { followUpload, type UploadOutcome } from './follow'

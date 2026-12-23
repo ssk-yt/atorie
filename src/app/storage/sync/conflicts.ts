@@ -1,4 +1,5 @@
 import { createStorageAdapter, storageLocationOf } from '@/app/integrations/storage'
+import type { StorageLocation } from '@/app/integrations/storage/types'
 import { createCanvasId } from '@/app/storage/id'
 import { getLocalCanvasStore } from '@/app/storage/local-store'
 import { kickSyncEngine } from '@/app/storage/sync/engine'
@@ -22,6 +23,17 @@ async function conflictedCanvas(canvasId: string) {
     throw new Error('This document has no conflict to resolve')
   }
   return { store, meta }
+}
+
+/** The provider's current revision of a document, or null when it names none. */
+export async function storedRevision(
+  location: StorageLocation,
+  canvasId: string
+): Promise<string | null> {
+  const adapter = createStorageAdapter(location)
+  if (adapter.getDocumentRevision) return adapter.getDocumentRevision(canvasId)
+  const documents = await adapter.listDocuments()
+  return documents.find((document) => document.id === canvasId)?.revision ?? null
 }
 
 /** Drops a document's queued uploads, for edits that are kept elsewhere. */
@@ -83,16 +95,29 @@ export async function keepBothVersions(canvasId: string, copyName: string): Prom
   return copyId
 }
 
+/**
+ * Ends a conflict whose edits the provider now holds, as after another device stored them, so
+ * nothing is left to upload. The copy here keeps the revision it was edited from: it is older than
+ * the provider's, which opening the document again then downloads.
+ */
+export async function settleStoredConflict(canvasId: string): Promise<void> {
+  const { store, meta } = await conflictedCanvas(canvasId)
+  await dropCanvasUploads(canvasId)
+  await store.updateMeta(canvasId, {
+    syncStatus: 'synced',
+    conflictRevision: null,
+    lastSyncedAt: new Date().toISOString(),
+    lastSyncError: null
+  })
+  emitStorageWorkspaceEvent({ ...storageLocationOf(meta), documentId: canvasId, kind: 'synced' })
+}
+
 /** Uploads this device's edits over the provider's newer revision. */
 export async function replaceStoredVersion(canvasId: string): Promise<void> {
   const { store, meta } = await conflictedCanvas(canvasId)
   // Replacing builds on the provider's newest revision; a conflict that couldn't name it is
   // looked up first, or the upload would build on the old base and conflict again.
-  const newest =
-    meta.conflictRevision ??
-    (await createStorageAdapter(storageLocationOf(meta)).listDocuments()).find(
-      (document) => document.id === canvasId
-    )?.revision
+  const newest = meta.conflictRevision ?? (await storedRevision(storageLocationOf(meta), canvasId))
   await store.updateMeta(canvasId, {
     syncStatus: 'pending',
     remoteRevision: newest ?? meta.remoteRevision ?? null,

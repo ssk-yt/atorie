@@ -116,6 +116,11 @@ export interface StorageAdapter {
     options?: StoragePutOptions
   ): Promise<StoragePutResult>
   deleteDocument(id: string): Promise<void>
+  /**
+   * The document's current revision, read from the document alone: someone it was shared with may
+   * open it without seeing the rest of its container, which listing would need.
+   */
+  getDocumentRevision?(id: string): Promise<string | null>
   getDocumentMetadata?(id: string): Promise<StorageDocumentMetadata | null>
   getUsage(): Promise<StorageUsage>
   getThumbnail?(id: string): Promise<Uint8Array | null>

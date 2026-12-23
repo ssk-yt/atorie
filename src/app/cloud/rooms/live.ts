@@ -4,19 +4,20 @@ import { effectScope, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { cloudPresenceSchema, RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
 import { minOf } from '@open-pencil/std/arrays'
+import { cloudMessages } from '@open-pencil/vue/i18n'
 
 import type { RoomImageStore } from '@/app/collab/images'
 import { leaveRoom, openDocumentRoom, roomForStore } from '@/app/collab/rooms'
 import type { RoomIdentity, RoomSession } from '@/app/collab/session'
 import type { JoinCollabRoom } from '@/app/collab/transport'
 import type { EditorStore } from '@/app/editor/session'
-import { createStorageAdapter } from '@/app/integrations/storage'
 import { getLocalCanvasStore } from '@/app/storage/local-store'
 import {
   adoptStoredVersion,
   dropCanvasUploads,
   kickSyncEngine,
-  replaceStoredVersion
+  replaceStoredVersion,
+  storedRevision
 } from '@/app/storage/sync'
 import { onStorageWorkspaceEvent } from '@/app/storage/workspace/events'
 import { allTabs, getTabForStore, getTabsSnapshot, reloadStorageDocumentInTab } from '@/app/tabs'
@@ -26,6 +27,7 @@ import { isCloudBinding } from '../documents/status'
 import { cloudConnection, cloudConnections, type CloudSessionState } from '../sessions/connection'
 import { cloudShareTarget } from '../sharing/document'
 import { versionsChanged } from '../versions/history'
+import { followRoomConflicts, type RoomConflicts } from './conflicts'
 import { accountRoomIdentity } from './identity'
 import { cloudRoomImages } from './images'
 import { cloudRelayTransport } from './relay'
@@ -83,10 +85,9 @@ export function electCloudSaver(
 async function catchUpWithServer(store: EditorStore): Promise<void> {
   const binding = store.getStorageBinding()
   if (!binding) return
-  const documents = await createStorageAdapter(binding).listDocuments()
-  const current = documents.find((document) => document.id === binding.documentId)
-  if (current?.revision) {
-    await getLocalCanvasStore().updateMeta(binding.documentId, { remoteRevision: current.revision })
+  const revision = await storedRevision(binding, binding.documentId)
+  if (revision) {
+    await getLocalCanvasStore().updateMeta(binding.documentId, { remoteRevision: revision })
   }
 }
 
@@ -102,7 +103,8 @@ function followSaver(
   store: EditorStore,
   session: RoomSession,
   canSave: boolean,
-  roomIsCurrent: () => Promise<boolean>
+  roomIsCurrent: () => Promise<boolean>,
+  conflicts: RoomConflicts
 ): () => boolean {
   let saving: boolean | null = null
   const documentId = () => store.getStorageBinding()?.documentId ?? null
@@ -123,6 +125,8 @@ function followSaver(
     }
     if (!(await roomIsCurrent())) return
     await catchUpWithServer(store).catch(() => undefined)
+    // A conflict left from when another tab saved goes with a save of the room's document.
+    if (await conflicts.fromRoom()) store.markDocumentChanged()
     // Only a stored document saves without asking where; the room never adds a file prompt.
     if (store.getStorageBinding() && store.hasUnsavedChanges()) await store.saveFigFile()
   }
@@ -271,34 +275,41 @@ export function openCloudDocumentRoom(
     })
     onScopeDispose(stopSynced)
     // Unsure whether the document moved on, the saver waits rather than overwrite a restore.
-    const saving = followSaver(store, session, canSave, async () => {
+    const roomIsCurrent = async () => {
       const current = options.roomIsCurrent ? await options.roomIsCurrent().catch(() => null) : true
       if (current === false) options.onRestored?.()
       return current === true
-    })
+    }
+    const conflicts = followRoomConflicts(store)
+    const saving = followSaver(store, session, canSave, roomIsCurrent, conflicts)
+    const saverPeer = () => {
+      const elected = electCloudSaver(session.presence(), { clientId: session.clientId, canSave })
+      return elected === null || elected === session.clientId
+        ? null
+        : (session.peerForClient(elected) ?? null)
+    }
     const shared = shareRoomUploads(session.upload, {
       saving,
-      saverPeer: () => {
-        const elected = electCloudSaver(session.presence(), { clientId: session.clientId, canSave })
-        return elected === null || elected === session.clientId
-          ? null
-          : (session.peerForClient(elected) ?? null)
-      },
+      saverPeer,
       upload: options.uploadNow ?? (() => uploadStoredDocument(store))
     })
     onScopeDispose(() => shared.stop())
-    return shared
+    /** Whether another tab stores what this one shows, so an upload from here would only conflict. */
+    const savedElsewhere = () => canSave && !saving() && saverPeer() !== null
+    conflicts.settleThrough(async () => savedElsewhere() && (await shared.upload()))
+    return { upload: shared.upload, savedElsewhere }
   })
   if (!uploads) throw new Error('The room could not start')
   return {
     session,
     /** Whether the server now holds the room's document with every edit this tab has seen. */
     upload: uploads.upload,
+    savedElsewhere: uploads.savedElsewhere,
     stop: () => scope.stop()
   }
 }
 
-type LiveRoom = Pick<ReturnType<typeof openCloudDocumentRoom>, 'stop' | 'upload'>
+type LiveRoom = Pick<ReturnType<typeof openCloudDocumentRoom>, 'stop' | 'upload' | 'savedElsewhere'>
 
 /**
  * Each tab's live Cloud room, stopped when the tab closes or the room starts over, with the
@@ -456,6 +467,17 @@ export async function startCloudRoom(store: EditorStore): Promise<void> {
  */
 export function uploadCloudDocument(store: EditorStore): Promise<boolean> {
   return liveRooms.get(store)?.room.upload() ?? uploadStoredDocument(store)
+}
+
+/**
+ * Save, for a document that may be in a room: the room's saver stores it for everyone, so a tab
+ * that is not the saver has it do so, rather than upload over a revision it has not seen.
+ */
+export async function saveRoomDocument(store: EditorStore): Promise<boolean> {
+  const room = liveRooms.get(store)?.room
+  if (!room?.savedElsewhere()) return store.saveFigFile()
+  if (await room.upload()) return true
+  throw new Error(cloudMessages.get().saveFailedDescription)
 }
 
 const restarting = new WeakSet<EditorStore>()

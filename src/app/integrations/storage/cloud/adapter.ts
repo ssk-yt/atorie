@@ -83,6 +83,10 @@ export function createCloudStorageAdapter(
     return documents.find((document) => document.id === id) ?? null
   }
 
+  async function currentRevision(id: string): Promise<string> {
+    return (await (await client()).getDocument(id)).revisionId
+  }
+
   return {
     async testConnection() {
       try {
@@ -144,7 +148,9 @@ export function createCloudStorageAdapter(
         return { revision: committed.currentRevisionId }
       } catch (error) {
         if (revisionConflict(error)) {
-          throw new StorageRevisionConflictError((await listed(id))?.currentRevisionId ?? null)
+          // Failing to name the newer revision leaves a conflict all the same, never a plain
+          // failure to try again from the revision the server just refused.
+          throw new StorageRevisionConflictError(await currentRevision(id).catch(() => null))
         }
         throw error
       }
@@ -167,6 +173,8 @@ export function createCloudStorageAdapter(
         if (!(error instanceof CloudAPIError && error.code === 'not_found')) throw error
       })
     },
+
+    getDocumentRevision: currentRevision,
 
     async getDocumentMetadata(id) {
       const document = await listed(id)

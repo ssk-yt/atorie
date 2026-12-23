@@ -14,6 +14,7 @@ import { getActiveStore, restoreRecoverySnapshot } from '@/app/tabs'
 import { IS_BROWSER, IS_CLOUD_SITE } from '@/constants'
 
 import { cloudConnectOpen, openCloudConnect } from '../connect/flow'
+import { saveRoomDocument } from '../rooms/live'
 import { cloudServers, isCloudSiteServer } from '../servers/store'
 import { cloudConnection, discoverCloudServer } from '../sessions/connection'
 import { cloudSignInRoute, redirectToCloudSignIn } from '../sessions/sign-in'
@@ -100,7 +101,7 @@ export function saveDocument(store: EditorStore): Promise<unknown> {
     store.getStorageBinding() ||
     savedOnDevice.has(store.getRecoveryId())
   ) {
-    return store.saveFigFile()
+    return saveRoomDocument(store)
   }
   cloudDraftSave.value = { store: markRaw(store), serverId }
   return Promise.resolve()
