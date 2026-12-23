@@ -93,6 +93,14 @@ test('runs a thread on the CLI here when it is ready, on the one in WSL otherwis
     version: '9.9.9',
     place: 'wsl'
   })
+  // A choice of one that is no longer there leaves the other, whichever it was.
+  const none = createWSL({ program: standIn, distros: async () => [] })
+  const gone = createPlaces({ executables: { codex: here }, wsl: none, settings })
+  expect(await gone.status('codex')).toMatchObject({ version: '1.0.0' })
+  expect(await gone.at('codex')).toBeNull()
+  const left = createPlaces({ executables: missing, wsl })
+  left.choose('codex', 'here')
+  expect(await left.status('codex')).toMatchObject({ version: '9.9.9', place: 'wsl' })
   expect(await createPlaces({ executables: missing }).status('codex')).toEqual({
     found: false,
     loggedIn: false

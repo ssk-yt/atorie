@@ -4,7 +4,6 @@ export {
   agentAccessSchema,
   clisChooseResultSchema,
   clisWhereSchema,
-  cliPlaceSchema,
   cliStatusSchema,
   cliStatusesSchema,
   helloParamsSchema,

@@ -9,7 +9,7 @@ import type { WSL, WSLCLI } from './wsl'
 /*
  * Which of two CLIs a thread runs on where a computer may have both: Windows' own, or the one
  * inside WSL (fork, docs/03 §3.6). Windows' own when it is ready, else WSL's, unless the person
- * chose. Without WSL, there is only the one here.
+ * chose. A choice counts while the chosen one is there: one taken away since leaves the other.
  */
 
 const chosenSchema = v.fallback(v.record(v.string(), v.optional(cliPlaceSchema)), {})
@@ -29,24 +29,30 @@ export function createPlaces({ executables, wsl, settings }: PlacesOptions) {
   const inWSL = new Map<CLIName, WSLCLI | null>()
   let chosen = v.parse(chosenSchema, settings?.get(SETTING))
 
+  const statusIn = async (cli: CLIName, there: WSLCLI): Promise<CLIStatus> => ({
+    ...(await cliStatus(cli, executables, there)),
+    place: 'wsl'
+  })
+
   async function status(cli: CLIName): Promise<CLIStatus> {
     const wanted = chosen[cli]
-    const here = wanted === 'wsl' && wsl ? null : await cliStatus(cli, executables)
-    if (here && (!wsl || wanted === 'here' || ready(here))) {
-      inWSL.set(cli, null)
-      return here
+    const picked = wanted === 'wsl' ? await wsl?.cli(cli) : null
+    if (picked) {
+      inWSL.set(cli, picked)
+      return statusIn(cli, picked)
     }
-    const there = (await wsl?.cli(cli)) ?? null
-    const found: CLIStatus = there
-      ? { ...(await cliStatus(cli, executables, there)), place: 'wsl' }
-      : { found: false, loggedIn: false, place: 'wsl' }
-    // One not ready in either place: Windows' own is the one to set up, when it is there.
-    if (here && !ready(found) && (here.found || !found.found)) {
-      inWSL.set(cli, null)
-      return here
+    const here = await cliStatus(cli, executables)
+    if (!ready(here) && !(wanted === 'here' && here.found)) {
+      const there = await wsl?.cli(cli)
+      const found = there ? await statusIn(cli, there) : null
+      // One not ready in either place: Windows' own is the one to set up, when it is there.
+      if (there && found && (ready(found) || !here.found)) {
+        inWSL.set(cli, there)
+        return found
+      }
     }
-    inWSL.set(cli, there)
-    return found
+    inWSL.set(cli, null)
+    return here
   }
 
   return {
