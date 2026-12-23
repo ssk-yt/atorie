@@ -1,5 +1,5 @@
 {
-  "0.1.11": [
+  "0.1.12": [
     [
       "新機能",
       ["Windows で、WSL の中の Claude Code・Codex・Antigravity をスレッドとヘッドレスで利用"]
