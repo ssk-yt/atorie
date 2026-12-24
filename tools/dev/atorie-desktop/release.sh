@@ -84,10 +84,14 @@ case "$status" in
   404) echo '[]' >"$out/published.json" ;;
   *) echo "could not read $site/desktop/releases.json ($status)" >&2; exit 1 ;;
 esac
+mac=()
+for file in "$out"/desktop-mac/*.app.tar.gz; do
+  [ -e "$file" ] && mac=("$file")
+done
 for file in "$out"/desktop-windows/*-setup.exe; do
   [ -e "$file" ] || continue
   python3 -I "$repo/tools/dev/atorie-desktop/releases.py" add "$version" \
-    "$(TZ=Asia/Tokyo date +%F)" "$file" "$out/published.json" >"$out/releases.json"
+    "$(TZ=Asia/Tokyo date +%F)" "$file" "$out/published.json" "${mac[@]}" >"$out/releases.json"
   put "$out/releases.json" desktop/releases.json application/json
 done
 # Last, so no app is told of a version before its files are there.

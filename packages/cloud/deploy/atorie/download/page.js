@@ -28,11 +28,21 @@ function withIcon(node, id, first = false) {
 
 const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
 
-/** @type {{version: string, date: string, size: number, file: string, notes: [string, string[]][]}[]} */
+/** @type {{version: string, date: string, size: number, file: string, mac?: {file: string, size: number}, notes: [string, string[]][]}[]} */
 const releases = JSON.parse($('#releases').textContent)
 
 function releaseArticle(release, index) {
-  const { version, date, size, file, notes } = release
+  const { version, date, size, file, mac, notes } = release
+  const build = (platform, name, bytes) =>
+    withIcon(
+      element(
+        'a',
+        { class: 'dl', href: `/downloads/desktop/${version}/${name}` },
+        element('b', {}, platform),
+        element('span', { class: 'num' }, megabytes(bytes))
+      ),
+      'down'
+    )
   const list = element('dl')
   for (const [kind, items] of notes)
     list.append(
@@ -54,15 +64,8 @@ function releaseArticle(release, index) {
       element('h3', { class: 'num' }, version),
       element('time', { class: 'num', datetime: date }, date)
     ),
-    withIcon(
-      element(
-        'a',
-        { class: 'dl', href: `/downloads/desktop/${version}/${file}` },
-        element('b', {}, 'Windows（64 ビット）'),
-        element('span', { class: 'num' }, megabytes(size))
-      ),
-      'down'
-    ),
+    build('Windows（64 ビット）', file, size),
+    ...(mac ? [build('Mac（Apple シリコン）', mac.file, mac.size)] : []),
     details
   )
 }
@@ -84,9 +87,16 @@ $('#log').hidden = releases.length === 0
 $('#rels').append(...releases.map(releaseArticle))
 $('#list').append(...releases.map(releaseLink))
 
-/** The app is for Windows; every other device gets the browser. */
+/** The app is for Windows and the Mac; every other device gets the browser. */
 function offerDownload() {
   if (/Windows/.test(navigator.userAgent)) return
+  // An iPad calls itself a Mac, but has a touch screen.
+  if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2) {
+    $('#get span').textContent = 'Mac 版をダウンロード'
+    $('#get').href = '/downloads/atorie-mac.app.tar.gz'
+    $('#first').hidden = false
+    return
+  }
   $('#get').replaceChildren('ブラウザで開く')
   $('#get').href = $('#web').href
   $('#web').remove()

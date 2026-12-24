@@ -2,7 +2,8 @@
 
     releases.py check <version>                         the notes for a version are written
     releases.py text <version>                          the notes as the updater shows them
-    releases.py add <version> <date> <setup.exe> <published.json>   the new list, newest first
+    releases.py add <version> <date> <setup.exe> <published.json> [Mac app.tar.gz]
+                                                        the new list, newest first
 
 Notes are in notes.json beside this file. The list keeps as many versions as prune.sh keeps builds.
 """
@@ -29,5 +30,8 @@ elif command == "add":
         "file": setup.name,
         "notes": notes[version],
     }
+    if len(sys.argv) > 6:
+        mac = pathlib.Path(sys.argv[6])
+        entry["mac"] = {"file": mac.name, "size": mac.stat().st_size}
     others = [release for release in json.loads(published.read_text()) if release["version"] != version]
     print(json.dumps([entry, *others][:KEEP], ensure_ascii=False))

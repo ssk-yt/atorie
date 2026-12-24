@@ -273,6 +273,13 @@ svg.i {
     background 0.15s,
     color 0.15s;
 }
+.first {
+  max-width: 34em;
+  margin: 20px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.8;
+}
 .btn:hover {
   background: var(--mark);
   color: #17181a;

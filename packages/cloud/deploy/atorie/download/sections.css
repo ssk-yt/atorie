@@ -238,6 +238,10 @@
   text-decoration: none;
   transition: color 0.15s;
 }
+.dl + .dl {
+  margin-top: 0;
+  border-top: 0;
+}
 .dl b {
   font-weight: 500;
   flex: 1;
