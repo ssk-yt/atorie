@@ -1,10 +1,11 @@
 name: Fork desktop build
 
 # Builds Atorie's desktop app (fork, docs/07 §9.1) from upstream's Tauri app with the fork's
-# overlay (`desktop/tauri.atorie.conf.json`): an NSIS installer for Windows and an app bundle for
-# Apple silicon Macs, kept as the run's artifacts. Nothing is signed or published here: the update
-# key stays on the machine that publishes (`tools/dev/atorie-desktop/release.sh <run id>`), as the
-# Companion's does. Run by hand from `main`: `gh workflow run fork-desktop.yml --ref main`
+# overlay (`desktop/tauri.atorie.conf.json`): an NSIS installer for Windows, and for Apple silicon
+# Macs a disk image to install from and the app bundle its updates take, kept as the run's
+# artifacts. Nothing is signed or published here: the update key stays on the machine that publishes
+# (`tools/dev/atorie-desktop/release.sh <run id>`), as the Companion's does. Run by hand from
+# `main`: `gh workflow run fork-desktop.yml --ref main`
 # (add `-f platforms=mac` or `both` for the Mac build).
 
 on:
@@ -36,7 +37,7 @@ jobs:
           PLATFORMS: ${{ inputs.platforms || 'windows' }}
         run: |
           windows='{"name":"windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc","bundle":"nsis","bun":"bun-windows-x64","exe":".exe"}'
-          mac='{"name":"mac","runner":"macos-latest","target":"aarch64-apple-darwin","bundle":"app","bun":"bun-darwin-arm64","exe":""}'
+          mac='{"name":"mac","runner":"macos-latest","target":"aarch64-apple-darwin","bundle":"app,dmg","bun":"bun-darwin-arm64","exe":""}'
           case "$PLATFORMS" in
             windows) list="$windows" ;;
             mac) list="$mac" ;;
@@ -111,6 +112,8 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BUNDLE: ${{ matrix.bundle }}
+          # Tauri leaves a disk image's window plain in CI; a runner's Finder can arrange it.
+          TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
         # The packages are built already, for the Companion: the overlay's build command without
         # building them again.
         run: >-
@@ -129,10 +132,11 @@ jobs:
           if [ -d "$bundle/macos" ]; then
             (cd "$bundle/macos" && tar -czf "$GITHUB_WORKSPACE/out/Atorie.app.tar.gz" Atorie.app)
           fi
+          if [ -d "$bundle/dmg" ]; then cp "$bundle"/dmg/*.dmg out/; fi
           ls -la out
       # No Mac of ours runs it first: the seal macOS looks for, and that the Companion starts.
       - name: Check the Mac app
-        if: matrix.bundle == 'app'
+        if: matrix.name == 'mac'
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/app"
@@ -149,6 +153,14 @@ jobs:
           kill "$companion" || true
           cat "$log"
           grep -q 'listening on' "$log"
+          # The disk image: the same app, the folder to drag it to, and its arranged window.
+          image="$RUNNER_TEMP/image"
+          hdiutil attach out/*.dmg -mountpoint "$image" -readonly -nobrowse
+          ls -la "$image"
+          codesign --verify --deep --strict "$image/Atorie.app"
+          test "$(readlink "$image/Applications")" = /Applications
+          test -s "$image/.DS_Store"
+          hdiutil detach "$image" || hdiutil detach "$image" -force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}

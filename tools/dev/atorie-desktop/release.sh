@@ -53,6 +53,13 @@ done
 for file in "$out"/desktop-mac/*.app.tar.gz; do
   [ -e "$file" ] && add "$file" darwin-aarch64 atorie-mac.app.tar.gz
 done
+# What a Mac installs from; its updates take the bundle above.
+mac=()
+for file in "$out"/desktop-mac/*.dmg; do
+  [ -e "$file" ] || continue
+  mac=("$file")
+  uploads+=("$file:desktop/$version/$(basename "$file")" "$file:atorie-mac.dmg")
+done
 if [ "${#entries[@]}" -eq 0 ]; then
   echo "run $run has no desktop builds" >&2
   exit 1
@@ -84,10 +91,6 @@ case "$status" in
   404) echo '[]' >"$out/published.json" ;;
   *) echo "could not read $site/desktop/releases.json ($status)" >&2; exit 1 ;;
 esac
-mac=()
-for file in "$out"/desktop-mac/*.app.tar.gz; do
-  [ -e "$file" ] && mac=("$file")
-done
 for file in "$out"/desktop-windows/*-setup.exe; do
   [ -e "$file" ] || continue
   python3 -I "$repo/tools/dev/atorie-desktop/releases.py" add "$version" \

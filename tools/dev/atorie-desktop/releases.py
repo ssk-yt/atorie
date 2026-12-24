@@ -2,7 +2,7 @@
 
     releases.py check <version>                         the notes for a version are written
     releases.py text <version>                          the notes as the updater shows them
-    releases.py add <version> <date> <setup.exe> <published.json> [Mac app.tar.gz]
+    releases.py add <version> <date> <setup.exe> <published.json> [Mac .dmg]
                                                         the new list, newest first
 
 Notes are in notes.json beside this file. The list keeps as many versions as prune.sh keeps builds.

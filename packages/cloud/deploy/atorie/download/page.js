@@ -93,7 +93,11 @@ function offerDownload() {
   // An iPad calls itself a Mac, but has a touch screen.
   if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2) {
     $('#get span').textContent = 'Mac 版をダウンロード'
-    $('#get').href = '/downloads/atorie-mac.app.tar.gz'
+    // The newest disk image; none is listed until a version is published with one.
+    const newest = releases.find((release) => release.mac)
+    $('#get').href = newest
+      ? `/downloads/desktop/${newest.version}/${newest.mac.file}`
+      : '/downloads/atorie-mac.app.tar.gz'
     $('#first').hidden = false
     return
   }
