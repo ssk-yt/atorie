@@ -16,7 +16,7 @@ import { sentMessages, takeBacks, takenBack, type SentMessage } from './sent'
 import { companion, forgetSending, refreshLive } from './session'
 import { live } from './state'
 import { refusedAsBusy } from './takeover'
-import { holdWaiting } from './waiting'
+import { holdWaiting, waitingLines } from './waiting'
 
 /*
  * Stopping a thread at once with Escape (fork, 05 §5.6): a message its agent has not begun on
@@ -150,7 +150,13 @@ export function stopThread(thread: MockThread): boolean {
     return true
   }
   if (takeBacks.has(thread.id)) return true
-  if (!thread.waiting && !(going && thread.runner?.mine)) return false
+  if (!thread.waiting && !(going && thread.runner?.mine)) {
+    // Between two runs: the next message in line was about to go.
+    const line = waitingLines.get(thread.id)
+    if (!line || line.held) return false
+    holdWaiting(thread.id)
+    return true
+  }
   interruptLive(thread).catch((error: unknown) => {
     toast.error(`エージェントを止められませんでした: ${errorMessage(error)}`)
   })

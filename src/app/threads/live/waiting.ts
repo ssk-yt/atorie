@@ -21,6 +21,8 @@ export interface WaitingMessage {
   author: string
   draft: MockDraft
   layers: MockLayerRef[]
+  /** Asked to go at once: before those that only wait. */
+  atOnce?: boolean
   /** Stops the run going now rather than waiting for its end. */
   now?: boolean
 }
@@ -95,17 +97,17 @@ export function restoreWaiting(threadId: string): void {
   if (messages.length > 0) waitingLines.set(threadId, { messages, held: true })
 }
 
-/** Adds a message to the thread's line: last, or first when it goes before the others. */
+/** Adds a message to the thread's line: last, or before the one that is `at` in it. */
 export function addWaiting(
   threadId: string,
   message: Omit<WaitingMessage, 'id'>,
-  first = false
+  at = Infinity
 ): void {
   const line = waitingLines.get(threadId) ?? { messages: [], held: false }
   const added = { ...message, id: ++lastId }
   waitingLines.set(threadId, {
     ...line,
-    messages: first ? [added, ...line.messages] : [...line.messages, added]
+    messages: [...line.messages.slice(0, at), added, ...line.messages.slice(at)]
   })
   keep(threadId)
 }
@@ -127,7 +129,7 @@ export function holdWaiting(threadId: string): void {
   const line = waitingLines.get(threadId)
   if (!line) return
   line.held = true
-  for (const message of line.messages) message.now = false
+  for (const message of line.messages) message.now = message.atOnce = false
 }
 
 /** Holds every line, as stopping every run does. */

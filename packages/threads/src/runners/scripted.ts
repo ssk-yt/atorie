@@ -32,12 +32,13 @@ const TOKENS_PER_CHAR = 50
 const SCRIPTED_WINDOW = 200_000
 
 /**
- * One thing a scripted agent does: say some text, call a tool and get its result, or think for a
- * while with nothing to show. A `live` step calls the OpenPencil tool on the thread's MCP server for real, when it has one.
+ * One thing a scripted agent does: say some text, call a tool and get its result, think for a
+ * while with nothing to show, or fail its run. A `live` step calls the OpenPencil tool on the thread's MCP server for real, when it has one.
  */
 export type ScriptStep =
   | { say: string }
   | { thinkMs: number }
+  | { fail: string }
   | { tool: string; input: Record<string, unknown>; result?: string; ok?: boolean; live?: boolean }
 
 /**
@@ -197,6 +198,7 @@ async function runTurn(
       await think(step.thinkMs, signal)
       continue
     }
+    if ('fail' in step) return { result: 'error', error: step.fail }
     if ('say' in step) {
       const messageId = crypto.randomUUID()
       for (const word of step.say.split(/(?<=\s)/)) {

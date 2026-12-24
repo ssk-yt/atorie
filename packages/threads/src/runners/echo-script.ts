@@ -85,6 +85,15 @@ export const echoScript: Script = (prompt, history, instructions) => {
   if (relay) return relay
   // Its message is taken in, and nothing of its reply shows for a while.
   if (prompt.includes('じっくり考えて')) return [{ thinkMs: 20_000 }, { say: '考えました。' }]
+  // At work, a call of its shown, for a while before it is done.
+  if (prompt.includes('ゆっくり作業して'))
+    return [
+      { tool: 'mcp__openpencil__get_selection', input: {}, result: '[]' },
+      { thinkMs: 6_000 },
+      { say: 'ゆっくり終わりました。' }
+    ]
+  // As at a usage limit: the run ends with an error.
+  if (prompt.includes('失敗して')) return [{ thinkMs: 1_500 }, { fail: 'usage limit' }]
   // A real edit through the MCP server, which undoing the exchange takes back.
   if (prompt.includes('四角を作って'))
     return [

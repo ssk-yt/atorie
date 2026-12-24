@@ -36,7 +36,7 @@ describe('messages waiting behind a run (05 §5.6)', () => {
   test('keep their order, with one sent at once first', () => {
     addWaiting(THREAD, message('one'))
     addWaiting(THREAD, message('two'))
-    addWaiting(THREAD, message('now', true), true)
+    addWaiting(THREAD, message('now', true), 0)
     expect(words()).toEqual(['now', 'one', 'two'])
     const [first] = waitingLines.get(THREAD)?.messages ?? []
     expect(takeWaiting(THREAD, first.id)?.draft.text).toBe('now')

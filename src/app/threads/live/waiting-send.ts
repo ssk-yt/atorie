@@ -108,7 +108,7 @@ async function stopFor(source: Source, documentId: string, threadId: string): Pr
 /** A message that could not go is first in line again. */
 function putBack(threadId: string, message: WaitingMessage, error: unknown): void {
   const { author, draft, layers } = message
-  addWaiting(threadId, { author, draft, layers }, true)
+  addWaiting(threadId, { author, draft, layers }, 0)
   const source = sources.get(threadId)
   if (refusedAsBusy(error)) {
     if (source) source.notBefore = Date.now() + BUSY_MS
@@ -174,6 +174,18 @@ function look(): void {
 }
 
 /**
+ * Puts a message before those that only wait, in the order they were asked to go at once. The
+ * first in line stops the run; one behind it does not stop that one's in turn, unread.
+ */
+function addAtOnce(threadId: string, message: Omit<WaitingMessage, 'id'>): void {
+  const line = waitingLines.get(threadId)
+  const before = line?.messages.filter(({ atOnce }) => atOnce).length ?? 0
+  addWaiting(threadId, { ...message, atOnce: true }, before)
+  const first = waitingLines.get(threadId)?.messages.at(0)
+  if (first) first.now = true
+}
+
+/**
  * Sends what the thread's composer holds: at once when its agent rests, else in line behind the
  * run. `now` puts it first and stops the run (Ctrl+Enter).
  */
@@ -185,11 +197,16 @@ export function sendOrWait(
   const { author, layers, now = false } = message
   const draft = mockUI.drafts.get(thread.id)
   if (!draft || (!draft.text.trim() && draft.attachments.length === 0)) return
-  // Written after a stop, it goes before what the stop held, and lets the rest follow.
-  const first = now || !!waitingLines.get(thread.id)?.held
   if (mustWait(thread)) {
     mockUI.drafts.delete(thread.id)
-    addWaiting(thread.id, { author, draft, layers, now }, first)
+    if (now) addAtOnce(thread.id, { author, draft, layers })
+    // Written after a stop, it goes before what the stop held, and lets the rest follow.
+    else
+      addWaiting(
+        thread.id,
+        { author, draft, layers },
+        waitingLines.get(thread.id)?.held ? 0 : undefined
+      )
     releaseWaiting(thread.id)
     follow(store, thread)
     return
@@ -200,7 +217,7 @@ export function sendOrWait(
     refused(error) {
       // The Companion still runs the thread, which this page had not heard: it waits after all.
       if (!refusedAsBusy(error)) return false
-      addWaiting(thread.id, { author, draft, layers }, true)
+      addWaiting(thread.id, { author, draft, layers }, 0)
       follow(store, thread)
       return true
     }
@@ -211,7 +228,8 @@ export function sendOrWait(
 export function sendWaitingNow(store: EditorStore, thread: MockThread, id: number): void {
   const message = takeWaiting(thread.id, id)
   if (!message) return
-  addWaiting(thread.id, { ...message, now: true }, true)
+  const { author, draft, layers } = message
+  addAtOnce(thread.id, { author, draft, layers })
   releaseWaiting(thread.id)
   follow(store, thread)
 }
