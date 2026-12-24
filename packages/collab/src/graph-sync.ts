@@ -455,16 +455,22 @@ export function createYjsGraphSync({
     if (type) graph.createNodeWithId(nodeId, type, null, { ...props, childIds: [] })
   }
 
+  /** Whether the room has a root, which this peer's edits then go under. */
+  function takeRoomRoot(): boolean {
+    const ydoc = getYdoc()
+    const rootId = ydoc ? readRoot(ydoc.getMap('meta')) : undefined
+    if (!ydoc || rootId === undefined) return false
+    const tree = sharedTreeOf(ydoc)
+    if (tree.rootId === null) tree.setRoot(rootId)
+    return true
+  }
+
   /**
    * Writes the edits made before the room's root was known, once this peer's document follows
    * that root, as a stored document's tab does: what was drawn while the room loaded joins it.
    */
   function syncHeldBackEdits() {
-    const ydoc = getYdoc()
-    const rootId = ydoc ? readRoot(ydoc.getMap('meta')) : undefined
-    if (!ydoc || rootId === undefined || isLocalEditEmpty(heldBack)) return
-    const tree = sharedTreeOf(ydoc)
-    if (tree.rootId === null) tree.setRoot(rootId)
+    if (isLocalEditEmpty(heldBack) || !takeRoomRoot()) return
     const edit = heldBack
     heldBack = createLocalEdit()
     syncLocalEdit(edit)
@@ -503,7 +509,9 @@ export function createYjsGraphSync({
     for (const id of dropped) graph.deleteNode(id)
     // The page the tab was on may have been the file's own; it moves to one of the room's.
     if (dropped.length > 0) onApplied?.()
-    if (unread.loaded.size > 0 && !getEditor().isReadOnly()) syncLocalEdit(unread)
+    if (unread.loaded.size === 0 || getEditor().isReadOnly()) return
+    takeRoomRoot()
+    syncLocalEdit(unread)
   }
 
   return {

@@ -80,13 +80,16 @@ describe('Cloud document rooms, reopening', () => {
     expect(layers(reopened)).toEqual(layers(grace))
   })
 
-  test('a tab left on a page only its file had moves to one of the room’s pages', async () => {
+  test('a tab left on a page deleted in the room moves to one of the room’s pages', async () => {
     const relay = await startRelay()
     const documentId = crypto.randomUUID()
     const [grace, earlier, reopened] = await openedCopies(3)
     if (!grace || !earlier || !reopened) throw new Error('Expected three tabs')
     const first = openRoom(relay, grace, { documentId, name: 'Grace' })
     await until(() => first.session.roomHasDocument())
+    const stray = grace.graph.addPage('Stray')
+    await until(() => first.session.roomHasDocument())
+    grace.graph.deleteNode(stray.id)
     // An earlier visit leaves this device a saved copy of the room, which the next opens first.
     const visit = joinRoom(relay, earlier, { documentId, name: 'Ada' })
     await until(() => visit.session.hasDocument.value && visit.session.peers.value.length > 0)
@@ -94,8 +97,8 @@ describe('Cloud document rooms, reopening', () => {
     visit.session.dispose()
 
     await until(() => reopened.state.preparation === null)
-    // A page the room never had, as the file's own copy of a page can be.
-    const stray = reopened.graph.addPage('Stray')
+    // The file is older than the deletion, so it still has the page.
+    reopened.graph.createNodeWithId(stray.id, 'CANVAS', reopened.graph.rootId, { name: 'Stray' })
     reopened.state.currentPageId = stray.id
     openRoom(relay, reopened, { documentId, name: 'Ada' })
     await until(() => reopened.graph.getNode(stray.id) === undefined)
@@ -104,6 +107,23 @@ describe('Cloud document rooms, reopening', () => {
       grace.graph.getPages().some((page) => page.id === reopened.state.currentPageId)
     )
     expect(reopened.graph.getNode(reopened.state.currentPageId)?.type).toBe('CANVAS')
+  })
+
+  test('a page nobody in the room has read stays in the tab that opened on it, and joins', async () => {
+    const relay = await startRelay()
+    const documentId = crypto.randomUUID()
+    const [grace, reopened] = await openedTwice()
+    const first = openRoom(relay, grace, { documentId, name: 'Grace' })
+    await until(() => first.session.roomHasDocument())
+    await until(() => reopened.state.preparation === null)
+    const unread = reopened.graph.addPage('Unread')
+    const layer = reopened.graph.createNode('RECTANGLE', unread.id, { name: 'Shelf' })
+    reopened.state.currentPageId = unread.id
+    openRoom(relay, reopened, { documentId, name: 'Ada' })
+    await until(() => grace.graph.getNode(layer.id) !== undefined)
+    expect(grace.graph.getNode(layer.id)?.parentId).toBe(unread.id)
+    expect(reopened.graph.getNode(layer.id)?.parentId).toBe(unread.id)
+    expect(reopened.state.currentPageId).toBe(unread.id)
   })
 })
 
