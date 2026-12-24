@@ -4,9 +4,11 @@ import type { MockThread } from '@/app/threads/mock/store'
 
 import { companion } from './session'
 import { live } from './state'
+import { holdAllWaiting, holdWaiting } from './waiting'
 
 /** Stops the thread's run (05 §5.6, the stop button). */
 export async function interruptLive(thread: MockThread) {
+  holdWaiting(thread.id)
   const client = await companion()
   if (client && live.documentId)
     await client.request('threads.interrupt', { documentId: live.documentId, id: thread.id })
@@ -17,6 +19,7 @@ export async function interruptLive(thread: MockThread) {
  * `threads.interruptAll`); how many it stopped.
  */
 export async function interruptAllLive(): Promise<number> {
+  holdAllWaiting()
   const client = await companion()
   if (!client) return 0
   const answer = v.safeParse(

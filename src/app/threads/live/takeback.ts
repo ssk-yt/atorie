@@ -16,6 +16,7 @@ import { sentMessages, takeBacks, takenBack, type SentMessage } from './sent'
 import { companion, forgetSending, refreshLive } from './session'
 import { live } from './state'
 import { refusedAsBusy } from './takeover'
+import { holdWaiting } from './waiting'
 
 /*
  * Stopping a thread at once with Escape (fork, 05 §5.6): a message its agent has not begun on
@@ -111,6 +112,7 @@ async function takeOut(threadId: string, sent: SentMessage): Promise<void> {
 function takeBack(thread: MockThread, sent: SentMessage) {
   const threadId = thread.id
   sentMessages.delete(threadId)
+  holdWaiting(threadId)
   sent.abort.abort()
   if (sent.runId) live.hiddenRuns.add(sent.runId)
   forgetSending(threadId)

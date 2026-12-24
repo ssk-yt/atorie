@@ -11,7 +11,7 @@ import { reactive, toRaw } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
 
-import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
+import { getActiveEditorStoreOrNull, type EditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { threadsLive } from '@/app/threads/enabled'
 import { noteSent } from '@/app/threads/live/sent'
@@ -167,7 +167,7 @@ export function refuseAsLocked(threadId: string) {
 }
 
 /** The message returns to the composer, before anything written there since. */
-function returnDraft(threadId: string, draft: MockDraft) {
+export function returnDraft(threadId: string, draft: MockDraft) {
   const since = mockUI.drafts.get(threadId)
   if (!since?.text && !since?.attachments.length && !since?.comments.length) {
     mockUI.drafts.set(threadId, draft)
@@ -182,22 +182,37 @@ function returnDraft(threadId: string, draft: MockDraft) {
 }
 
 /** The layers a message was about are selected again, unless they still are. */
-function reselect(layers: MockLayerRef[]) {
+export function reselect(layers: MockLayerRef[]) {
   const store = getActiveEditorStoreOrNull()
   const ids = layers.map((layer) => layer.id).filter((id) => store?.graph.getNode(id))
   if (store && ids.some((id) => !store.state.selectedIds.has(id))) store.select(ids)
 }
 
+/** How a message goes that is not simply the composer's (`waiting-send.ts`). */
+interface SendOptions {
+  /** What to send instead of what the composer holds, which stays. */
+  draft?: MockDraft
+  /** The thread's document, when it may not be the one in front. */
+  store?: EditorStore
+  /** Hears why the message did not go; true when it took the message, else the composer gets it. */
+  refused?: (error: unknown) => boolean
+}
+
 /** Sending a message with what goes with it: it joins the conversation, and can be undone. */
-export function send(thread: MockThread, author: string, layers: MockLayerRef[]) {
-  const draft = mockUI.drafts.get(thread.id)
+export function send(
+  thread: MockThread,
+  author: string,
+  layers: MockLayerRef[],
+  options: SendOptions = {}
+) {
+  const draft = options.draft ?? mockUI.drafts.get(thread.id)
   if (!draft || (!draft.text.trim() && draft.attachments.length === 0)) return
   const undone = undoneOnce.delete(thread.id)
-  const store = getActiveEditorStoreOrNull()
+  const store = options.store ?? getActiveEditorStoreOrNull()
   if (threadsLive && store) {
     // The Companion runs it; the transcript brings the message back once it is written.
     const text = draft.text.trim()
-    mockUI.drafts.delete(thread.id)
+    if (!options.draft) mockUI.drafts.delete(thread.id)
     const attached = { attachments: draft.attachments, comments: draft.comments }
     // Shown at once, until the transcript has it (`sendLive`).
     const shown: MockLine = { role: 'user', author, text, layers, ...attached }
@@ -205,9 +220,12 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
     thread.lines.push(shown)
     thread.state = 'active'
     const choices = live.choices.get(thread.id)
-    const unsend = () => {
+    const takeOff = () => {
       thread.lines = thread.lines.filter((line) => toRaw(line) !== shown)
       thread.state = before
+    }
+    const unsend = () => {
+      takeOff()
       returnDraft(thread.id, draft)
     }
     const abort = new AbortController()
@@ -216,6 +234,10 @@ export function send(thread: MockThread, author: string, layers: MockLayerRef[])
         // Taken back on its way (`stopThread`), which put it in the composer already.
         if (abort.signal.aborted) return null
         forgetSending(thread.id)
+        if (options.refused?.(error)) {
+          takeOff()
+          return null
+        }
         if (refusedAsLocked(error)) {
           // Another machine took it first: the message goes back to the composer, unsent.
           unsend()

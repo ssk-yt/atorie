@@ -66,9 +66,8 @@ test('a message the agent is still thinking about comes back, before what was ty
   await send('じっくり考えて')
   await expect(threadWindow().getByTestId('thread-reply-pending')).toBeVisible()
   await expect(row()).toContainText('実行中')
-  // Sent while it works: refused, and its words stay to be sent later.
-  await send('あと、赤で')
-  await expect(composer()).toHaveValue('あと、赤で')
+  // Written while it works, and not sent yet.
+  await composer().fill('あと、赤で')
   await escape()
   await expect(composer()).toHaveValue('じっくり考えて\nあと、赤で')
   await expect(messages()).toHaveCount(2)

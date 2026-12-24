@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { detectPlatform } from '@tanstack/hotkeys'
 import { computed, markRaw, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import { colorToHex } from '@open-pencil/scene-graph/color'
@@ -14,6 +15,7 @@ import { interruptLive } from '@/app/threads/live/interrupt'
 import { liveSession } from '@/app/threads/live/session'
 import { stopThread } from '@/app/threads/live/takeback'
 import { liveMe } from '@/app/threads/live/undo'
+import { mustWait, sendOrWait } from '@/app/threads/live/waiting-send'
 import {
   AGENT_ROLES,
   mentionQuery,
@@ -38,6 +40,7 @@ import MessageContext from './MessageContext.vue'
 import RunnerMark from './RunnerMark.vue'
 import ThreadRunMenus from './ThreadRunMenus.vue'
 import ThreadTakeover from './ThreadTakeover.vue'
+import ThreadWaiting from './ThreadWaiting.vue'
 
 /**
  * The input row of a thread: text, attachments, and what the next message runs with
@@ -206,10 +209,15 @@ const blocked = computed(() =>
 const takeable = computed(() => threadsLive && locked && thread.runner?.health === 'silent')
 /** Taken over: what waits in the composer goes, once the window knows the lock is here. */
 function sendAfterTakeover() {
-  void nextTick(submit)
+  void nextTick(() => submit())
 }
 
-function submit() {
+/** Sent now, a message waits in line behind the run (`waiting-send.ts`). */
+const waits = computed(() => threadsLive && !locked && mustWait(thread))
+const SEND_WAITING = `実行が終わったら送る(${detectPlatform() === 'mac' ? '⌘' : 'Ctrl'}+Enter で今の作業を止めてすぐ送る)`
+
+/** `now`: a run going is stopped for it, rather than waited for. */
+function submit(now = false) {
   if (!text.value.trim() && !draft.value.attachments.length) return
   // The message stays in the composer until it can go.
   if (blocked.value) return
@@ -218,7 +226,8 @@ function submit() {
     refuseAsLocked(thread.id)
     return
   }
-  send(thread, threadsLive ? myName.value : 'sskyt', layers.value)
+  if (threadsLive) sendOrWait(store, thread, { author: myName.value, layers: layers.value, now })
+  else send(thread, 'sskyt', layers.value)
 }
 
 const caret = ref(0)
@@ -307,10 +316,10 @@ function onKeydown(event: KeyboardEvent) {
       event.stopPropagation()
       return
     }
-    // Enter sends, Shift+Enter starts a new line, as in the comment box.
+    // Enter sends, Shift+Enter starts a new line, as in the comment box; Ctrl+Enter sends at once.
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      submit()
+      submit(event.ctrlKey || event.metaKey)
     }
     return
   }
@@ -432,6 +441,8 @@ function shortCount(n: number) {
         </li>
       </template>
     </ul>
+
+    <ThreadWaiting v-if="threadsLive" :thread="thread" />
 
     <!-- Everything but mentions goes above the input: images, files, the selection, comments -->
     <MessageContext
@@ -596,7 +607,7 @@ function shortCount(n: number) {
       ></Tip>
       <!-- Send -->
       <!-- Dimmed when this machine cannot run it now; the hover says why (03 §2.1) -->
-      <Tip v-else :label="blocked ?? '送信'"
+      <Tip v-else :label="blocked ?? (waits ? SEND_WAITING : '送信')"
         ><button
           aria-label="送信"
           type="button"
@@ -604,7 +615,7 @@ function shortCount(n: number) {
           :disabled="!text.trim() && !draft.attachments.length"
           :aria-disabled="!!blocked || undefined"
           data-test-id="thread-send"
-          @click="submit"
+          @click="submit()"
         >
           <icon-lucide-arrow-up class="size-3.5" aria-hidden="true" /></button
       ></Tip>

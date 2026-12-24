@@ -20,6 +20,8 @@ export interface SentMessage {
   accepted: Promise<string | null>
   /** The same run, once known. */
   runId?: string
+  /** When the Companion gave it. */
+  acceptedAt?: number
   /** Takes it off the conversation on screen, and puts its words back in the composer. */
   putBack(): void
 }
@@ -40,8 +42,10 @@ export function noteSent(threadId: string, sent: SentMessage): void {
   sentMessages.set(threadId, sent)
   void (async () => {
     const runId = await sent.accepted
-    if (runId) sent.runId = runId
-    else if (sentMessages.get(threadId) === sent) {
+    if (runId) {
+      sent.runId = runId
+      sent.acceptedAt = Date.now()
+    } else if (sentMessages.get(threadId) === sent) {
       sentMessages.delete(threadId)
       // Refused while the one before it runs: that one can still be taken back.
       if (earlier?.runId && live.runs.get(threadId)?.runId === earlier.runId)

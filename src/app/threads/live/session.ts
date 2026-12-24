@@ -31,7 +31,7 @@ import { isCloudDocument, threadsAllowedIn, threadsRunIn } from './access'
 import { keepConfig, showAgents } from './agents'
 import { whenBlobsChange } from './blobs'
 import { toolName } from './display'
-import { threadsDocumentStore } from './documents'
+import { inFront, threadsDocumentStore } from './documents'
 import { importThreadsFromDocument, mirrorThreadsIntoDocument } from './file'
 import { claimThreads, homeOf } from './home'
 import { ensureThreadsDocumentId, threadsDocumentId } from './identity'
@@ -441,7 +441,8 @@ export async function sendLive(
   // One just taken back leaves the thread first.
   await takenBack(thread.id)
   const documentId = ensureThreadsDocumentId(store)
-  if (live.documentId !== documentId) openRoom(documentId)
+  // One that waited in line may go from behind another tab, which stays in front.
+  if (live.documentId !== documentId && inFront(store)) openRoom(documentId)
   const opened = openThreadsRoom(documentId)
   await opened.ready
   await agentsSettled(opened)

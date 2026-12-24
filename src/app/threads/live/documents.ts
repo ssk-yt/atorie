@@ -3,7 +3,7 @@ import { parseColor } from '@open-pencil/scene-graph/color'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
-import type { EditorStore } from '@/app/editor/active-store'
+import { getActiveEditorStoreOrNull, type EditorStore } from '@/app/editor/active-store'
 import { getTabsSnapshot } from '@/app/tabs/state'
 import { MOCK_THREADS } from '@/app/threads/mock/store'
 
@@ -106,4 +106,9 @@ export function threadAgentIdentity(chat: string): { name: string; color: Color 
   const record = found?.room.thread(found.threadId)
   const agent = record ? found?.room.agent(record.agent) : undefined
   return agent ? { name: agent.name, color: parseColor(agent.color) } : null
+}
+
+/** Whether the store's tab is the one in front. */
+export function inFront(store: EditorStore): boolean {
+  return getActiveEditorStoreOrNull() === store
 }
