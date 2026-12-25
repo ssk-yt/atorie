@@ -1,7 +1,7 @@
-import { freemem } from 'node:os'
-
 import type { CLIName } from '#threads/protocol/schema'
 import type { RateLimitReport } from '#threads/runners/types'
+
+import { availableMemory } from './memory'
 
 /** How many threads may run at once until the person says otherwise (C-07), and the most. */
 export const DEFAULT_MAX_PARALLEL = 3
@@ -37,7 +37,7 @@ export function createScheduler(options: {
   now?: () => number
 }) {
   let ceiling = options.ceiling ?? DEFAULT_MAX_PARALLEL
-  const freeMemory = options.freeMemory ?? freemem
+  const freeMemory = options.freeMemory ?? availableMemory
   const memoryFloor = options.memoryFloor ?? MEMORY_FLOOR_BYTES
   const now = options.now ?? Date.now
   const running = new Set<string>()

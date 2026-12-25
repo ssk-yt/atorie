@@ -139,6 +139,10 @@ jobs:
         if: matrix.name == 'mac'
         shell: bash
         run: |
+          # What the scheduler takes for the Mac's free memory, asked of a real one.
+          bun test packages/threads/tests/memory.test.ts
+          echo "available: $(sysctl -n kern.memorystatus_level)% of $(sysctl -n hw.memsize) bytes;" \
+            "empty: $(bun -e 'console.log(require("node:os").freemem())') bytes"
           mkdir -p "$RUNNER_TEMP/app"
           tar -xzf out/Atorie.app.tar.gz -C "$RUNNER_TEMP/app"
           app="$RUNNER_TEMP/app/Atorie.app"
