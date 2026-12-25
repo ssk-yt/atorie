@@ -40,12 +40,17 @@ export function takenBack(threadId: string): Promise<void> {
 export function noteSent(threadId: string, sent: SentMessage): void {
   const earlier = sentMessages.get(threadId)
   sentMessages.set(threadId, sent)
+  live.starting.set(threadId, 0)
   void (async () => {
     const runId = await sent.accepted
     if (runId) {
       sent.runId = runId
       sent.acceptedAt = Date.now()
+      // Unless it has started already, or was taken back.
+      if (sentMessages.get(threadId) === sent && live.starting.has(threadId))
+        live.starting.set(threadId, sent.acceptedAt)
     } else if (sentMessages.get(threadId) === sent) {
+      live.starting.delete(threadId)
       sentMessages.delete(threadId)
       // Refused while the one before it runs: that one can still be taken back.
       if (earlier?.runId && live.runs.get(threadId)?.runId === earlier.runId)
@@ -56,7 +61,9 @@ export function noteSent(threadId: string, sent: SentMessage): void {
 
 /** The run ended, or left this machine: undoing it is the window's own undo from here (05 §6). */
 export function forgetSent(threadId: string, runId: string | undefined): void {
-  if (runId && sentMessages.get(threadId)?.runId === runId) sentMessages.delete(threadId)
+  if (!runId || sentMessages.get(threadId)?.runId !== runId) return
+  sentMessages.delete(threadId)
+  live.starting.delete(threadId)
 }
 
 const acceptedSchema = v.object({ runId: v.string() })

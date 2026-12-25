@@ -26,6 +26,11 @@ export const live = reactive({
    * seconds later, and until then it shows from here, so sending never looks lost.
    */
   sending: new Map<string, MockLine>(),
+  /**
+   * Threads a message was sent in from here whose run has not started: when the Companion took it
+   * (ms), or 0 until it has. The agent's CLI may take seconds to come up.
+   */
+  starting: new Map<string, number>(),
   /** Runs of messages being taken back (`takeback.ts`): nothing of them shows while they stop. */
   hiddenRuns: new Set<string>(),
   /** Permission boxes open on this machine, oldest first, by thread (05 §4.7). */
@@ -35,6 +40,13 @@ export const live = reactive({
   /** The last event of each document this tab saw, to subscribe again from (03 §2.4 `since`). */
   cursors: new Map<string, number>()
 })
+
+/** The Companion was lost, and with it whatever it said was going on. */
+export function forgetGoing(): void {
+  live.runs.clear()
+  live.permissions.clear()
+  live.starting.clear()
+}
 
 /** A tool call waiting for the person: what it is, and when it is denied on its own. */
 export interface LivePermission {

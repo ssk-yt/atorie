@@ -20,6 +20,7 @@ export async function interruptLive(thread: MockThread) {
  */
 export async function interruptAllLive(): Promise<number> {
   holdAllWaiting()
+  live.starting.clear()
   const client = await companion()
   if (!client) return 0
   const answer = v.safeParse(

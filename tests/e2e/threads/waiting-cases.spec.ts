@@ -200,3 +200,36 @@ test('the line goes on with the thread’s window closed, and behind another doc
   await expect(replies()).toHaveText([/A です/, /B です/])
   await expect(conversation().filter({ hasText: 'B です' })).toHaveCount(2)
 })
+
+test('the conversation says the agent goes on, from sending until its reply is over', async () => {
+  test.setTimeout(60_000)
+  await newThread()
+  await composer().fill('ゆっくり作業して')
+  // The longest the window, its stop button up, said nothing of what goes on.
+  await page().evaluate(() => {
+    const window = document.querySelector<HTMLElement>('[data-thread-window][data-focused]')
+    if (!window) throw new Error('No thread window')
+    let quietSince: number | null = null
+    let longest = 0
+    const look = () => {
+      const says = window.querySelector(
+        '[data-test-id="thread-progress"], [data-test-id="thread-reply-pending"]'
+      )
+      const going = window.querySelector('[aria-label="止める"]')
+      if (going && !says) {
+        quietSince ??= performance.now()
+        longest = Math.max(longest, performance.now() - quietSince)
+      } else quietSince = null
+      window.dataset.longestQuiet = String(Math.round(longest))
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await composer().press('Enter')
+  await expect(threadWindow()).toContainText('get_selection')
+  await expect(threadWindow().getByTestId('thread-progress')).toHaveText('作業中')
+  await expect(threadWindow()).toContainText('ゆっくり終わりました。', { timeout: 15_000 })
+  await expect(row()).toContainText('完了')
+  await expect(threadWindow().getByTestId('thread-progress')).toBeHidden()
+  expect(Number(await threadWindow().getAttribute('data-longest-quiet'))).toBeLessThan(500)
+})

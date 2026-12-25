@@ -50,7 +50,7 @@ import { followScheduler, setRunning } from './scheduler'
 import { acceptedRun, takenBack } from './sent'
 import { shareThreads } from './sharing'
 import { shownLines } from './shown'
-import { live } from './state'
+import { forgetGoing, live } from './state'
 import { awaitStep, forgetStep, whenInStep } from './step'
 import { unsentThreads } from './unsent'
 import { versionBeforeSending } from './versions'
@@ -317,8 +317,7 @@ function wire(client: CompanionClient) {
   followModels(client)
   void loadSkills(client)
   if (!again) return
-  live.runs.clear()
-  live.permissions.clear()
+  forgetGoing()
   setRunning(0)
   refresh()
   // What came while it was away: the Companion sends the events after the last one seen.

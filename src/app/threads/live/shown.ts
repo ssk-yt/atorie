@@ -43,6 +43,10 @@ export function shownLines(
     if (duration !== undefined) line.elapsed = seconds(duration)
   }
   const compacting = record.state === 'active' && record.stateReason === COMPACTING
+  // It failed before its run began, as when its CLI would not start: no run of it will be heard.
+  const taken = live.starting.get(record.id)
+  if (taken && record.state === 'error' && Date.parse(record.updatedAt) >= taken)
+    live.starting.delete(record.id)
   let next: MockLine | null = null
   const sending = live.sending.get(record.id)
   if (sending) {

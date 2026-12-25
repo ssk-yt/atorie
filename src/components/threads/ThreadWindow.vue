@@ -10,6 +10,7 @@ import { chooseThreadAgent, waitsForFirstMessage } from '@/app/threads/live/agen
 import { composerStandIn } from '@/app/threads/live/availability'
 import { placeWindow } from '@/app/threads/live/hints'
 import { BROWSER_INSTALL } from '@/app/threads/live/labels'
+import { threadProgress } from '@/app/threads/live/progress'
 import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import {
@@ -88,6 +89,7 @@ const anchorLabel = computed(() => {
 })
 /** A monogram in the agent's colour: calmer than an icon, and tells agents apart at a glance. */
 const shownLines = computed(() => thread.lines)
+const progress = computed(() => threadProgress(thread))
 
 /** How close to the end the conversation counts as read to the end, so it keeps following. */
 const NEAR_END_PX = 80
@@ -117,7 +119,13 @@ onMounted(() => {
 // A new line (one just sent, or a reply arriving) scrolls into view; a reply growing, as one
 // another machine runs streams in, is followed while the person reads at the end.
 watch(
-  () => [thread.lines.length, thread.lines.at(-1)?.text?.length ?? 0] as const,
+  () =>
+    [
+      thread.lines.length,
+      thread.lines.at(-1)?.text?.length ?? 0,
+      thread.lines.at(-1)?.tools?.length ?? 0,
+      progress.value?.text
+    ] as const,
   async ([now], [before]) => {
     const added = now > before
     if (!added && !atEnd) return
@@ -443,6 +451,17 @@ function undockAndOpen() {
             />
           </div>
         </div>
+        <!-- Under the lines, past the avatars: the reply is not over, though nothing is moving -->
+        <p
+          v-if="progress"
+          role="status"
+          class="flex items-center gap-1.5 ps-7 text-muted"
+          data-test-id="thread-progress"
+        >
+          <icon-lucide-clock v-if="progress.waits" class="size-3.5" aria-hidden="true" />
+          <icon-lucide-loader-circle v-else class="size-3.5 animate-spin" aria-hidden="true" />
+          {{ progress.text }}
+        </p>
       </div>
 
       <div

@@ -164,6 +164,7 @@ export function listen(client: CompanionClient, refresh: () => void) {
     })
     if ((started.peer ?? PEER_ID) === PEER_ID) streamedRuns.add(at.runId)
     localRuns.add(at.threadId)
+    live.starting.delete(at.threadId)
     showRun(at.threadId, at.runId)
     publish(at.documentId, { type: 'run', threadId: at.threadId, runId: at.runId })
     refresh()
@@ -263,6 +264,7 @@ export function listen(client: CompanionClient, refresh: () => void) {
     const lost = v.safeParse(lockLostSchema, params)
     if (!lost.success) return
     sentMessages.delete(lost.output.threadId)
+    live.starting.delete(lost.output.threadId)
     const threads = room(lost.output.documentId)
     if (!threads) return
     const title = threads.thread(lost.output.threadId)?.title ?? 'スレッド'

@@ -112,6 +112,7 @@ async function takeOut(threadId: string, sent: SentMessage): Promise<void> {
 function takeBack(thread: MockThread, sent: SentMessage) {
   const threadId = thread.id
   sentMessages.delete(threadId)
+  live.starting.delete(threadId)
   holdWaiting(threadId)
   sent.abort.abort()
   if (sent.runId) live.hiddenRuns.add(sent.runId)
