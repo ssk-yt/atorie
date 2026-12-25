@@ -29,6 +29,7 @@ import {
 
 import { isCloudDocument, threadsAllowedIn, threadsRunIn } from './access'
 import { keepConfig, showAgents } from './agents'
+import { agentsNowOrAhead, followAgentsAhead, NEW_AGENT } from './agents-ahead'
 import { whenBlobsChange } from './blobs'
 import { toolName } from './display'
 import { inFront, threadsDocumentStore } from './documents'
@@ -68,9 +69,6 @@ function replaceItems<T>(list: T[], items: readonly T[]) {
 /** How large a context the ring assumes before a run has said. */
 const DEFAULT_CONTEXT_WINDOW = 200_000
 
-/** What an agent runs with before the document's agents are known. */
-const NEW_AGENT = { runtime: 'claude', model: 'opus', effort: 'medium', mode: 'auto' } as const
-
 /**
  * The CLI, model, effort and mode a thread's next message runs with (05 §5.5): what its composer chose,
  * else what the thread ran with, else its agent's.
@@ -85,7 +83,7 @@ export function liveSession(thread: MockThread): {
   // Read first, so a view of this follows the thread's agent as it is chosen (`handover.ts`).
   const { name } = thread.agent
   const record = room?.thread(thread.id) ?? null
-  const agents = room?.agents() ?? []
+  const agents = agentsNowOrAhead(room?.agents())
   const agent =
     agents.find((candidate) => candidate.id === record?.agent) ??
     agents.find((candidate) => candidate.name === name)
@@ -367,6 +365,7 @@ export function useLiveThreads() {
   following = true
   effectScope(true).run(() => {
     const storeRef = useActiveEditorStoreRef()
+    followAgentsAhead(storeRef)
     // Again when the tab's document moves, as from Cloud to a file: its threads may be another's.
     watch(
       () => {

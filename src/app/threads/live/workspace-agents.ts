@@ -48,12 +48,17 @@ function sourceOf(key: string) {
   }
 }
 
-/** Keeps a workspace's agents as Cloud gave them, telling the rooms that show them. */
-function keep(state: WorkspaceAgentsState): SharedAgents {
-  const agents = state.agents.flatMap((value) => {
+/** The agents Cloud gave, without those this version cannot read. */
+export function readableAgents(state: WorkspaceAgentsState): AgentDef[] {
+  return state.agents.flatMap((value) => {
     const parsed = v.safeParse(agentDefSchema, value)
     return parsed.success ? [parsed.output] : []
   })
+}
+
+/** Keeps a workspace's agents as Cloud gave them, telling the rooms that show them. */
+function keep(state: WorkspaceAgentsState): SharedAgents {
+  const agents = readableAgents(state)
   const kept = {
     ref: state.ref,
     agents,
