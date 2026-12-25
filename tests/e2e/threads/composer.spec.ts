@@ -67,3 +67,33 @@ test('a long message stays at its end, its words under its caret, as Japanese is
   expect(next.area.top).toBeGreaterThan(area.top)
   expect(next.drawn.top).toBeCloseTo(next.area.top, 0)
 })
+
+test('the Enter that confirms Japanese on a Mac sends nothing; the next one does', async () => {
+  const { page } = editor
+  await composer().fill('はい')
+  // WebKit sends it after the composition ended: only its key code (229) tells it apart.
+  const enter = (keyCode: number) =>
+    composer().evaluate(
+      (area, code) =>
+        area.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            keyCode: code,
+            bubbles: true,
+            cancelable: true
+          })
+        ),
+      keyCode
+    )
+  await enter(229)
+  await expect(composer()).toHaveValue('はい')
+  await expect(
+    page.locator('[data-thread-window][data-focused] [class*="group/line"]')
+  ).toHaveCount(0)
+  await enter(13)
+  await expect(composer()).toHaveValue('')
+  await expect(page.locator('[data-thread-window][data-focused]')).toContainText(
+    '受け取りました: はい'
+  )
+})

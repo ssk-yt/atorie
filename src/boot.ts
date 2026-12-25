@@ -13,6 +13,7 @@ import { preloadCanvasKit } from '@/app/editor/canvas/canvaskit'
 import { preloadFonts } from '@/app/editor/fonts'
 import { registerInterfaceFont } from '@/app/editor/fonts/interface'
 import { reportErrorAction } from '@/app/reports/state'
+import { keepInputMethodKeys } from '@/app/shell/keyboard/input-method'
 import { announceViteReloads } from '@/app/shell/reload/vite'
 import { observeBootErrors } from '@/app/shell/support/boot'
 import { reportBootFailure } from '@/app/shell/support/gate'
@@ -29,6 +30,7 @@ import router from './router'
  * evaluates the app bundle and can still show the gate's guidance.
  */
 export async function boot(): Promise<void> {
+  keepInputMethodKeys()
   registerInterfaceFont()
   if (IS_TAURI) {
     installNativeFigArchives()
