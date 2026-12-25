@@ -55,6 +55,11 @@
         "feature": "document"
       },
       {
+        "id": "export-document-fig",
+        "label": "Export as .fig…",
+        "feature": "document"
+      },
+      {
         "id": "save-version",
         "label": "Save to Version History…",
         "accelerator": "CmdOrCtrl+Alt+S",
