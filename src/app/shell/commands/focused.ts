@@ -15,6 +15,14 @@ const TEXT_FIELD_EDITS: Partial<Record<EditorCommandId, 'selectAll' | 'undo' | '
   'edit.redo': 'redo'
 }
 
+/**
+ * Whether a focused text field may carry the command out though the canvas cannot, as Select All
+ * on an empty page. A native menu item that is off also takes its key from the field.
+ */
+export function editsTextFields(id: EditorCommandId): boolean {
+  return Object.hasOwn(TEXT_FIELD_EDITS, id)
+}
+
 /** The `beforeinput` types a field's own history answers, as CodeMirror's `history()` does. */
 const HISTORY_INPUT_TYPES = { undo: 'historyUndo', redo: 'historyRedo' } as const
 

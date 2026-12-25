@@ -11,7 +11,7 @@ import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 import { createPlaceMenuActions } from '@/app/document/io/place'
 import { useEditorStore } from '@/app/editor/active-store'
 import { clearRecentFiles, forgetRecentFile, recentLocalFileAt } from '@/app/recent-files'
-import { runFocusedCommand } from '@/app/shell/commands/focused'
+import { editsTextFields, runFocusedCommand } from '@/app/shell/commands/focused'
 import { createSharedEditorMenuActions } from '@/app/shell/menu/actions/editor'
 import { createSelectionMenuActions } from '@/app/shell/menu/actions/selection'
 import { createTabMenuActions } from '@/app/shell/menu/actions/tabs'
@@ -39,13 +39,14 @@ const COMMAND_MENU_IDS = new Set<EditorCommandId>(
 
 /**
  * Greys out the desktop menu's command items while their command is unavailable, such as Group
- * with nothing selected, as the browser menu does. Item ids are their command ids.
+ * with nothing selected, as the browser menu does. Item ids are their command ids. Those a text
+ * field also answers, such as Select All, stay on.
  */
 function watchNativeMenuDisabled(commands: Record<EditorCommandId, EditorCommand>) {
   // A joined key, so the watcher fires when the set changes rather than on every recompute.
   const disabled = computed(() =>
     [...COMMAND_MENU_IDS]
-      .filter((id) => !commands[id].enabled.value)
+      .filter((id) => !commands[id].enabled.value && !editsTextFields(id))
       .sort()
       .join('\n')
   )
