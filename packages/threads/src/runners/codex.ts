@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os'
 
 import { BROWSER_PREFIX, BROWSER_SERVER, UNUSED_BROWSER_TOOLS } from '#threads/browser/browsers'
+import { output } from '#threads/clis/find'
 import { cliStart } from '#threads/clis/start'
 import type { WSLCLI } from '#threads/clis/wsl'
 import type { ModelOption } from '#threads/protocol/schema'
@@ -39,10 +40,12 @@ const FEATURES_OFF = [
   'browser_use_external',
   'computer_use',
   'in_app_browser',
-  'tool_suggest',
-  // It opens any picture on the computer, without asking.
-  'view_image'
+  'tool_suggest'
 ]
+/** The features that must be turned off by name: Codex refusing to start is better than a shell. */
+const NEVER_ON = new Set(['shell_tool', 'unified_exec'])
+/** It opens any picture on the computer, without asking. */
+const PICTURES = 'view_image'
 /** The efforts the composer offers; Codex's others have the agent hand work to more of itself. */
 const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 /** An OpenPencil tool may wait on another thread, or on the person. */
@@ -137,6 +140,25 @@ const WINDOWS = new Map([
   [300, '5h'],
   [10_080, '7d']
 ])
+
+/**
+ * How a thread's Codex goes without those, from what its `features list` printed: Codex ends at
+ * once on a feature it does not know, and which it knows differs by version. One from before
+ * `view_image` could be turned off (0.146) offers it only where there are files to work on, so it
+ * is given no such place; the MCP servers are reached all the same.
+ */
+export function codexLimitsFor(printed: string | null): { args: string[]; noFiles: boolean } {
+  const known = new Set((printed ?? '').split('\n').map((line) => line.split(/\s/, 1)[0]))
+  // It could not say: as for the newest.
+  const all = !known.has('shell_tool')
+  const off = [...FEATURES_OFF, PICTURES].filter(
+    (feature) => all || known.has(feature) || NEVER_ON.has(feature)
+  )
+  return {
+    args: off.flatMap((feature) => ['--disable', feature]),
+    noFiles: !off.includes(PICTURES)
+  }
+}
 
 /** The usage limits a `rateLimits` snapshot holds. */
 export function codexLimits(params: unknown): RateLimitReport[] {
@@ -364,22 +386,17 @@ async function codexDriver(
     return { action: 'decline', content: null, _meta: null }
   }
 
-  const rpc = startChildRPC(
-    cliStart(
-      'codex',
-      ['app-server', ...FEATURES_OFF.flatMap((feature) => ['--disable', feature])],
-      { executable, wsl: options.wsl, cwd: options.cwd }
-    ),
-    {
-      notified: (method, params) => heard[method]?.(params),
-      async asked(method, params) {
-        if (method === 'mcpServer/elicitation/request') return approve(params)
-        if (method.endsWith('/requestApproval')) return { decision: 'decline' }
-        if (method === 'item/tool/requestUserInput') return { answers: {} }
-        throw new Error(`${method} is not available in a thread`)
-      }
+  const at = { executable, wsl: options.wsl, cwd: options.cwd }
+  const limits = codexLimitsFor(await output(cliStart('codex', ['features', 'list'], at)))
+  const rpc = startChildRPC(cliStart('codex', ['app-server', ...limits.args], at), {
+    notified: (method, params) => heard[method]?.(params),
+    async asked(method, params) {
+      if (method === 'mcpServer/elicitation/request') return approve(params)
+      if (method.endsWith('/requestApproval')) return { decision: 'decline' }
+      if (method === 'item/tool/requestUserInput') return { answers: {} }
+      throw new Error(`${method} is not available in a thread`)
     }
-  )
+  })
   const ended = async () => {
     const why = await rpc.ended
     stop.abort()
@@ -401,6 +418,7 @@ async function codexDriver(
       approvalPolicy: 'untrusted',
       approvalsReviewer: 'user',
       sandbox: 'read-only',
+      ...(limits.noFiles && { environments: [] }),
       developerInstructions: instructionsWithSkills(options),
       config: {
         web_search: 'disabled',
@@ -415,8 +433,8 @@ async function codexDriver(
   }
   void (async () => {
     // An API key has no such limits.
-    const limits = await rpc.request('account/rateLimits/read').catch(() => null)
-    for (const report of codexLimits(limits)) options.events.rateLimit(report)
+    const spent = await rpc.request('account/rateLimits/read').catch(() => null)
+    for (const report of codexLimits(spent)) options.events.rateLimit(report)
   })()
 
   return {

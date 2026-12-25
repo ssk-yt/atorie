@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { RunSettings } from '#threads/protocol/schema'
 import { agyModelsIn, agyRunner, agyTool } from '#threads/runners/agy'
 import { asWritten } from '#threads/runners/cli-session'
-import { codexLimits, codexRunner } from '#threads/runners/codex'
+import { codexLimits, codexLimitsFor, codexRunner } from '#threads/runners/codex'
 import { conversationText } from '#threads/runners/history'
 import type { ThreadServiceOptions } from '#threads/threads/service'
 
@@ -224,4 +224,32 @@ test('the history leaves out what came before a summary, and shortens long resul
   expect(text).not.toContain('before')
   expect(text).toStartWith('Person: summary\n\nPerson: [image]\n\nResult: xxx')
   expect(text.length).toBeLessThan(1000)
+})
+
+describe('what a thread’s Codex goes without', () => {
+  const list = (...names: string[]) => names.map((name) => `${name}   stable   true`).join('\n')
+
+  test('names only the features this version knows, which it would not start with otherwise', () => {
+    const { args, noFiles } = codexLimitsFor(
+      list('shell_tool', 'unified_exec', 'hooks', 'view_image', 'new_thing')
+    )
+    expect(args.filter((arg) => arg !== '--disable')).toEqual([
+      'shell_tool',
+      'unified_exec',
+      'hooks',
+      'view_image'
+    ])
+    expect(noFiles).toBe(false)
+  })
+
+  test('one that cannot turn its picture tool off (0.146) gets no files to open', () => {
+    const { args, noFiles } = codexLimitsFor(list('shell_tool', 'unified_exec', 'hooks'))
+    expect(args).not.toContain('view_image')
+    expect(noFiles).toBe(true)
+  })
+
+  test('never leaves a shell on: an unknown name stops Codex instead', () => {
+    expect(codexLimitsFor(list('shell_tool', 'hooks')).args).toContain('unified_exec')
+    expect(codexLimitsFor(null).args).toContain('view_image')
+  })
 })

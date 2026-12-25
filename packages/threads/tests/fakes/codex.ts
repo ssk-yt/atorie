@@ -5,6 +5,11 @@ import { serve, textOf } from './rpc'
  * Stands in for `codex app-server`: it says what it was sent, asks before the one tool it calls
  * when a message says "tool", and takes the steering that follows a refusal.
  */
+if (process.argv.includes('features')) {
+  process.stdout.write('shell_tool  stable  true\nview_image  stable  true\n')
+  process.exit(0)
+}
+
 const turn = { id: 'turn-1', status: 'completed' }
 let model: unknown = null
 const steered = Promise.withResolvers<string>()
