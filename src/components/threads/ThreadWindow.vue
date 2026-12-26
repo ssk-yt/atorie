@@ -2,6 +2,8 @@
 import { useNow } from '@vueuse/core'
 import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
 
+import { vTestId } from '@open-pencil/vue/testing'
+
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
@@ -10,7 +12,7 @@ import { chooseThreadAgent, waitsForFirstMessage } from '@/app/threads/live/agen
 import { composerStandIn } from '@/app/threads/live/availability'
 import { placeWindow } from '@/app/threads/live/hints'
 import { BROWSER_INSTALL } from '@/app/threads/live/labels'
-import { threadProgress } from '@/app/threads/live/progress'
+import { elapsedLabel, isEmptyReply, threadProgress } from '@/app/threads/live/progress'
 import { respondLive } from '@/app/threads/live/session'
 import { archiveWithUndo } from '@/app/threads/mock/archive'
 import {
@@ -88,7 +90,8 @@ const anchorLabel = computed(() => {
   return thread.anchor?.subject ?? '文書全体'
 })
 /** A monogram in the agent's colour: calmer than an icon, and tells agents apart at a glance. */
-const shownLines = computed(() => thread.lines)
+/** A reply with nothing in it yet is said above the composer, not drawn as an empty line. */
+const shownLines = computed(() => thread.lines.filter((line) => !isEmptyReply(line)))
 const progress = computed(() => threadProgress(thread))
 
 /** How close to the end the conversation counts as read to the end, so it keeps following. */
@@ -407,16 +410,6 @@ function undockAndOpen() {
               >
               <RelatedThreadChip :thread-id="line.fromThread" :from-id="thread.id" compact />
             </div>
-            <!-- A reply on its way that has nothing to show yet: the agent is starting or thinking -->
-            <p
-              v-if="
-                line.role === 'assistant' && line.streaming && !line.text && !line.tools?.length
-              "
-              class="flex items-center gap-1.5 text-muted"
-              data-test-id="thread-reply-pending"
-            >
-              <icon-lucide-loader-circle class="size-3.5 animate-spin" aria-hidden="true" />考え中
-            </p>
             <!-- A reply is Markdown, rendered as it streams, as the built-in chat renders it -->
             <ChatMarkdown
               v-if="line.role === 'assistant' && line.text"
@@ -451,17 +444,27 @@ function undockAndOpen() {
             />
           </div>
         </div>
-        <!-- Under the lines, past the avatars: the reply is not over, though nothing is moving -->
-        <p
-          v-if="progress"
-          role="status"
-          class="flex items-center gap-1.5 ps-7 text-muted"
-          data-test-id="thread-progress"
-        >
-          <icon-lucide-clock v-if="progress.waits" class="size-3.5" aria-hidden="true" />
-          <icon-lucide-loader-circle v-else class="size-3.5 animate-spin" aria-hidden="true" />
-          {{ progress.text }}
-        </p>
+      </div>
+
+      <!-- Always in sight, wherever the conversation is scrolled: whether the agent is at work -->
+      <div
+        v-if="progress"
+        class="flex items-center gap-1.5 border-t px-3 py-1.5"
+        :class="
+          progress.waits ? 'border-border text-muted' : 'border-accent/40 bg-accent/10 text-surface'
+        "
+        v-test-id="progress.thinks ? 'thread-reply-pending' : 'thread-progress'"
+      >
+        <icon-lucide-clock v-if="progress.waits" class="size-3.5 shrink-0" aria-hidden="true" />
+        <icon-lucide-loader-circle
+          v-else
+          class="size-3.5 shrink-0 animate-spin text-primary"
+          aria-hidden="true"
+        />
+        <span role="status">{{ progress.text }}</span>
+        <span v-if="progress.since" class="ms-auto text-2xs text-muted tabular-nums">{{
+          elapsedLabel(now.getTime() - progress.since)
+        }}</span>
       </div>
 
       <div

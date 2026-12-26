@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
-import { threadProgress } from '@/app/threads/live/progress'
+import { elapsedLabel, threadProgress } from '@/app/threads/live/progress'
 import { forgetSent, noteSent, sentMessages, type SentMessage } from '@/app/threads/live/sent'
 import { shownLines } from '@/app/threads/live/shown'
 import { live } from '@/app/threads/live/state'
@@ -44,6 +44,7 @@ function sent(accepted: Promise<string | null>): SentMessage {
 
 afterEach(() => {
   live.starting.clear()
+  live.runs.clear()
   sentMessages.clear()
 })
 
@@ -100,9 +101,20 @@ describe('what the end of a conversation says (05 §5.6)', () => {
     expect(threadProgress(thread({ state: 'complete', lines: [mine] }))).toBeNull()
   })
 
-  test('nothing where the conversation says it already', () => {
+  test('that the agent thinks, while its reply is empty, and for how long', () => {
+    live.runs.set(ID, { runId: 'r_00000001', text: '', tools: [], startedAt: 1_000 })
+    const lines = [mine, reply({ text: '' })]
+    expect(threadProgress(thread({ state: 'active', lines }))).toEqual({
+      text: '考え中',
+      waits: false,
+      thinks: true,
+      since: 1_000
+    })
+    expect([7_900, 754_000, -5].map(elapsedLabel)).toEqual(['0:07', '12:34', '0:00'])
+  })
+
+  test('nothing where something else says it', () => {
     const active = (line: MockLine) => thread({ state: 'active', lines: [mine, line] })
-    expect(threadProgress(active(reply({ text: '' })))).toBeNull()
     expect(threadProgress(active({ role: 'system', author: '', compaction: 'running' }))).toBeNull()
     expect(
       threadProgress(thread({ state: 'awaitingInput', lines: [mine, reply({ text: 'a' })] }))

@@ -227,7 +227,7 @@ test('the conversation says the agent goes on, from sending until its reply is o
   })
   await composer().press('Enter')
   await expect(threadWindow()).toContainText('get_selection')
-  await expect(threadWindow().getByTestId('thread-progress')).toHaveText('作業中')
+  await expect(threadWindow().getByTestId('thread-progress')).toHaveText(/作業中\s*0:0\d/)
   await expect(threadWindow()).toContainText('ゆっくり終わりました。', { timeout: 15_000 })
   await expect(row()).toContainText('完了')
   await expect(threadWindow().getByTestId('thread-progress')).toBeHidden()
