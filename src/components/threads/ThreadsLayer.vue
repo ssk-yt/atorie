@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isEqual, omit } from 'es-toolkit'
 import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
@@ -245,29 +246,45 @@ function onShownPage(thread: MockThread): boolean {
   return !thread.pageId || thread.pageId === store.state.currentPageId
 }
 
-const windows = computed(() =>
-  [...mockUI.openWindows]
+interface FloatingWindow {
+  id: string
+  /** The thread as the window was placed; `threadOf` has it as it is now. */
+  placed: MockThread
+  left: number
+  top: number
+  place: Vector
+  nodeId: string | null
+  fromX: number
+  fromY: number
+}
+
+function floatingWindow(thread: MockThread): FloatingWindow {
+  const offset = mockUI.offsets.get(thread.id) ?? { dx: 24, dy: 0 }
+  // Without a layer or a pin, the offset is the window's own place on the canvas.
+  const base = windowBase(thread)
+  const place = { x: base.x + offset.dx, y: base.y + offset.dy }
+  const at = toLayer(place.x, place.y)
+  // Where it opens from, relative to its own corner: the badge, or the comment pin.
+  const from = toLayer(base.x, base.y)
+  const [fromX, fromY] = [from.left - at.left, from.top - at.top]
+  const nodeId = windowGroup(thread)?.nodeId ?? null
+  return { id: thread.id, placed: thread, ...at, place, nodeId, fromX, fromY }
+}
+
+/**
+ * Where the open windows stand, without what they show: the same list while none of them moves.
+ * The group that draws them measures every window whenever the list changes, and threads change
+ * with each piece of a reply: holding the threads here froze the page while a long one streamed.
+ */
+const windows = computed<FloatingWindow[]>((previous) => {
+  const next = [...mockUI.openWindows]
     .map((id) => threadById(id))
-    .filter((thread): thread is NonNullable<typeof thread> => !!thread && onShownPage(thread))
-    .map((thread) => {
-      const group = windowGroup(thread)
-      const offset = mockUI.offsets.get(thread.id) ?? { dx: 24, dy: 0 }
-      // Without a layer or a pin, the offset is the window's own place on the canvas.
-      const base = windowBase(thread)
-      const place = { x: base.x + offset.dx, y: base.y + offset.dy }
-      const at = toLayer(place.x, place.y)
-      // Where it opens from, relative to its own corner: the badge, or the comment pin.
-      const from = toLayer(base.x, base.y)
-      return {
-        thread,
-        ...at,
-        place,
-        nodeId: group?.nodeId ?? null,
-        fromX: from.left - at.left,
-        fromY: from.top - at.top
-      }
-    })
-)
+    .filter((thread): thread is MockThread => !!thread && onShownPage(thread))
+    .map(floatingWindow)
+  const where = (list: FloatingWindow[]) => list.map((w) => omit(w, ['placed']))
+  return previous && isEqual(where(previous), where(next)) ? previous : next
+})
+const threadOf = (w: FloatingWindow) => threadById(w.id) ?? w.placed
 
 // A tab dragged out of the dock opens floating where it was dropped.
 watch(
@@ -312,7 +329,7 @@ watch(
     if (!id) return
     mockUI.reveal = null
     await nextTick()
-    const picked = folded.value ? windows.value.find((w) => w.thread.id === id) : undefined
+    const picked = folded.value ? windows.value.find((w) => w.id === id) : undefined
     if (picked) return unfold(id, picked.place)
     const element = windowElements.get(id)
     if (!element || !canvasEl) return
@@ -526,41 +543,46 @@ function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
       <TransitionGroup v-if="!isMobile" :css="false" @enter="onWindowEnter" @leave="onWindowLeave">
         <div
           v-for="w in windows"
-          :key="w.thread.id"
+          :key="w.id"
           class="pointer-events-none absolute"
           :data-from-x="w.fromX"
           :data-from-y="w.fromY"
-          :style="{ left: `${w.left}px`, top: `${w.top}px`, zIndex: zIndexOf(w.thread.id) }"
+          :style="{ left: `${w.left}px`, top: `${w.top}px`, zIndex: zIndexOf(w.id) }"
         >
           <!-- Window and tag swap in place, so the one going away never lags behind the canvas -->
           <Transition :css="false" @enter="onFoldEnter" @leave="onFoldLeave">
-            <Tip v-if="folded" :label="`${w.thread.title} を開く`"
+            <Tip v-if="folded" :label="`${threadOf(w).title} を開く`"
               ><button
                 type="button"
                 data-fold-tag
                 class="pointer-events-auto absolute top-0 inset-s-0 flex w-max max-w-56 origin-top-left touch-none items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 ps-0.5 pe-2 text-2xs text-surface shadow-lg select-none hover:bg-hover"
                 data-canvas-obstacle
                 @pointerdown.stop="
-                  (e: PointerEvent) => startDrag(e, w.thread.id, () => unfold(w.thread.id, w.place))
+                  (e: PointerEvent) => startDrag(e, w.id, () => unfold(w.id, w.place))
                 "
-                @click="(e: MouseEvent) => e.detail === 0 && unfold(w.thread.id, w.place)"
+                @click="(e: MouseEvent) => e.detail === 0 && unfold(w.id, w.place)"
               >
-                <Avatar :name="w.thread.agent.name" :color="w.thread.agent.color" ai size="sm" />
-                <span class="truncate">{{ w.thread.title }}</span>
-                <StateMark :state="w.thread.state" /></button
+                <Avatar
+                  :name="threadOf(w).agent.name"
+                  :color="threadOf(w).agent.color"
+                  ai
+                  size="sm"
+                />
+                <span class="truncate">{{ threadOf(w).title }}</span>
+                <StateMark :state="threadOf(w).state" /></button
             ></Tip>
             <ThreadWindow
               v-else
-              :ref="(target) => keepWindowElement(w.thread.id, target)"
-              :data-thread-window="w.thread.id"
-              :thread="w.thread"
-              :focused="mockUI.focused === w.thread.id"
+              :ref="(target) => keepWindowElement(w.id, target)"
+              :data-thread-window="w.id"
+              :thread="threadOf(w)"
+              :focused="mockUI.focused === w.id"
               class="pointer-events-auto absolute top-0 inset-s-0 origin-top-left"
               @wheel="keepWheel"
               :style="{ transform: overlayScale(placement.zoom) }"
               data-canvas-obstacle
-              @focus-window="focusWindow(w.thread.id, w.nodeId)"
-              @drag-start="(e: PointerEvent) => startDrag(e, w.thread.id)"
+              @focus-window="focusWindow(w.id, w.nodeId)"
+              @drag-start="(e: PointerEvent) => startDrag(e, w.id)"
             />
           </Transition>
         </div>

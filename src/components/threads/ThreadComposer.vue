@@ -52,6 +52,8 @@ const {
   locked = false,
   compact = false
 } = defineProps<{ thread: MockThread; locked?: boolean; compact?: boolean }>()
+/** A message joined the conversation now, rather than the line behind a run. */
+const emit = defineEmits<{ sent: [] }>()
 
 /** A menu of what the next message runs with is open. */
 const menuOpen = ref(false)
@@ -226,6 +228,7 @@ function submit(now = false) {
     refuseAsLocked(thread.id)
     return
   }
+  if (!waits.value) emit('sent')
   if (threadsLive) sendOrWait(store, thread, { author: myName.value, layers: layers.value, now })
   else send(thread, 'sskyt', layers.value)
 }

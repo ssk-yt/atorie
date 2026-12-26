@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNow } from '@vueuse/core'
-import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 
 import { vTestId } from '@open-pencil/vue/testing'
 
@@ -26,6 +26,7 @@ import {
   undockThread
 } from '@/app/threads/mock/store'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
+import { useScrollFollowing } from '@/components/chat/transcript/useScrollFollowing'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
@@ -94,48 +95,16 @@ const anchorLabel = computed(() => {
 const shownLines = computed(() => thread.lines.filter((line) => !isEmptyReply(line)))
 const progress = computed(() => threadProgress(thread))
 
-/** How close to the end the conversation counts as read to the end, so it keeps following. */
-const NEAR_END_PX = 80
-const conversation = useTemplateRef<HTMLElement>('conversation')
-/** Whether the person is at the end of the conversation, which then follows what comes. */
-let atEnd = true
-/** Until when the window's own smooth scroll is moving, whose steps say nothing of the person. */
-let ownScrollUntil = 0
-const OWN_SCROLL_MS = 600
-function noteScroll() {
-  const el = conversation.value
-  if (!el || performance.now() < ownScrollUntil) return
-  atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_END_PX
-}
-function toEnd(behavior: ScrollBehavior) {
-  const el = conversation.value
-  if (!el) return
-  ownScrollUntil = performance.now() + OWN_SCROLL_MS
-  el.scrollTo({ top: el.scrollHeight, behavior })
-}
-// The window opens at the end of the conversation.
-onMounted(() => {
-  void nextTick(() => {
-    toEnd('auto')
-  })
-})
-// A new line (one just sent, or a reply arriving) scrolls into view; a reply growing, as one
-// another machine runs streams in, is followed while the person reads at the end.
-watch(
-  () =>
-    [
-      thread.lines.length,
-      thread.lines.at(-1)?.text?.length ?? 0,
-      thread.lines.at(-1)?.tools?.length ?? 0,
-      progress.value?.text
-    ] as const,
-  async ([now], [before]) => {
-    const added = now > before
-    if (!added && !atEnd) return
-    await nextTick()
-    toEnd(added ? 'smooth' : 'auto')
-    atEnd = true
-  }
+/**
+ * The conversation follows what comes while the person is at its end, and stays where they read
+ * once they scroll up, until they are back at the end or send something.
+ */
+const conversation = ref<HTMLElement>()
+const conversationLines = ref<HTMLElement>()
+const { following, resumeFollowing } = useScrollFollowing(
+  conversation,
+  conversationLines,
+  ref(false)
 )
 
 const agentColor = (name: string) => AGENTS[name]?.color ?? thread.agent.color
@@ -150,6 +119,7 @@ let scrolledFor: object | null = null
 function flashed(el: unknown, text: string | undefined) {
   if (!(el instanceof HTMLElement) || !isFlashed(text) || scrolledFor === mockUI.flash) return
   scrolledFor = mockUI.flash
+  following.value = false
   requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
 }
 
@@ -371,77 +341,76 @@ function undockAndOpen() {
       </p>
       <div
         ref="conversation"
-        @scroll.passive="noteScroll"
-        :class="
-          docked
-            ? 'min-h-0 flex-1 flex flex-col gap-3 overflow-auto p-3 select-text'
-            : 'max-h-72 flex flex-col gap-3 overflow-auto p-3 select-text'
-        "
+        class="overflow-auto"
+        :class="docked ? 'min-h-0 flex-1' : 'max-h-72'"
+        data-test-id="thread-conversation"
       >
-        <div
-          v-for="(line, i) in shownLines"
-          :key="i"
-          :ref="(el) => flashed(el, line.text)"
-          class="group/line -mx-1.5 flex gap-2 rounded-md px-1.5 transition-colors duration-700"
-          :class="isFlashed(line.text) ? 'bg-accent/20 ring-1 ring-accent/60' : ''"
-        >
-          <CompactionMark v-if="line.compaction" :running="line.compaction === 'running'" />
-          <Avatar
-            v-else-if="line.role === 'assistant'"
-            :name="line.author"
-            :color="agentColor(line.author)"
-            ai
-          />
-          <Avatar
-            v-else-if="line.role === 'user'"
-            :name="line.author"
-            :ai="line.author in AGENTS"
-            :color="agentColor(line.author)"
-          />
-          <span v-else class="size-5 shrink-0" />
-          <div v-if="!line.compaction" class="min-w-0 flex-1 flex flex-col gap-1.5">
-            <p v-if="line.role === 'system'" class="text-2xs text-muted">
-              <MentionText :text="line.text ?? ''" />
-            </p>
-            <!-- Sent from another thread -->
-            <div v-if="line.fromThread" class="flex items-center gap-1 text-2xs text-muted">
-              <span class="flex items-center gap-1"
-                ><icon-lucide-send class="size-3" aria-hidden="true" />届いた</span
-              >
-              <RelatedThreadChip :thread-id="line.fromThread" :from-id="thread.id" compact />
+        <div ref="conversationLines" class="flex flex-col gap-3 p-3 select-text">
+          <div
+            v-for="(line, i) in shownLines"
+            :key="i"
+            :ref="(el) => flashed(el, line.text)"
+            class="group/line -mx-1.5 flex gap-2 rounded-md px-1.5 transition-colors duration-700"
+            :class="isFlashed(line.text) ? 'bg-accent/20 ring-1 ring-accent/60' : ''"
+          >
+            <CompactionMark v-if="line.compaction" :running="line.compaction === 'running'" />
+            <Avatar
+              v-else-if="line.role === 'assistant'"
+              :name="line.author"
+              :color="agentColor(line.author)"
+              ai
+            />
+            <Avatar
+              v-else-if="line.role === 'user'"
+              :name="line.author"
+              :ai="line.author in AGENTS"
+              :color="agentColor(line.author)"
+            />
+            <span v-else class="size-5 shrink-0" />
+            <div v-if="!line.compaction" class="min-w-0 flex-1 flex flex-col gap-1.5">
+              <p v-if="line.role === 'system'" class="text-2xs text-muted">
+                <MentionText :text="line.text ?? ''" />
+              </p>
+              <!-- Sent from another thread -->
+              <div v-if="line.fromThread" class="flex items-center gap-1 text-2xs text-muted">
+                <span class="flex items-center gap-1"
+                  ><icon-lucide-send class="size-3" aria-hidden="true" />届いた</span
+                >
+                <RelatedThreadChip :thread-id="line.fromThread" :from-id="thread.id" compact />
+              </div>
+              <!-- A reply is Markdown, rendered as it streams, as the built-in chat renders it -->
+              <ChatMarkdown
+                v-if="line.role === 'assistant' && line.text"
+                :content="line.text"
+                :mode="line.streaming ? 'streaming' : 'static'"
+              />
+              <p v-else-if="line.role !== 'system' && line.text" class="whitespace-pre-wrap">
+                <MentionText :text="line.text" /><span
+                  v-if="line.streaming"
+                  class="ms-0.5 inline-block h-3 w-0.5 translate-y-0.5 animate-pulse bg-surface/70"
+                />
+              </p>
+              <MessageContext
+                v-if="line.role === 'user'"
+                :attachments="line.attachments"
+                :layers="line.layers"
+                :comments="line.comments"
+              />
+              <ThreadToolGroup v-if="line.tools?.length" :tools="line.tools" />
+              <!-- Each child thread this turn started, one click away -->
+              <template v-for="tool in line.tools ?? []" :key="tool.childThreadId ?? tool.name">
+                <RelatedThreadChip
+                  v-if="tool.childThreadId"
+                  :thread-id="tool.childThreadId"
+                  :from-id="thread.id"
+                />
+              </template>
+              <ThreadReplyFooter
+                v-if="line.role === 'assistant' && !line.streaming"
+                :thread="thread"
+                :line="line"
+              />
             </div>
-            <!-- A reply is Markdown, rendered as it streams, as the built-in chat renders it -->
-            <ChatMarkdown
-              v-if="line.role === 'assistant' && line.text"
-              :content="line.text"
-              :mode="line.streaming ? 'streaming' : 'static'"
-            />
-            <p v-else-if="line.role !== 'system' && line.text" class="whitespace-pre-wrap">
-              <MentionText :text="line.text" /><span
-                v-if="line.streaming"
-                class="ms-0.5 inline-block h-3 w-0.5 translate-y-0.5 animate-pulse bg-surface/70"
-              />
-            </p>
-            <MessageContext
-              v-if="line.role === 'user'"
-              :attachments="line.attachments"
-              :layers="line.layers"
-              :comments="line.comments"
-            />
-            <ThreadToolGroup v-if="line.tools?.length" :tools="line.tools" />
-            <!-- Each child thread this turn started, one click away -->
-            <template v-for="tool in line.tools ?? []" :key="tool.childThreadId ?? tool.name">
-              <RelatedThreadChip
-                v-if="tool.childThreadId"
-                :thread-id="tool.childThreadId"
-                :from-id="thread.id"
-              />
-            </template>
-            <ThreadReplyFooter
-              v-if="line.role === 'assistant' && !line.streaming"
-              :thread="thread"
-              :line="line"
-            />
           </div>
         </div>
       </div>
@@ -537,6 +506,7 @@ function undockAndOpen() {
         :thread="thread"
         :locked="!!locked"
         :compact="docked"
+        @sent="resumeFollowing"
       />
       <p
         v-else-if="!readsOnly"

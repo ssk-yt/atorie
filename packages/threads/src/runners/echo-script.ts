@@ -92,6 +92,9 @@ export const echoScript: Script = (prompt, history, instructions) => {
       { thinkMs: 6_000 },
       { say: 'ゆっくり終わりました。' }
     ]
+  // A reply that streams in for some seconds, longer than its window.
+  if (prompt.includes('長く説明して'))
+    return [{ say: Array.from({ length: 150 }, (_, at) => `${at + 1} 行目です。\n\n`).join('') }]
   // As at a usage limit: the run ends with an error.
   if (prompt.includes('失敗して')) return [{ thinkMs: 1_500 }, { fail: 'usage limit' }]
   // A real edit through the MCP server, which undoing the exchange takes back.
