@@ -22,10 +22,11 @@ export function useCanvasResizeObserver({
 
   function scheduleResize() {
     const canvas = canvasRef.value
-    if (!canvas || !getCanvasKitValue()) return
-    // Asked anew each time: a frame that never came must not hold back every later resize.
-    cancelAnimationFrame(resizeRaf)
-    resizeRaf = requestAnimationFrame(() => resizeCanvas(canvas))
+    if (!canvas || !getCanvasKitValue() || resizeRaf) return
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0
+      resizeCanvas(canvas)
+    })
   }
 
   // The canvas holds a size pinned to whole pixels, so its container tells when the page resizes.
@@ -35,5 +36,5 @@ export function useCanvasResizeObserver({
   const { pixelRatio } = useDevicePixelRatio()
   watch(pixelRatio, scheduleResize)
 
-  return { cancelResize, scheduleResize }
+  return { cancelResize }
 }
