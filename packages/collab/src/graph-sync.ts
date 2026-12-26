@@ -44,9 +44,10 @@ type YImages = Y.Map<Uint8Array>
 /**
  * How much of a stored document's text shapes its room takes. Past this they stay in the file,
  * which everyone in the room has opened: a room holds 20 MiB (`CLOUDFLARE_MAXIMUM_ROOM_BYTES`), and
- * the shapes of 850 texts took 70, so a room started from that file was refused.
+ * the shapes of 850 texts took 70, so a room started from that file was refused. Nearly 8 MiB of
+ * them, which rooms took once, left another room half full before anyone edited it.
  */
-const MAX_FILE_SHAPE_BYTES = 8 * 1024 * 1024
+const MAX_FILE_SHAPE_BYTES = 1024 * 1024
 
 type GraphBindingOptions = {
   editor: CollabEditor
@@ -319,7 +320,7 @@ export function createYjsGraphSync({
     const keepArriving = arriving.length > 0 && keepShapesInFile(graph, arriving)
     // Shapes the room does not hold were left in the file, until an edit makes others.
     const shapesInFile = (id: string) =>
-      ynodes.has(id) ? !edit.reshaped.has(id) : keepArriving && loaded.has(id)
+      !edit.reshaped.has(id) && (ynodes.has(id) || (keepArriving && loaded.has(id)))
     const write = (id: string) =>
       writeNode(graph, ynodes, id, shapesInFile(id), edit.reshaped.has(id))
     if (tree.rootId === null) mergeLocalEdit(heldBack, edit)
@@ -368,7 +369,12 @@ export function createYjsGraphSync({
       ydoc.transact(() => {
         const ids = Array.from(graph.getAllNodes(), (node) => node.id)
         const shapesInFile = keepShapesInFile(graph, ids)
-        for (const id of ids) writeNode(graph, ynodes, id, shapesInFile)
+        for (const id of ids) {
+          // Shapes made since the file was read are not in the file others opened.
+          const reshaped =
+            graph.getNode(id)?.source.editedFields.includes('derivedTextGlyphs') ?? false
+          writeNode(graph, ynodes, id, shapesInFile && !reshaped, reshaped)
+        }
         for (const node of graph.getAllNodes()) {
           const ynode = ynodes.get(node.id)
           if (!ynode) continue

@@ -172,7 +172,7 @@ describe('text shapes of a stored file', () => {
   const glyphs = (bytes: number) => [
     { commandsBlob: new Uint8Array(bytes), x: 0, y: 12, fontSize: 12 }
   ]
-  const BIG = 9 * 1024 * 1024
+  const BIG = 2 * 1024 * 1024
   const stored = { bindGraphEvents: true, fromStoredFile: true, connectImmediately: false }
 
   function openFile(graph: SceneGraph, bytes: number) {
@@ -241,6 +241,22 @@ describe('text shapes of a stored file', () => {
         text: 'Edited',
         derivedTextGlyphs: null
       })
+    }, stored)
+  })
+
+  test('of a text edited before its tab shares the document reach the room', async () => {
+    await withSyncedStores(async ({ hostStore, peerStore, hostDoc, peerDoc, hostSync }) => {
+      openFile(hostStore.graph, BIG)
+      openFile(peerStore.graph, BIG)
+      hostStore.graph.updateNode('text:1', { text: 'Edited' })
+      hostStore.graph.updateNode('text:1', { derivedTextGlyphs: [...glyphs(BIG), ...glyphs(8)] })
+      await settleGraphSync()
+      hostSync.syncAllNodesToYjs()
+      Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(hostDoc))
+      const text = getNodeOrThrow(peerStore.graph, 'text:1')
+      expect(text.text).toBe('Edited')
+      expect(text.derivedTextGlyphs).toHaveLength(2)
+      expect(holdsFileShapes(text.source)).toBe(false)
     }, stored)
   })
 
