@@ -102,6 +102,32 @@ function rememberWrittenStyle(canvas: HTMLCanvasElement): void {
   if (pinned) pinnedStyles.set(canvas, { own: pinned.own, written: inlineStyle(canvas) })
 }
 
+/** Per canvas: its container's size and the pixel ratio when sizeCanvas last measured it. */
+const sizedFor = new WeakMap<HTMLCanvasElement, { width: number; height: number; dpr: number }>()
+
+function containerSize(canvas: HTMLCanvasElement) {
+  const container = canvas.parentElement
+  return {
+    width: container?.clientWidth ?? 0,
+    height: container?.clientHeight ?? 0,
+    dpr: IS_BROWSER ? window.devicePixelRatio || 1 : 1
+  }
+}
+
+/**
+ * Whether the canvas's container changed size, or the screen its pixel ratio, since the canvas was
+ * sized. The canvas keeps the size it was given, so one whose resize never came would go on drawing
+ * at the old size, leaving the rest of its container blank. A container with no size is hidden, and
+ * asks for none.
+ */
+export function outgrown(canvas: HTMLCanvasElement): boolean {
+  const last = sizedFor.get(canvas)
+  if (!last) return false
+  const now = containerSize(canvas)
+  if (now.width === 0 || now.height === 0) return false
+  return now.width !== last.width || now.height !== last.height || now.dpr !== last.dpr
+}
+
 /**
  * Sizes the canvas bitmap to the content box the page's CSS gives it, pinned to whole CSS pixels
  * as Figma pins its canvas. A panel sized in percent leaves the box at a fraction of a pixel, and
@@ -161,6 +187,7 @@ export function sizeCanvas(
     canvas.style.marginTop = `${px(layout.marginTop) + top - contentTop}px`
   }
   rememberWrittenStyle(canvas)
+  sizedFor.set(canvas, containerSize(canvas))
   if (onViewportResize) onViewportResize(width, height)
   else editor.setViewportSize(width, height)
   return { x: left, y: top }
