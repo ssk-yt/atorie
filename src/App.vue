@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 
 import { provideEditor } from '@open-pencil/vue'
 import { PRODUCT_NAME, useI18n } from '@open-pencil/vue/i18n'
+import { useOpenOverlays } from '@open-pencil/vue/lifecycle/overlays'
 
 import { watchCloudAISetup } from '@/app/ai/providers/openpencil/setup'
 import {
@@ -33,7 +34,6 @@ import { interfaceScalePreference } from '@/app/shell/interface-scale'
 import { animationsEnabled } from '@/app/shell/motion'
 import { useAppTheme } from '@/app/shell/theme'
 import { toast } from '@/app/shell/ui'
-import { useRestartApprovals } from '@/app/shell/updater/approvals'
 import { scheduleStartupUpdateCheck } from '@/app/shell/updater/check'
 import { useWebUpdates } from '@/app/shell/updater/web'
 import { openSaveTo } from '@/app/storage/save-to/session'
@@ -62,10 +62,12 @@ import AppToaster from '@/components/shell/AppToaster.vue'
 import AgentEditor from '@/components/threads/AgentEditor.vue'
 import AgentPromptDialog from '@/components/threads/AgentPromptDialog.vue'
 import MissingAgentsDialog from '@/components/threads/MissingAgentsDialog.vue'
+import UpdateDialogHost from '@/components/updater/UpdateDialogHost.vue'
 import VoiceCallAudio from '@/components/voice-call/VoiceCallAudio.vue'
 
 const { updates, locale } = useI18n()
 const router = useRouter()
+const overlays = useOpenOverlays()
 const dir = useInterfaceDirection()
 
 useHead({
@@ -95,7 +97,6 @@ onBeforeFigWrite(settleThreadsBeforeWrite)
 onTabDocumentReplaced(threadsDocumentReplaced)
 useDocumentCloseProtection()
 useAutosaveFeedback()
-useRestartApprovals()
 useWebUpdates()
 startRecoverySession()
 useEventListener(window, 'pagehide', () => {
@@ -110,7 +111,8 @@ useEventListener(window, 'pageshow', (event) => {
 onMounted(() => {
   toast.setupGlobalErrorHandler()
   void offerCrashReports()
-  void scheduleStartupUpdateCheck(updates)
+  // Fork (docs/07 §9.1): an update found at launch dims the app, unless a dialog or menu is open.
+  void scheduleStartupUpdateCheck(updates, () => !overlays?.holdsKeys())
   void kickSyncEngine()
   onUnmounted(
     startCloud({
@@ -136,6 +138,7 @@ onMounted(() => {
         <AISetupDialog />
         <SaveToHost />
         <CloudHosts />
+        <UpdateDialogHost />
         <UnsavedChangesDialog />
         <OpenURLDialog />
         <PublishLibraryDialog />

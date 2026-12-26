@@ -110,16 +110,13 @@ export default defineConfig(async ({ command, mode }) => {
       sourcemap: !metrics && env.VITE_OPENPENCIL_FEEDBACK === 'on' ? 'hidden' : false,
       outDir,
       rolldownOptions: {
-        // The desktop Software Update window is its own page; a Cloud server adds its own
-        // pages beside the editor, and the metrics dashboard builds alone.
+        // A Cloud server adds its own pages beside the editor, and the metrics dashboard builds
+        // alone.
         input: metrics
           ? { metrics: resolve(__dirname, 'metrics.html') }
           : cloudSite
             ? { main: resolve(__dirname, 'index.html'), cloud: resolve(__dirname, 'cloud.html') }
-            : {
-                main: resolve(__dirname, 'index.html'),
-                updater: resolve(__dirname, 'updater.html')
-              },
+            : { main: resolve(__dirname, 'index.html') },
         output: { chunkFileNames }
       }
     },

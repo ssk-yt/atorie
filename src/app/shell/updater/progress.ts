@@ -7,14 +7,12 @@ export interface DownloadProgress {
   total?: number
 }
 
+/** How far a download is: its percentage, or what arrived when the server names no size. */
 export function downloadProgressLabel(
   messages: UpdaterMessages,
   { downloaded, total }: DownloadProgress
 ): string {
-  if (!total) return messages.downloadProgressUnknown({ downloaded: formatBytes(downloaded) })
-  return messages.downloadProgress({
-    percent: progressPercent({ value: downloaded, max: total }) ?? 0,
-    downloaded: formatBytes(downloaded),
-    total: formatBytes(total)
-  })
+  const percent = total ? progressPercent({ value: downloaded, max: total }) : null
+  if (percent !== null) return `${percent}%`
+  return messages.downloadProgressUnknown({ downloaded: formatBytes(downloaded) })
 }

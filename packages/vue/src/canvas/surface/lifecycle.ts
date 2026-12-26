@@ -12,6 +12,7 @@ import {
 } from '#vue/canvas/surface/color-space'
 import {
   makeGLSurface,
+  outgrown,
   releaseWebGLContext,
   sizeCanvas,
   type CanvasGLContext,
@@ -221,6 +222,13 @@ export function createCanvasSurfaceManager({
 
   function renderNow() {
     if (!state.renderer || isDestroyed()) return
+    // A resize the page never reported, or whose frame never came, is made up for by the next
+    // frame drawn; sizing the canvas draws it.
+    const canvas = canvasRef.value
+    if (canvas && outgrown(canvas)) {
+      resizeCanvas(canvas)
+      return
+    }
     state.renderer.overlayObstacles = overlayObstacles()
     const view = options?.getRenderState?.() ?? editor.state
     state.renderer.renderFromEditorState(
@@ -350,14 +358,18 @@ export function useCanvasSurfaceLifecycle({
     onFailed
   })
 
-  const { cancelResize } = useCanvasResizeObserver({
+  const { cancelResize, scheduleResize } = useCanvasResizeObserver({
     canvasRef,
     getCanvasKitValue,
     resizeCanvas: surface.resizeCanvas
   })
 
   // A hidden page draws nothing, so its tiles shrink to what it showed last until it is back.
-  watch(useDocumentVisibility(), () => surface.applyTileMemory())
+  // Nor does it run the frames a resize waits for, so it is measured again as it comes back.
+  watch(useDocumentVisibility(), (visibility) => {
+    surface.applyTileMemory()
+    if (visibility === 'visible') scheduleResize()
+  })
 
   onScopeDispose(() => {
     lifecycle.destroyed = true

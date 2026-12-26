@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { relaunch } from '@tauri-apps/plugin-process'
 import type { DownloadEvent } from '@tauri-apps/plugin-updater'
 import { shallowRef, type ShallowRef } from 'vue'
@@ -7,13 +6,10 @@ import { shallowRef, type ShallowRef } from 'vue'
 import { errorMessage } from '@open-pencil/std/errors'
 
 import { stopMCPRuntime } from '@/app/automation/mcp/runtime'
-import { appPreferences } from '@/app/settings/preferences/store'
+import { confirmAppExit } from '@/app/document/close/exit'
 
-import { resolveUpdateChannel } from './channel'
-import { checkUpdateChannel } from './feed'
 import type { UpdateFailureStep } from './messages'
 import type { DownloadProgress } from './progress'
-import { requestRestartApproval } from './restart'
 
 export interface ReleaseInfo {
   version: string
@@ -23,16 +19,17 @@ export interface ReleaseInfo {
 }
 
 export type UpdaterState =
-  | { status: 'checking' }
-  | { status: 'up-to-date' }
   | { status: 'available'; release: ReleaseInfo }
   | { status: 'downloading'; release: ReleaseInfo; progress: DownloadProgress }
   | { status: 'installing'; release: ReleaseInfo }
   /** Installed on disk (macOS and Linux); it runs once the app restarts. */
   | { status: 'installed'; release: ReleaseInfo }
-  | { status: 'failed'; step: UpdateFailureStep; release?: ReleaseInfo; error: string }
+  | { status: 'failed'; step: UpdateStep; release: ReleaseInfo; error: string }
 
-/** The slice of a Tauri `Update` the window uses. */
+/** What the dialog does, each of which can fail; the check comes before it. */
+type UpdateStep = Exclude<UpdateFailureStep, 'check'>
+
+/** The slice of a Tauri `Update` the dialog uses. */
 export interface PendingUpdate {
   version: string
   currentVersion: string
@@ -43,29 +40,30 @@ export interface PendingUpdate {
 }
 
 export interface UpdaterBackend {
-  check(): Promise<PendingUpdate | null>
-  /** Asks the editor to close its documents, as Quit does; true once they agreed. */
+  /** Asks about unsaved documents, as Quit does; true once they may close. */
   confirmRestart(): Promise<boolean>
   relaunch(): Promise<void>
-  closeWindow(): Promise<void>
   /** Windows installers quit the app themselves, so documents must close before installing. */
   installQuitsApp: boolean
 }
 
+/**
+ * The update dialog's state and steps (fork, docs/07 §9.1): it opens over the editor with an update a
+ * check found, so it never checks by itself.
+ */
 export interface UpdaterSession {
-  state: ShallowRef<UpdaterState>
-  check(): Promise<void>
+  /** What the dialog shows, or null while it is closed. */
+  state: ShallowRef<UpdaterState | null>
+  /** Opens the dialog with an update, releasing it instead when one is already shown. */
+  offer(update: PendingUpdate): Promise<void>
+  /** Downloads and installs the update, then restarts into it. */
   install(): Promise<void>
   /** Stops showing the download; it keeps running and a later install reuses it. */
   cancel(): void
   restart(): Promise<void>
   /** Repeats the step that failed. */
   retry(): Promise<void>
-  /**
-   * Checks again after the update channel changed, so the window never installs the other
-   * channel's build; one already downloading, installing, or installed carries on.
-   */
-  recheck(): Promise<void>
+  /** Closes the dialog, unless an update is on its way. */
   dismiss(): Promise<void>
 }
 
@@ -75,9 +73,9 @@ interface Download {
 }
 
 export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
-  const state = shallowRef<UpdaterState>({ status: 'checking' })
+  const state = shallowRef<UpdaterState | null>(null)
   let pending: PendingUpdate | null = null
-  // Tauri cannot abort a download, so cancelling only detaches the window from it.
+  // Tauri cannot abort a download, so cancelling only detaches the dialog from it.
   let download: Download | null = null
   let attachedTo: Download | null = null
 
@@ -89,28 +87,13 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
     await update?.close()
   }
 
-  // Each check's number: a recheck can start while an earlier one runs, and the earlier one,
-  // asked of the other channel, must not replace what the newer one finds.
-  let checks = 0
-
-  async function check() {
-    const current = ++checks
-    state.value = { status: 'checking' }
-    try {
-      await release()
-      const update = await backend.check()
-      if (current !== checks) {
-        await update?.close()
-        return
-      }
-      pending = update
-      state.value = pending
-        ? { status: 'available', release: releaseInfo(pending) }
-        : { status: 'up-to-date' }
-    } catch (error) {
-      if (current !== checks) return
-      state.value = { status: 'failed', step: 'check', error: errorMessage(error) }
+  async function offer(update: PendingUpdate) {
+    if (state.value) {
+      await update.close()
+      return
     }
+    pending = update
+    state.value = { status: 'available', release: releaseInfo(update) }
   }
 
   function startDownload(update: PendingUpdate): Download {
@@ -142,7 +125,7 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
   async function install() {
     const update = pending
     const current = state.value
-    if (!update || (current.status !== 'available' && current.status !== 'failed')) return
+    if (!update || (current?.status !== 'available' && current?.status !== 'failed')) return
     const info = releaseInfo(update)
 
     download ??= startDownload(update)
@@ -167,7 +150,7 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
     if (!isAttached(active)) return
 
     if (backend.installQuitsApp) {
-      // The installer quits the app, so the editor's documents must agree to close first.
+      // The installer quits the app, so the documents must agree to close first.
       let approved: boolean
       try {
         approved = await backend.confirmRestart()
@@ -202,11 +185,12 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
       return
     }
     state.value = { status: 'installed', release: info }
+    await restart()
   }
 
   function cancel() {
     const current = state.value
-    if (current.status !== 'downloading') return
+    if (current?.status !== 'downloading') return
     attachedTo = null
     state.value = { status: 'available', release: current.release }
   }
@@ -215,7 +199,7 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
 
   async function restart() {
     const current = state.value
-    if (current.status !== 'installed' || restarting) return
+    if (current?.status !== 'installed' || restarting) return
     restarting = true
     try {
       if (!(await backend.confirmRestart())) return
@@ -234,8 +218,7 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
 
   async function retry() {
     const current = state.value
-    if (current.status !== 'failed') return
-    if (!current.release || !pending || current.step === 'check') return check()
+    if (current?.status !== 'failed') return
     if (current.step === 'restart') {
       state.value = { status: 'installed', release: current.release }
       return restart()
@@ -243,19 +226,14 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
     return install()
   }
 
-  async function recheck() {
-    const { status } = state.value
-    if (status === 'downloading' || status === 'installing' || status === 'installed') return
-    await check()
-  }
-
   async function dismiss() {
-    if (state.value.status === 'installing') return
+    const status = state.value?.status
+    if (status === 'downloading' || status === 'installing') return
+    state.value = null
     await release()
-    await backend.closeWindow()
   }
 
-  return { state, check, install, cancel, restart, retry, recheck, dismiss }
+  return { state, offer, install, cancel, restart, retry, dismiss }
 }
 
 function releaseInfo(update: PendingUpdate): ReleaseInfo {
@@ -269,11 +247,8 @@ function releaseInfo(update: PendingUpdate): ReleaseInfo {
 export function createTauriUpdaterBackend(): UpdaterBackend {
   const installQuitsApp = navigator.userAgent.includes('Windows')
   return {
-    async check() {
-      return checkUpdateChannel(resolveUpdateChannel(appPreferences.value.updates.channel))
-    },
     async confirmRestart() {
-      const approved = await requestRestartApproval()
+      const approved = await confirmAppExit()
       // Fork (docs/07 §9.1): the installer writes over the Companion the app carries, which it
       // cannot while that runs; builds that carry none have nothing to stop.
       if (approved && installQuitsApp) {
@@ -285,9 +260,6 @@ export function createTauriUpdaterBackend(): UpdaterBackend {
     },
     async relaunch() {
       await relaunch()
-    },
-    async closeWindow() {
-      await getCurrentWindow().close()
     },
     installQuitsApp
   }

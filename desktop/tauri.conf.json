@@ -22,7 +22,7 @@
     ],
     "security": {
       "csp": null,
-      "capabilities": ["default", "updater"]
+      "capabilities": ["default"]
     }
   },
   "bundle": {

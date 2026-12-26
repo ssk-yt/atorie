@@ -10,7 +10,7 @@ export function updateFailureText(
   step: UpdateFailureStep,
   error: string
 ): string {
-  if (step === 'download') return messages.downloadFailed({ error })
+  if (step === 'download') return messages.couldNotDownload
   if (step === 'install') return messages.installFailed({ error })
   if (step === 'restart') return messages.restartFailed({ error })
   if (error.toLowerCase().includes('valid release json')) return messages.unavailable

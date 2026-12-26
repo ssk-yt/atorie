@@ -13,12 +13,12 @@ import { toast } from '@/app/shell/ui'
 import {
   availableUpdate,
   checkForAppUpdate,
+  offeredUpdate,
   resetStartupUpdateCheckForTests,
   scheduleStartupUpdateCheck,
   STARTUP_UPDATE_CHECK_DELAY_MS,
   UPDATE_RECHECK_MS
 } from '@/app/shell/updater/check'
-import { UPDATER_WINDOW_LABEL, UPDATER_WINDOW_URL } from '@/app/shell/updater/window'
 
 import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
 
@@ -125,30 +125,25 @@ describe('checkForAppUpdate', () => {
     expect(toast.toasts.value.map((entry) => entry.message)).toEqual([messages.value.upToDate])
   })
 
-  test('opens the Software Update window for an update asked for from the menu', async () => {
-    const calls: Array<{ cmd: string; args: unknown }> = []
-    await mockTauriIPC((cmd, args) => {
-      calls.push({ cmd, args })
-      if (cmd === 'check_for_update') return AVAILABLE_UPDATE
-      if (cmd === 'plugin:window|get_all_windows') return ['main']
-      return null
+  test('opens the update dialog for an update asked for from the menu (fork)', async () => {
+    const calls: string[] = []
+    await mockTauriIPC((cmd) => {
+      calls.push(cmd)
+      return cmd === 'check_for_update' ? AVAILABLE_UPDATE : null
     })
 
     await checkForAppUpdate({ messages })
 
-    const created = calls.find((call) => call.cmd === 'plugin:webview|create_webview_window')
-    expect(created?.args).toMatchObject({
-      options: {
-        label: UPDATER_WINDOW_LABEL,
-        url: UPDATER_WINDOW_URL,
-        title: messages.value.windowTitle
-      }
+    expect(offeredUpdate.value).toMatchObject({
+      version: '0.11.9',
+      currentVersion: '0.11.8',
+      body: AVAILABLE_UPDATE.body
     })
-    // The window checks again for its own handle; this one is released.
-    expect(calls.map((call) => call.cmd)).toContain('plugin:resources|close')
+    // The dialog installs with this handle.
+    expect(calls).toEqual(['check_for_update'])
   })
 
-  test('a check nobody asked for names the update beside the tabs, without a window (fork)', async () => {
+  test('a check nobody asked for names the update beside the tabs, without the dialog (fork)', async () => {
     const calls: string[] = []
     let answer: typeof AVAILABLE_UPDATE | null = AVAILABLE_UPDATE
     await mockTauriIPC((cmd) => {
@@ -159,28 +154,13 @@ describe('checkForAppUpdate', () => {
 
     await checkForAppUpdate({ silent: true, messages })
     expect(availableUpdate.value).toBe('0.11.9')
-    expect(calls).not.toContain('plugin:webview|create_webview_window')
+    expect(offeredUpdate.value).toBeNull()
     expect(calls).toContain('plugin:resources|close')
 
     // Switched to another channel with nothing to offer, the button goes.
     answer = null
     await checkForAppUpdate({ silent: true, messages })
     expect(availableUpdate.value).toBeNull()
-  })
-
-  test('focuses the Software Update window when it is already open', async () => {
-    const calls: string[] = []
-    await mockTauriIPC((cmd) => {
-      calls.push(cmd)
-      if (cmd === 'check_for_update') return AVAILABLE_UPDATE
-      if (cmd === 'plugin:window|get_all_windows') return ['main', UPDATER_WINDOW_LABEL]
-      return null
-    })
-
-    await checkForAppUpdate({ messages })
-
-    expect(calls).toContain('plugin:window|set_focus')
-    expect(calls).not.toContain('plugin:webview|create_webview_window')
   })
 
   test('reports a failed check from the menu', async () => {
@@ -245,6 +225,37 @@ describe('scheduleStartupUpdateCheck', () => {
 
     expect(calls).toEqual(['check_for_update'])
     expect(toast.toasts.value.map((entry) => entry.message)).toEqual([messages.value.upToDate])
+  })
+
+  test('opens the update dialog at launch, not from the hourly checks (fork)', async () => {
+    await mockTauriIPC((cmd) => (cmd === 'check_for_update' ? AVAILABLE_UPDATE : null))
+    jest.useFakeTimers()
+
+    const pending = scheduleStartupUpdateCheck(messages)
+    jest.advanceTimersByTime(STARTUP_UPDATE_CHECK_DELAY_MS)
+    await pending
+    expect(offeredUpdate.value?.version).toBe('0.11.9')
+
+    offeredUpdate.value = null
+    availableUpdate.value = null
+    jest.advanceTimersByTime(UPDATE_RECHECK_MS)
+    jest.useRealTimers()
+    // Joins the hourly check, should it still run.
+    await checkForAppUpdate({ silent: true, messages })
+    expect(availableUpdate.value).toBe('0.11.9')
+    expect(offeredUpdate.value).toBeNull()
+  })
+
+  test('leaves an update found at launch to the button while something else is open (fork)', async () => {
+    await mockTauriIPC((cmd) => (cmd === 'check_for_update' ? AVAILABLE_UPDATE : null))
+    jest.useFakeTimers()
+
+    const pending = scheduleStartupUpdateCheck(messages, () => false)
+    jest.advanceTimersByTime(STARTUP_UPDATE_CHECK_DELAY_MS)
+    await pending
+
+    expect(offeredUpdate.value).toBeNull()
+    expect(availableUpdate.value).toBe('0.11.9')
   })
 
   test('looks again every hour while the app stays open (fork)', async () => {

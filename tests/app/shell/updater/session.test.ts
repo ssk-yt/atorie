@@ -42,12 +42,10 @@ function fakeUpdate(options: { failInstall?: string } = {}) {
 }
 
 function fakeBackend(
-  check: UpdaterBackend['check'],
   options: { installQuitsApp?: boolean; approve?: boolean | (() => Promise<boolean>) } = {}
 ) {
   const calls: string[] = []
   const backend: UpdaterBackend = {
-    check,
     async confirmRestart() {
       calls.push('confirmRestart')
       const { approve = true } = options
@@ -55,9 +53,6 @@ function fakeBackend(
     },
     async relaunch() {
       calls.push('relaunch')
-    },
-    async closeWindow() {
-      calls.push('closeWindow')
     },
     installQuitsApp: options.installQuitsApp ?? false
   }
@@ -72,9 +67,9 @@ const settle = () =>
 describe('createUpdaterSession', () => {
   test('shows the release and its trimmed Markdown notes', async () => {
     const { update } = fakeUpdate()
-    const session = createUpdaterSession(fakeBackend(async () => update).backend)
+    const session = createUpdaterSession(fakeBackend().backend)
 
-    await session.check()
+    await session.offer(update)
 
     expect(session.state.value).toEqual({
       status: 'available',
@@ -82,82 +77,23 @@ describe('createUpdaterSession', () => {
     })
   })
 
-  test('reports when there is nothing to install', async () => {
-    const session = createUpdaterSession(fakeBackend(async () => null).backend)
-
-    await session.check()
-
-    expect(session.state.value).toEqual({ status: 'up-to-date' })
-  })
-
-  test('checks again when the channel changes, unless an update is already on its way', async () => {
-    const nightly = { ...fakeUpdate().update, version: '0.18.0-nightly.20261116' }
-    const stable = { ...fakeUpdate().update, version: '0.17.0' }
-    const offers = [nightly, stable]
-    const session = createUpdaterSession(fakeBackend(async () => offers.shift() ?? null).backend)
-    await session.check()
-    await session.recheck()
-    expect(session.state.value).toMatchObject({
-      status: 'available',
-      release: { version: '0.17.0' }
-    })
-
-    const busy = createUpdaterSession(fakeBackend(async () => fakeUpdate().update).backend)
-    await busy.check()
-    const release = { version: '0.16.0', currentVersion: '0.15.1', notes: '' }
-    busy.state.value = { status: 'installed', release }
-    await busy.recheck()
-    expect(busy.state.value).toEqual({ status: 'installed', release })
-  })
-
-  test('keeps the newest check’s update when an earlier one finishes after it', async () => {
-    const older = { ...fakeUpdate().update, version: '0.17.0' }
-    const earlier = createDeferred<typeof older>()
-    const closed: string[] = []
-    older.close = async () => {
-      closed.push(older.version)
-    }
-    const newer = { ...fakeUpdate().update, version: '0.18.0-nightly.20261116' }
-    const answers = [earlier.promise, Promise.resolve(newer)]
-    const session = createUpdaterSession(
-      fakeBackend(() => answers.shift() ?? Promise.resolve(null)).backend
-    )
-
-    const first = session.check()
-    await session.recheck()
-    earlier.resolve(older)
-    await first
-
-    expect(session.state.value).toMatchObject({
-      status: 'available',
-      release: { version: '0.18.0-nightly.20261116' }
-    })
-    expect(closed).toEqual(['0.17.0'])
-  })
-
-  test('retries a failed check', async () => {
+  test('keeps the update it shows when a check finds another', async () => {
     const { update } = fakeUpdate()
-    let attempts = 0
-    const session = createUpdaterSession(
-      fakeBackend(async () => {
-        attempts++
-        if (attempts === 1) throw new Error('offline')
-        return update
-      }).backend
-    )
+    const later = fakeUpdate()
+    const session = createUpdaterSession(fakeBackend().backend)
 
-    await session.check()
-    expect(session.state.value).toEqual({ status: 'failed', step: 'check', error: 'offline' })
+    await session.offer(update)
+    await session.offer({ ...later.update, version: '0.17.0' })
 
-    await session.retry()
-    expect(session.state.value.status).toBe('available')
+    expect(session.state.value).toMatchObject({ release: { version: '0.16.0' } })
+    expect(later.calls).toEqual(['close'])
   })
 
   test('downloads with progress, installs, then restarts once documents may close', async () => {
     const { update, calls, downloads } = fakeUpdate()
-    const { backend, calls: backendCalls } = fakeBackend(async () => update)
+    const { backend, calls: backendCalls } = fakeBackend()
     const session = createUpdaterSession(backend)
-    await session.check()
+    await session.offer(update)
 
     const installing = session.install()
     downloads[0]?.emit({ event: 'Started', data: { contentLength: 4 } })
@@ -171,41 +107,39 @@ describe('createUpdaterSession', () => {
     await installing
     expect(calls).toEqual(['download', 'install'])
     expect(session.state.value).toMatchObject({ status: 'installed' })
-    // Installing on macOS and Linux never restarts by itself.
-    expect(backendCalls).toEqual([])
-
-    await session.restart()
     expect(backendCalls).toEqual(['confirmRestart', 'relaunch'])
   })
 
   test('stays installed when the editor keeps its documents open', async () => {
     const { update, downloads } = fakeUpdate()
-    const { backend, calls } = fakeBackend(async () => update, { approve: false })
+    const { backend, calls } = fakeBackend({ approve: false })
     const session = createUpdaterSession(backend)
-    await session.check()
+    await session.offer(update)
     const installing = session.install()
     downloads[0]?.finish()
     await installing
 
-    await session.restart()
-
     expect(calls).toEqual(['confirmRestart'])
-    expect(session.state.value.status).toBe('installed')
+    expect(session.state.value?.status).toBe('installed')
+
+    // Restart Now asks again.
+    await session.restart()
+    expect(calls).toEqual(['confirmRestart', 'confirmRestart'])
   })
 
   test('cancels a download at once and reuses it when installing again', async () => {
     const { update, calls, downloads } = fakeUpdate()
-    const session = createUpdaterSession(fakeBackend(async () => update).backend)
-    await session.check()
+    const session = createUpdaterSession(fakeBackend().backend)
+    await session.offer(update)
 
     const first = session.install()
     downloads[0]?.emit({ event: 'Progress', data: { chunkLength: 3 } })
     session.cancel()
-    expect(session.state.value.status).toBe('available')
+    expect(session.state.value?.status).toBe('available')
 
     // The detached download finishing must not install anything.
     downloads[0]?.emit({ event: 'Progress', data: { chunkLength: 1 } })
-    expect(session.state.value.status).toBe('available')
+    expect(session.state.value?.status).toBe('available')
 
     const second = session.install()
     expect(session.state.value).toMatchObject({
@@ -216,13 +150,13 @@ describe('createUpdaterSession', () => {
     await Promise.all([first, second])
 
     expect(calls).toEqual(['download', 'install'])
-    expect(session.state.value.status).toBe('installed')
+    expect(session.state.value?.status).toBe('installed')
   })
 
   test('ignores a cancelled download that finishes while detached', async () => {
     const { update, calls, downloads } = fakeUpdate()
-    const session = createUpdaterSession(fakeBackend(async () => update).backend)
-    await session.check()
+    const session = createUpdaterSession(fakeBackend().backend)
+    await session.offer(update)
 
     const installing = session.install()
     session.cancel()
@@ -230,13 +164,13 @@ describe('createUpdaterSession', () => {
     await installing
 
     expect(calls).toEqual(['download'])
-    expect(session.state.value.status).toBe('available')
+    expect(session.state.value?.status).toBe('available')
   })
 
   test('reports a failed download and starts a new one on retry', async () => {
     const { update, calls, downloads } = fakeUpdate()
-    const session = createUpdaterSession(fakeBackend(async () => update).backend)
-    await session.check()
+    const session = createUpdaterSession(fakeBackend().backend)
+    await session.offer(update)
 
     const installing = session.install()
     downloads[0]?.fail(new Error('connection reset'))
@@ -257,8 +191,8 @@ describe('createUpdaterSession', () => {
 
   test('keeps the release visible when the install fails', async () => {
     const { update, downloads } = fakeUpdate({ failInstall: 'signature mismatch' })
-    const session = createUpdaterSession(fakeBackend(async () => update).backend)
-    await session.check()
+    const session = createUpdaterSession(fakeBackend().backend)
+    await session.offer(update)
 
     const installing = session.install()
     downloads[0]?.finish()
@@ -274,12 +208,12 @@ describe('createUpdaterSession', () => {
 
   test('closes documents before a Windows installer quits the app', async () => {
     const { update, calls, downloads } = fakeUpdate()
-    const { backend, calls: backendCalls } = fakeBackend(async () => update, {
+    const { backend, calls: backendCalls } = fakeBackend({
       installQuitsApp: true,
       approve: false
     })
     const session = createUpdaterSession(backend)
-    await session.check()
+    await session.offer(update)
 
     const installing = session.install()
     downloads[0]?.finish()
@@ -287,18 +221,18 @@ describe('createUpdaterSession', () => {
 
     expect(backendCalls).toEqual(['confirmRestart'])
     expect(calls).toEqual(['download'])
-    expect(session.state.value.status).toBe('available')
+    expect(session.state.value?.status).toBe('available')
   })
 
   test('a cancel while the editor asks about documents stops a Windows install', async () => {
     const answer = createDeferred<boolean>()
     const { update, calls, downloads } = fakeUpdate()
-    const { backend } = fakeBackend(async () => update, {
+    const { backend } = fakeBackend({
       installQuitsApp: true,
       approve: () => answer.promise
     })
     const session = createUpdaterSession(backend)
-    await session.check()
+    await session.offer(update)
 
     const installing = session.install()
     downloads[0]?.finish()
@@ -308,17 +242,17 @@ describe('createUpdaterSession', () => {
     await installing
 
     expect(calls).toEqual(['download'])
-    expect(session.state.value.status).toBe('available')
+    expect(session.state.value?.status).toBe('available')
   })
 
   test('reports a failed document prompt instead of waiting', async () => {
     const { update, calls, downloads } = fakeUpdate()
-    const { backend } = fakeBackend(async () => update, {
+    const { backend } = fakeBackend({
       installQuitsApp: true,
       approve: () => Promise.reject(new Error('editor closed'))
     })
     const session = createUpdaterSession(backend)
-    await session.check()
+    await session.offer(update)
 
     const installing = session.install()
     downloads[0]?.finish()
@@ -335,30 +269,41 @@ describe('createUpdaterSession', () => {
   test('asks about documents once however often Restart Now is pressed', async () => {
     const answer = createDeferred<boolean>()
     const { update, downloads } = fakeUpdate()
-    const { backend, calls } = fakeBackend(async () => update, { approve: () => answer.promise })
+    const { backend, calls } = fakeBackend({ approve: () => answer.promise })
     const session = createUpdaterSession(backend)
-    await session.check()
+    await session.offer(update)
     const installing = session.install()
     downloads[0]?.finish()
-    await installing
+    await settle()
 
-    const first = session.restart()
-    const second = session.restart()
+    // Installed, it asks by itself; the button must not ask a second time.
+    const pressed = session.restart()
     answer.resolve(true)
-    await Promise.all([first, second])
+    await Promise.all([installing, pressed])
 
     expect(calls).toEqual(['confirmRestart', 'relaunch'])
   })
 
   test('releases the update handle when dismissed', async () => {
     const { update, calls } = fakeUpdate()
-    const { backend, calls: backendCalls } = fakeBackend(async () => update)
-    const session = createUpdaterSession(backend)
+    const session = createUpdaterSession(fakeBackend().backend)
 
-    await session.check()
+    await session.offer(update)
     await session.dismiss()
 
+    expect(session.state.value).toBeNull()
     expect(calls).toEqual(['close'])
-    expect(backendCalls).toEqual(['closeWindow'])
+  })
+
+  test('stays open while an update is on its way', async () => {
+    const { update, calls } = fakeUpdate()
+    const session = createUpdaterSession(fakeBackend().backend)
+    await session.offer(update)
+    void session.install()
+
+    await session.dismiss()
+
+    expect(session.state.value?.status).toBe('downloading')
+    expect(calls).toEqual(['download'])
   })
 })

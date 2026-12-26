@@ -19,7 +19,9 @@ command, version = sys.argv[1:3]
 if not notes.get(version):
     sys.exit(f"write the notes for {version} in tools/dev/atorie-desktop/notes.json first")
 if command == "text":
-    print("、".join(item for _, items in notes[version] for item in items))
+    # Markdown, which the update dialog shows as groups.
+    groups = ["\n".join([f"### {name}", "", *(f"- {item}" for item in items)]) for name, items in notes[version]]
+    print("\n\n".join(groups))
 elif command == "add":
     date, setup, published = sys.argv[3], pathlib.Path(sys.argv[4]), pathlib.Path(sys.argv[5])
     entry = {

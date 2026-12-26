@@ -482,7 +482,7 @@ pub fn install_app_menu<R: tauri::Runtime>(
 
     let menu = builder.build()?;
     // On Windows and Linux an app-wide menu is attached to every window without its own,
-    // including the Software Update window, so it goes on the editor window alone there.
+    // so it goes on the editor window alone there.
     #[cfg(target_os = "macos")]
     {
         app.set_menu(menu)?;
