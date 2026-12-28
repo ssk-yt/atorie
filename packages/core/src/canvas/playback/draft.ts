@@ -5,8 +5,7 @@ import type { StagedJSXPreview } from '#core/design-jsx/preview/stage'
 import type { DocumentChange } from '#core/editor/history/document-change'
 
 import type { LeavingLayer } from './leaving'
-import { followsBox, type EditPlayback } from './plan'
-import type { PlayedValues } from './values'
+import { followsBox } from './plan'
 
 /*
  * Layers an agent is still writing (fork): the document has none of them yet, and the canvas draws
@@ -21,8 +20,6 @@ export interface Draft {
   moved: Map<string, Partial<SceneNode>>
 }
 
-/** A draft's part of a step plays this long at most: the next one is soon there. */
-const DRAFT_STEP_MS = 240
 /** A layer closer than this to where the document has it did not move. */
 const SAME = 0.01
 
@@ -132,17 +129,6 @@ export function draftChange(
   }
 }
 
-/** Plays a draft's step at once and briefly, so the canvas keeps up with what is written. */
-export function hurryDraft(playback: EditPlayback): EditPlayback {
-  const added = playback.tracks.filter(({ isNew }) => isNew).length
-  let index = 0
-  const tracks = playback.tracks.map((track) => {
-    const start = track.isNew ? (index++ * DRAFT_STEP_MS) / added : 0
-    return { ...track, start, end: start + Math.min(DRAFT_STEP_MS, track.end - track.start) }
-  })
-  return { ...playback, tracks, total: tracks.reduce((last, { end }) => Math.max(last, end), 0) }
-}
-
 /** Where on the page the draft is, to tell what drawing it costs. `graph` must hold the draft. */
 export function draftAreas(graph: SceneGraph, { layers, moved }: Draft): Rect[] {
   return [...layers.map(({ layers: [root] }) => root.id), ...moved.keys()].flatMap((id) =>
@@ -150,32 +136,31 @@ export function draftAreas(graph: SceneGraph, { layers, moved }: Draft): Rect[] 
   )
 }
 
-/** The layer written last: the end of the last-child chain. */
-export function newestDrafted({ layers }: Draft): SceneNode | undefined {
-  const last = layers.at(-1)?.layers
-  const byId = new Map(last?.map((layer) => [layer.id, layer]))
-  let node = last?.[0]
-  for (let next = node; next; next = byId.get(next.childIds.at(-1) ?? '')) node = next
-  return node
+/** The layers of an edit that a draft had already, in the draft and in the document. */
+export interface DraftedLayers {
+  /** What the draft had, by the document's layer. */
+  before: Map<string, SceneNode>
+  /** The document's layer, by the draft's. */
+  now: Map<string, string>
 }
 
 /**
- * The layers of `change` that the draft showed already, each with how it was shown, so they go on
- * from there rather than being drawn anew: matched by their place, as both come from one JSX.
+ * The layers of `change` that the draft had already, so the hand goes on with them rather than
+ * making them anew: matched by their place, as both come from one JSX.
  */
 export function pairDrafted(
   graph: SceneGraph,
   change: DocumentChange,
-  draft: Draft,
-  shown: PlayedValues
-): Map<string, SceneNode> {
-  const pairs = new Map<string, SceneNode>()
+  draft: Draft
+): DraftedLayers {
+  const pairs: DraftedLayers = { before: new Map(), now: new Map() }
   const drafted = layersOf(draft)
   const created = new Set(change.created.map(({ id }) => id))
   const pair = (id: string, was: SceneNode | undefined) => {
     const node = graph.getNode(id)
     if (!node || was?.type !== node.type) return
-    pairs.set(id, { ...was, ...shown.get(was.id) })
+    pairs.before.set(id, was)
+    pairs.now.set(was.id, id)
     for (const [index, childId] of node.childIds.entries()) {
       if (created.has(childId)) pair(childId, drafted.get(was.childIds[index] ?? ''))
     }

@@ -6,8 +6,8 @@ import { textCacheInvalidationChanges } from '@open-pencil/scene-graph/text/pict
 import type { RenderLayer } from '#core/canvas/renderer/pipeline'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 
+import type { PlayedValues } from './hand'
 import { withLeavingLayers, type LeavingLayer } from './leaving'
-import type { PlayedValues } from './values'
 
 /**
  * Runs `run` with the layers showing `values`, and `leaving` still there, and puts back what the

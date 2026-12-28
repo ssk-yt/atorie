@@ -6,6 +6,7 @@ import { createDeferred } from '@open-pencil/std/async'
 import { isRecord } from '@open-pencil/std/records'
 
 import type { EditorStore } from '@/app/editor/active-store'
+import { afterAgentEdits } from '@/app/editor/edit-playback'
 import {
   addAgent,
   agentPlacement,
@@ -142,8 +143,8 @@ function sessionAgent(store: EditorStore, session: AgentSession): SessionAgent {
 function remove(agent: SessionAgent): void {
   clearTimeout(agent.idleTimer)
   clearTimeout(agent.goneTimer)
-  agent.handle.remove()
   sessionAgents.delete(agent)
+  afterAgentEdits(agent.store, agent.handle.id, () => agent.handle.remove())
 }
 
 function rest(agent: SessionAgent): void {
@@ -267,8 +268,11 @@ export function restThreadAgent(threadId: string): void {
   for (const agent of sessionAgents) {
     if (agent.chat !== chat) continue
     clearTimeout(agent.idleTimer)
-    agent.replies = ++replyTokens
-    rest(agent)
+    const reply = (agent.replies = ++replyTokens)
+    // Its run may be over before its cursor has made on the canvas what the run did.
+    afterAgentEdits(agent.store, agent.handle.id, () => {
+      if (agent.replies === reply && sessionAgents.has(agent)) rest(agent)
+    })
   }
 }
 onThreadAgentRest(restThreadAgent)

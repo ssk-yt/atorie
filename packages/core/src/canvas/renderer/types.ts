@@ -4,6 +4,7 @@ import type { SnapGuide } from '@open-pencil/scene-graph/snap'
 import type { GuideOverlayState } from '#core/canvas/guides/types'
 import type { DesignIssueOverlay } from '#core/canvas/issues/types'
 import type { NodeEditOverlayState } from '#core/canvas/overlays/node-edit'
+import type { HandWork } from '#core/canvas/playback'
 import type { ConnectorTarget } from '#core/editor/connectors/attach'
 import type { BlurRampEdit, GradientEdit, PencilState, ShapeHandleHover } from '#core/editor/types'
 import type { RotationPreview } from '#core/geometry'
@@ -36,6 +37,8 @@ export interface PresenceCursor {
   selection?: string[]
   /** Outlines in world coordinates of what is not a layer yet, such as streamed JSX. */
   outline?: Rect[]
+  /** What an agent's hand is at while its edit plays, shown in place of its selection (fork). */
+  work?: HandWork | null
 }
 
 export interface RenderOverlays {

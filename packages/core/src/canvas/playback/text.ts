@@ -36,6 +36,20 @@ export function typedText(
   before: string,
   progress: number
 ): Pick<SceneNode, 'text' | 'styleRuns'> {
+  const { text, styleRuns } = typing(node, before, progress)
+  return { text, styleRuns }
+}
+
+/** The index in the text `typedText` gives where its characters come and go. */
+export function typingIndex(
+  node: Pick<SceneNode, 'text' | 'styleRuns'>,
+  before: string,
+  progress: number
+): number {
+  return typing(node, before, progress).at
+}
+
+function typing(node: Pick<SceneNode, 'text' | 'styleRuns'>, before: string, progress: number) {
   // By character, so a surrogate pair is never cut.
   const old = Array.from(before)
   const now = Array.from(node.text)
@@ -56,6 +70,7 @@ export function typedText(
   const head = lengthOf(kept) + lengthOf(typed)
   const tailAt = head + lengthOf(left)
   return {
+    at: tailAt,
     text: [...kept, ...left, ...typed, ...tail].join(''),
     styleRuns: runsWhileTyping(node.styleRuns, head, {
       from: node.text.length - lengthOf(tail),

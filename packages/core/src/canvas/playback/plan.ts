@@ -1,89 +1,54 @@
-import { isEqual, pick } from 'es-toolkit'
+import { isEqual, omit, pick } from 'es-toolkit'
 
-import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import type { Fill, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { appendAll } from '@open-pencil/std/arrays'
 
 import type { DocumentChange } from '#core/editor/history/document-change'
 
+import { gesturesFor, PLAYED_FIELDS, type Act, type Follower } from './gestures'
 import { leavingLayers, type LeavingLayer } from './leaving'
 import { pairReplaced } from './pair'
 
 /*
- * An agent's edit, played on the canvas (fork): layers move and resize from where they were, text
- * is typed in, and new layers are drawn one after another, with the agent's cursor at what is being
- * worked on. It only shows the edit; the document holds it already.
+ * An agent's edit, played on the canvas (fork): the agent's hand makes it, one layer after another
+ * and one gesture at a time (`gestures.ts`), while what the layout moves goes along. It only shows
+ * the edit; the document holds it already.
  */
-
-/**
- * How a layer's part of an edit plays: its fields run from `from` to what it holds now; its text is
- * typed over `from.text`; a new layer is drawn from its corner, or fades in; a deleted one fades.
- */
-export type PlaybackKind = 'change' | 'type' | 'grow' | 'fade' | 'leave'
-
-export interface PlaybackTrack {
-  nodeId: string
-  kind: PlaybackKind
-  /** Milliseconds from the start of the playback. */
-  start: number
-  end: number
-  from: Partial<SceneNode>
-  /** The edit made the layer, which stays out of sight until its turn. */
-  isNew: boolean
-}
 
 export interface EditPlayback {
-  tracks: PlaybackTrack[]
-  /** The deleted layers that `leave` tracks fade. */
-  leaving: LeavingLayer[]
+  /** What the hand does, in order. */
+  acts: Act[]
+  /** Layers that go to their new place by themselves, at once. */
+  settling: Follower[]
   /** Where on the page it plays, before and after: what each of its frames draws again. */
   areas: Rect[]
-  total: number
 }
 
-/** The cursor's way to the first layer, before anything changes. */
-export const PLAYBACK_LEAD_MS = 180
-const CHANGE_MS = 640
-const GROW_MS = 320
-const FADE_MS = 220
-const LEAVE_MS = 280
-/** Between the starts of two new layers, at most; all of them start within `SPREAD_MS`. */
-const STEP_MS = 110
-const SPREAD_MS = 1500
-/** Typing: per character, and for a whole text at least and at most. */
-const CHARACTER_MS = 28
-const MIN_TYPE_MS = 160
-const MAX_TYPE_MS = 900
-/** Between the starts of two changed texts, at most; all of them start within `TEXTS_MS`. */
-const TEXT_STEP_MS = 160
-const TEXTS_MS = 800
 /** New layers drawn one by one; past this, the rest of a frame's layers appear with it. */
 const MAX_NEW_UNITS = 60
 /** An edit that moves more layers than this shows at once. */
 const MAX_CHANGED = 150
+/** Changed layers the hand goes to one by one; the rest change along with the last of them. */
+const MAX_LED = 12
 
 /** A layer smaller than this on screen, or a text with smaller type, shows its change at once. */
 const SMALLEST_SEEN_PX = 16
 const SMALLEST_TYPE_PX = 5
 
 const SIZE_FIELDS = ['width', 'height'] as const
-/** The fields that run from one value to another; what else an edit changes shows at once. */
-const PLAYED_FIELDS = [
-  'x',
-  'y',
-  ...SIZE_FIELDS,
-  'rotation',
-  'opacity',
-  'cornerRadius',
-  'topLeftRadius',
-  'topRightRadius',
-  'bottomRightRadius',
-  'bottomLeftRadius',
-  'fontSize',
-  'fills',
-  'strokes',
-  'effects'
-] as const satisfies readonly (keyof SceneNode)[]
+const PLACE_FIELDS = new Set<string>(['x', 'y', 'rotation', ...SIZE_FIELDS])
+
+/** A box this large on screen is drawn in its own colour, or its first grey would flash. */
+const MAX_BLANK_PX = 240
+/** A paint this light is drawn as it is: there is little to see in it being painted. */
+const LIGHT = 0.88
+const BLANK: Fill = {
+  type: 'SOLID',
+  color: { r: 0.85, g: 0.85, b: 0.85, a: 1 },
+  opacity: 1,
+  visible: true
+}
 
 const CONTAINERS = new Set<SceneNode['type']>([
   'FRAME',
@@ -121,8 +86,10 @@ export interface PlaybackScope {
   scale?: number
   /** Layers to leave alone, such as the text being edited. */
   skip?: (nodeId: string) => boolean
-  /** New layers the canvas showed already as they were written, each as it was shown. */
+  /** New layers the canvas had already as they were written, each as it was then. */
   drafted?: ReadonlyMap<string, SceneNode>
+  /** The edit is a step of something still being made, whose layers find their place themselves. */
+  settles?: boolean
 }
 
 /** Whether layers under `parent` are drawn as layers, on the page shown. */
@@ -155,20 +122,36 @@ function watchable(graph: SceneGraph, node: SceneNode, scope: PlaybackScope, bef
 }
 
 /** What the edit changed on a layer that was there before it, or stands in a deleted one's place. */
-function changedTracks(node: SceneNode, before: SceneNode): Omit<PlaybackTrack, 'start' | 'end'>[] {
-  const tracks: Omit<PlaybackTrack, 'start' | 'end'>[] = []
-  const fields = PLAYED_FIELDS.filter(
+function changedFields(node: SceneNode, before: SceneNode, legible: boolean): Partial<SceneNode> {
+  const typed = node.type === 'TEXT' && node.text !== before.text
+  const fields: (keyof SceneNode)[] = PLAYED_FIELDS.filter(
     (field) =>
       !isEqual(node[field], before[field]) &&
-      (followsBox(node) || !SIZE_FIELDS.some((size) => size === field))
+      // A text's box follows what is typed.
+      ((followsBox(node) && !typed) || !SIZE_FIELDS.some((size) => size === field))
   )
-  if (fields.length > 0) {
-    tracks.push({ nodeId: node.id, kind: 'change', from: pick(before, fields), isNew: false })
-  }
-  if (node.type === 'TEXT' && node.text !== before.text) {
-    tracks.push({ nodeId: node.id, kind: 'type', from: { text: before.text }, isNew: false })
-  }
-  return tracks
+  if (typed && legible) fields.push('text')
+  return pick(before, fields)
+}
+
+/** Whether the layout, rather than the edit, gave the layer the place and size that changed. */
+function laidOut(graph: SceneGraph, node: SceneNode, from: Partial<SceneNode>): boolean {
+  if (!Object.keys(from).every((field) => PLACE_FIELDS.has(field))) return false
+  if (from.rotation !== undefined) return false
+  const parent = node.parentId ? graph.getNode(node.parentId) : undefined
+  const inRow = parent && parent.layoutMode !== 'NONE' && node.layoutPositioning !== 'ABSOLUTE'
+  if ((from.x !== undefined || from.y !== undefined) && !inRow) return false
+  return SIZE_FIELDS.every((size) => {
+    if (from[size] === undefined || node.type === 'TEXT') return true
+    const horizontal = size === 'width'
+    if (node.layoutMode !== 'NONE') {
+      const main = (node.layoutMode === 'HORIZONTAL') === horizontal
+      if ((main ? node.primaryAxisSizing : node.counterAxisSizing) === 'HUG') return true
+    }
+    if (!inRow) return false
+    const main = (parent.layoutMode === 'HORIZONTAL') === horizontal
+    return main ? node.layoutGrow > 0 : node.layoutAlignSelf === 'STRETCH'
+  })
 }
 
 /**
@@ -189,11 +172,6 @@ function beforeEdit(graph: SceneGraph, change: DocumentChange) {
     const is = graph.getAbsolutePosition(node.parentId)
     return { ...before, x: before.x + was.x - is.x, y: before.y + was.y - is.y }
   }
-}
-
-function typingMs(before: string, after: string): number {
-  const length = Math.max(before.length, after.length)
-  return Math.min(MAX_TYPE_MS, Math.max(MIN_TYPE_MS, length * CHARACTER_MS))
 }
 
 /** A frame whose layers can be drawn after it: nothing makes it and them one picture. */
@@ -233,36 +211,76 @@ function newUnits(graph: SceneGraph, roots: readonly SceneNode[], isNew: (id: st
   return units
 }
 
-function newKind({ node, open }: { node: SceneNode; open: boolean }): PlaybackKind {
-  if (node.type === 'TEXT' && node.text && !node.textPathData) return 'type'
-  const alone = open || node.childIds.length === 0
-  return alone && followsBox(node) ? 'grow' : 'fade'
+function isLight(paint: Fill): boolean {
+  const { r, g, b } = paint.color
+  return paint.type === 'SOLID' && r * 0.21 + g * 0.72 + b * 0.07 > LIGHT
 }
 
-/** Whether a new layer has anything of its own to draw: a bare frame leaves the time to its layers. */
+/** What a new layer starts from: a text from nothing, a box from its corner, the rest unseen. */
+function newFrom(
+  { node, open }: { node: SceneNode; open: boolean },
+  scale: number
+): Partial<SceneNode> {
+  const legible = node.fontSize * scale >= SMALLEST_TYPE_PX
+  if (node.type === 'TEXT' && node.text && !node.textPathData && legible) return { text: '' }
+  if (!(open || node.childIds.length === 0) || !followsBox(node) || node.type === 'TEXT')
+    return { opacity: 0 }
+  const from: Partial<SceneNode> = { width: 1, height: 1 }
+  if (node.type !== 'ELLIPSE') {
+    if (node.cornerRadius > 0) from.cornerRadius = 0
+    if (node.independentCorners) {
+      Object.assign(from, {
+        topLeftRadius: 0,
+        topRightRadius: 0,
+        bottomRightRadius: 0,
+        bottomLeftRadius: 0
+      })
+    }
+  }
+  const paints = node.fills.filter(({ visible }) => visible)
+  const small = Math.min(node.width, node.height) * scale <= MAX_BLANK_PX
+  if (small && paints.length > 0 && !paints.every(isLight)) from.fills = [BLANK]
+  return from
+}
+
+/**
+ * Whether a new layer has anything of its own to draw: a bare frame leaves the time to its layers,
+ * and a text still empty to what will be written in it.
+ */
 function paints({ node, open }: { node: SceneNode; open: boolean }): boolean {
-  if (!open) return true
+  if (node.type === 'TEXT') return node.text !== ''
+  if (!open && (!CONTAINERS.has(node.type) || node.childIds.length > 0)) return true
   return [...node.fills, ...node.strokes].some((paint) => paint.visible)
 }
 
-function newTracks(
-  graph: SceneGraph,
-  roots: readonly SceneNode[],
-  isNew: (id: string) => boolean,
-  begin: number
-): PlaybackTrack[] {
-  const units = newUnits(graph, roots, isNew).filter(paints)
-  const step = Math.min(STEP_MS, SPREAD_MS / Math.max(1, units.length))
-  return units.map((unit, index) => {
-    const kind = newKind(unit)
-    const start = begin + index * step
-    const { id, text } = unit.node
-    let duration = kind === 'grow' ? GROW_MS : FADE_MS
-    if (kind === 'type') duration = typingMs('', text)
-    const from = kind === 'type' ? { text: '' } : {}
-    return { nodeId: id, kind, start, end: start + duration, from, isNew: true }
-  })
+/** `nodes` as they come in the document, outer and earlier ones first: the order a screen is read. */
+function inDocumentOrder(graph: SceneGraph, nodes: readonly SceneNode[]): SceneNode[] {
+  const pathOf = (node: SceneNode) => {
+    const path: number[] = []
+    for (let at: SceneNode | undefined = node; at?.parentId;) {
+      const parent: SceneNode | undefined = graph.getNode(at.parentId)
+      path.unshift(parent?.childIds.indexOf(at.id) ?? 0)
+      at = parent
+    }
+    return path
+  }
+  return nodes
+    .map((node) => ({ node, path: pathOf(node) }))
+    .toSorted((a, b) => {
+      const at = a.path.findIndex((index, depth) => index !== b.path.at(depth))
+      return at === -1 ? a.path.length - b.path.length : a.path[at] - (b.path.at(at) ?? -1)
+    })
+    .map(({ node }) => node)
 }
+
+const actOf = (nodeId: string, from: Partial<SceneNode>, isNew = false): Act => ({
+  nodeId,
+  isNew,
+  from,
+  gestures: gesturesFor(from, isNew),
+  followers: [],
+  leaving: []
+})
 
 /** The layers that were there before the edit, or stand for ones that were, each as it was. */
 function changedLayers(
@@ -289,47 +307,44 @@ function changedLayers(
   return changed
 }
 
-/**
- * How `change`, which the graph already holds, plays on screen; null when nothing of it can be
- * watched, or it is too large to.
- */
-export function planEditPlayback(
+/** Hands the changed layers out: those the hand changes, and those the layout moves along. */
+function castChanged(
   graph: SceneGraph,
-  change: DocumentChange,
-  scope: PlaybackScope
-): EditPlayback | null {
-  const pairs = pairReplaced(graph, change)
-  const replaced = pairs.before
-  for (const [id, shown] of scope.drafted ?? []) replaced.set(id, shown)
-  const created = new Set(change.created.flatMap(({ id }) => (replaced.has(id) ? [] : [id])))
-  const changed = changedLayers(graph, change, replaced, created)
-
-  const areas: Rect[] = []
-  const legible = ({ fontSize }: SceneNode) => fontSize * (scope.scale ?? 1) >= SMALLEST_TYPE_PX
-  const parts = changed.flatMap(({ node, before }) => {
-    const found = changedTracks(node, before).filter(({ kind }) => kind !== 'type' || legible(node))
-    if (found.length === 0 || !watchable(graph, node, scope, before)) return []
-    appendAll(areas, placesOf(graph, node, before))
-    return found
-  })
-  const moves = parts.filter(({ kind }) => kind === 'change')
-  const texts = parts.filter(({ kind }) => kind === 'type')
-  const tracks: PlaybackTrack[] = []
-  if (moves.length <= MAX_CHANGED) {
-    for (const part of moves) {
-      tracks.push({ ...part, start: PLAYBACK_LEAD_MS, end: PLAYBACK_LEAD_MS + CHANGE_MS })
-    }
+  parts: readonly { node: SceneNode; from: Partial<SceneNode> }[],
+  settles: boolean
+): { led: Act[]; following: Follower[] } {
+  const led: Act[] = []
+  const following: Follower[] = []
+  for (const { node, from } of parts) {
+    const own = pick(
+      from,
+      (Object.keys(from) as (keyof SceneNode)[]).filter((field) => !PLACE_FIELDS.has(field))
+    )
+    if (laidOut(graph, node, from)) following.push({ nodeId: node.id, from })
+    else if (settles) {
+      const place = omit(from, Object.keys(own) as (keyof SceneNode)[])
+      if (Object.keys(place).length > 0) following.push({ nodeId: node.id, from: place })
+      if (Object.keys(own).length > 0) led.push(actOf(node.id, own))
+    } else led.push(actOf(node.id, from))
   }
-  if (texts.length <= MAX_CHANGED) {
-    const step = Math.min(TEXT_STEP_MS, TEXTS_MS / Math.max(1, texts.length))
-    for (const [index, part] of texts.entries()) {
-      const start = PLAYBACK_LEAD_MS + index * step
-      const text = graph.getNode(part.nodeId)?.text ?? ''
-      tracks.push({ ...part, start, end: start + typingMs(part.from.text ?? '', text) })
-    }
-  }
+  const rest = led.splice(MAX_LED)
+  const last = led.at(-1)
+  if (last)
+    appendAll(
+      last.followers,
+      rest.map(({ nodeId, from }) => ({ nodeId, from }))
+    )
+  return { led, following }
+}
 
-  const leaving = leavingLayers(graph, change, pairs).filter(({ layers: [root], parentId }) => {
+/** The act that takes away what the edit deleted, if any of it can be watched. */
+function removal(
+  graph: SceneGraph,
+  leaving: LeavingLayer[],
+  scope: PlaybackScope,
+  areas: Rect[]
+): Act[] {
+  const watched = leaving.filter(({ layers: [root], parentId }) => {
     const parent = graph.getNode(parentId)
     if (!root.visible || root.isMask || !parent || !watchablePlace(graph, parent, scope))
       return false
@@ -340,11 +355,37 @@ export function planEditPlayback(
     areas.push(place)
     return true
   })
-  for (const { layers } of leaving) {
-    const [start, end] = [PLAYBACK_LEAD_MS, PLAYBACK_LEAD_MS + LEAVE_MS]
-    tracks.push({ nodeId: layers[0].id, kind: 'leave', start, end, from: {}, isNew: false })
-  }
+  if (watched.length === 0) return []
+  const [first] = watched
+  return [{ ...actOf(first.layers[0].id, {}), gestures: ['remove'], leaving: watched }]
+}
 
+/**
+ * How `change`, which the graph already holds, plays on screen; null when nothing of it can be
+ * watched, or it is too large to.
+ */
+export function planEditPlayback(
+  graph: SceneGraph,
+  change: DocumentChange,
+  scope: PlaybackScope
+): EditPlayback | null {
+  const scale = scope.scale ?? 1
+  const pairs = pairReplaced(graph, change)
+  const replaced = pairs.before
+  for (const [id, was] of scope.drafted ?? []) replaced.set(id, was)
+  const created = new Set(change.created.flatMap(({ id }) => (replaced.has(id) ? [] : [id])))
+
+  const areas: Rect[] = []
+  const parts = changedLayers(graph, change, replaced, created).flatMap(({ node, before }) => {
+    const from = changedFields(node, before, node.fontSize * scale >= SMALLEST_TYPE_PX)
+    if (Object.keys(from).length === 0 || !watchable(graph, node, scope, before)) return []
+    appendAll(areas, placesOf(graph, node, before))
+    return [{ node, from }]
+  })
+  const settles = scope.settles ?? false
+  const { led, following } = castChanged(graph, parts.length <= MAX_CHANGED ? parts : [], settles)
+
+  const acts = [...removal(graph, leavingLayers(graph, change, pairs), scope, areas), ...led]
   const isNew = (id: string) => created.has(id)
   const roots = change.created.flatMap(({ id }) => {
     const node = created.has(id) ? graph.getNode(id) : undefined
@@ -354,10 +395,19 @@ export function planEditPlayback(
     return [node]
   })
   if (roots.length <= MAX_NEW_UNITS) {
-    // Layers already there make room first.
-    const begin = PLAYBACK_LEAD_MS + (tracks.length > 0 ? CHANGE_MS / 2 : 0)
-    appendAll(tracks, newTracks(graph, roots, isNew, begin))
+    for (const unit of newUnits(graph, inDocumentOrder(graph, roots), isNew)) {
+      if (paints(unit)) acts.push(actOf(unit.node.id, newFrom(unit, scale), true))
+    }
   }
-  if (tracks.length === 0) return null
-  return { tracks, leaving, areas, total: tracks.reduce((last, { end }) => Math.max(last, end), 0) }
+
+  if (acts.length === 0 && following.length === 0) return null
+  if (settles) return { acts, settling: following, areas }
+  // With nothing for the hand to change itself, it moves the first of them.
+  if (acts.length === 0) {
+    const [first] = following.splice(0, 1)
+    acts.push(actOf(first.nodeId, first.from))
+  }
+  // The rest makes room, or closes up, as the hand sets to work.
+  appendAll(acts[0].followers, following)
+  return { acts, settling: [], areas }
 }

@@ -63,6 +63,7 @@ async function stageDraft(
 
 function draftController(store: EditorStore, threadId: string, callId: string) {
   let quietUntil = 0
+  let begun = false
   const isCurrent = ({ graph, pageId }: DraftTarget) =>
     store.graph === graph && graph.getNode(pageId)?.type === 'CANVAS'
   return createJSXPreviewController<DraftTarget>({
@@ -92,7 +93,9 @@ function draftController(store: EditorStore, threadId: string, callId: string) {
           if (calls.get(callId)?.made !== false) return
           const agent = threadAgentWriting(store, threadId, target.pageId)
           const shown = drawAgentDraft(store, callId, drawn, agent)
-          if (shown?.at) threadAgentWriting(store, threadId, target.pageId, shown.at)
+          // From there on its hand leads the cursor.
+          if (shown?.at && !begun) threadAgentWriting(store, threadId, target.pageId, shown.at)
+          begun ||= shown?.at != null
           if (shown) quietUntil = Math.max(quietUntil, performance.now() + shown.cost * REDRAW_REST)
         },
         dispose: () => dropAgentDraft(store, callId, drawn)

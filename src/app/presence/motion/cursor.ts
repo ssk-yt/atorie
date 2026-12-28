@@ -1,4 +1,4 @@
-import type { PresenceCursor } from '@open-pencil/core/canvas'
+import type { HandWork, PresenceCursor } from '@open-pencil/core/canvas'
 import { screenToWorld } from '@open-pencil/core/geometry'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
@@ -29,6 +29,8 @@ interface Motion {
 
 interface Steered {
   point: Vector
+  /** What it is at, in place of what its owner has selected. */
+  work: HandWork | null
   /** Once its edit is over, where the owner pointed then: the cursor stays until that moves. */
   left: { target: Vector | null } | null
 }
@@ -61,7 +63,7 @@ function step(store: EditorStore, motion: Motion, now: number): void {
   let moving = false
   store.state.presenceCursors = motion.targets.map((cursor) => {
     const steered = motion.steered.get(cursor.id)
-    if (steered) return { ...cursor, ...steered.point }
+    if (steered) return { ...cursor, ...steered.point, selection: undefined, work: steered.work }
     const glide = motion.glides.get(cursor.id)
     if (!glide) return cursor
     const { point, done } = glideAt(glide, now)
@@ -125,10 +127,15 @@ export function drawnCursor(store: EditorStore, id: string): Vector | null {
   return motion.steered.get(id)?.point ?? (glide ? glideAt(glide, performance.now()).point : null)
 }
 
-/** Draws the cursor `id` at `point` whatever its owner points at, until `leaveCursor`. */
-export function steerCursor(store: EditorStore, id: string, point: Vector): void {
+/** Draws the cursor `id` at `point`, at its `work`, whatever its owner points at, until `leaveCursor`. */
+export function steerCursor(
+  store: EditorStore,
+  id: string,
+  point: Vector,
+  work: HandWork | null = null
+): void {
   const motion = motionOf(store)
-  motion.steered.set(id, { point, left: null })
+  motion.steered.set(id, { point, work, left: null })
   if (motion.targets.some((cursor) => cursor.id === id)) step(store, motion, performance.now())
 }
 
@@ -139,6 +146,8 @@ export function leaveCursor(store: EditorStore, id: string): void {
   if (!steered) return
   const target = motion.targets.find((cursor) => cursor.id === id)
   steered.left = { target: target ? { x: target.x, y: target.y } : null }
+  steered.work = null
+  step(store, motion, performance.now())
 }
 
 /** The world point at the center of the view. */

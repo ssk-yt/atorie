@@ -4,13 +4,14 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import {
+  createHand,
   draftChange,
   draftOf,
-  hurryDraft,
-  newestDrafted,
+  giveEdit,
+  handValues,
+  moveHand,
   pairDrafted,
   planEditPlayback,
-  playedValues,
   withPlayedValues
 } from '#core/canvas/playback'
 import { captureDocumentChange } from '#core/editor/history/document-change'
@@ -41,18 +42,20 @@ describe('drafts of layers still being written', () => {
     const change = draftChange(graph, page(graph), next, first)
     expect(change.created.map(({ id }) => id)).toEqual(['c/0/1'])
     expect(change.updated.map(({ id }) => id)).toEqual(['c/0', 'c/0/0'])
-    expect(newestDrafted(next)?.id).toBe('c/0/1')
 
     const count = graph.nodes.size
     const playback = withPlayedValues(graph, next.moved, next.layers, () =>
-      expectDefined(planEditPlayback(graph, change, { pageId: page(graph), view }), 'playback')
+      expectDefined(
+        planEditPlayback(graph, change, { pageId: page(graph), view, settles: true }),
+        'playback'
+      )
     )
-    expect(playback.tracks.map(({ nodeId, kind }) => [nodeId, kind])).toEqual([
-      ['c/0', 'change'],
-      ['c/0/0', 'type'],
-      ['c/0/1', 'type']
+    // The card makes room by itself; the hand only writes.
+    expect(playback.settling.map(({ nodeId }) => nodeId)).toEqual(['c/0'])
+    expect(playback.acts.map(({ nodeId, gestures }) => [nodeId, gestures])).toEqual([
+      ['c/0/0', ['type']],
+      ['c/0/1', ['type']]
     ])
-    expect(hurryDraft(playback).total).toBeLessThan(500)
     expect(graph.nodes.size).toBe(count)
   })
 
@@ -74,26 +77,71 @@ describe('drafts of layers still being written', () => {
     expect(list.childIds).toEqual([below.id])
   })
 
-  test('the edit goes on from the draft: what it showed does not play again', () => {
+  test('the edit goes on from the draft: what it had is not made again', () => {
     const graph = new SceneGraph()
     const draft = draftOf(graph, stagedCard(graph, ['Title', 'Bo']), 'c')
     const finish = captureDocumentChange(graph, page(graph))
     const made = card(graph, page(graph), ['Title', 'Body', 'More'])
     const change = finish()
-    const drafted = pairDrafted(graph, change, draft, new Map([['c/0/1', { text: 'B' }]]))
+    const { before, now } = pairDrafted(graph, change, draft)
     const playback = expectDefined(
-      planEditPlayback(graph, change, { pageId: page(graph), view, drafted }),
+      planEditPlayback(graph, change, {
+        pageId: page(graph),
+        view,
+        drafted: before,
+        settles: true
+      }),
       'playback'
     )
     const [title, body, more] = expectDefined(graph.getNode(made), 'card').childIds
-    expect(playback.tracks.map(({ nodeId, kind, isNew }) => [nodeId, kind, isNew])).toEqual([
-      [made, 'change', false],
-      [body, 'type', false],
-      [more, 'type', true]
+    expect(now.get('c/0/0')).toBe(title)
+    expect(playback.settling.map(({ nodeId }) => nodeId)).toEqual([made])
+    expect(playback.acts.map(({ nodeId, from, isNew }) => [nodeId, from, isNew])).toEqual([
+      [body, { text: 'Bo' }, false],
+      [more, { text: '' }, true]
     ])
-    const start = playedValues(graph, playback, 0)
-    expect(start.get(title ?? '')).toBeUndefined()
-    expect(start.get(body ?? '')?.text).toBe('B')
+  })
+
+  test('a text still being typed goes on with what is written after it', () => {
+    const graph = new SceneGraph()
+    const pageId = page(graph)
+    const text = graph.createNode('TEXT', pageId, { text: 'Sign', width: 100, height: 20 })
+    const change = (edit: () => void) => {
+      const finish = captureDocumentChange(graph, pageId)
+      edit()
+      return expectDefined(
+        planEditPlayback(graph, finish(), { pageId, view, settles: true }),
+        'playback'
+      )
+    }
+    const hand = createHand()
+    const stage = { graph, scale: 1 }
+    const shown = () => handValues(stage, hand)
+    giveEdit(
+      [hand],
+      hand,
+      change(() => graph.updateNode(text.id, { text: 'Sign in' })),
+      shown()
+    )
+    const seen = new Set<string>()
+    const pass = (count: number) => {
+      for (let frame = 0; frame < count; frame++) {
+        moveHand(stage, hand, 10)
+        seen.add(shown().get(text.id)?.text ?? text.text)
+      }
+    }
+    pass(8)
+    giveEdit(
+      [hand],
+      hand,
+      change(() => graph.updateNode(text.id, { text: 'Sign in now' })),
+      shown()
+    )
+    expect(hand.acts).toHaveLength(1)
+    pass(200)
+    const lengths = [...seen].map(({ length }) => length)
+    expect(lengths).toEqual(lengths.toSorted((a, b) => a - b))
+    expect([...seen].at(-1)).toBe('Sign in now')
   })
 
   test('a layer moved to another parent sets out from where it was on the page', () => {
@@ -105,6 +153,6 @@ describe('drafts of layers still being written', () => {
     graph.insertChildAt(box.id, frame.id, 0)
     graph.updateNode(box.id, { x: 20, y: 20 })
     const playback = expectDefined(planEditPlayback(graph, finish(), { pageId, view }), 'playback')
-    expect(playedValues(graph, playback, 0).get(box.id)).toEqual({ x: -290, y: -90 })
+    expect(playback.acts[0]).toMatchObject({ nodeId: box.id, from: { x: -290, y: -90 } })
   })
 })

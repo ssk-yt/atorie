@@ -17,6 +17,9 @@ const LABEL_MAX_WIDTH = 160
 /** The sparkle that marks an agent's name. */
 const LABEL_SPARKLE_RADIUS = 4
 const LABEL_SPARKLE_GAP = 3
+/** What an agent's hand works on. */
+const HANDLE_SIZE = 7
+const CARET_WIDTH = 2
 
 function drawSelection(r: SkiaRenderer, canvas: Canvas, graph: SceneGraph, cursor: PresenceCursor) {
   if (!cursor.selection?.length && !cursor.outline?.length) return
@@ -39,6 +42,49 @@ function drawSelection(r: SkiaRenderer, canvas: Canvas, graph: SceneGraph, curso
   // In the layer's own space, so the box tracks rotation, flips, and parent transforms.
   const box = { color: r.ck.Color4f(red, g, b, 0.6), width: 1.5 }
   for (const nodeId of cursor.selection ?? []) outlineNode(r, canvas, graph, nodeId, box)
+}
+
+/** The box an agent's hand works on with the handles it holds it by, or where it types (fork). */
+function drawWork(
+  r: SkiaRenderer,
+  canvas: Canvas,
+  graph: SceneGraph,
+  { color: { r: red, g, b }, work }: PresenceCursor
+) {
+  const node = work && graph.getNode(work.nodeId)
+  if (!work || !node) return
+  const color = r.ck.Color4f(red, g, b, 1)
+  if (work.caret) {
+    const { x, y0, y1 } = work.caret
+    r.auxFill.setColor(color)
+    const left = worldXToScreen(r, x) - CARET_WIDTH / 2
+    const top = worldYToScreen(r, y0)
+    canvas.drawRect(r.ck.XYWHRect(left, top, CARET_WIDTH, (y1 - y0) * r.zoom), r.auxFill)
+    return
+  }
+  // Nothing to hold until it is there, and no box around a text while it is typed.
+  if (!work.holding || work.gesture === 'type') return
+  outlineNode(r, canvas, graph, node.id, { color, width: 1.5 })
+  const { x, y } = graph.getAbsolutePosition(node.id)
+  for (const [cx, cy] of [
+    [x, y],
+    [x + node.width, y],
+    [x, y + node.height],
+    [x + node.width, y + node.height]
+  ]) {
+    const handle = r.ck.XYWHRect(
+      worldXToScreen(r, cx) - HANDLE_SIZE / 2,
+      worldYToScreen(r, cy) - HANDLE_SIZE / 2,
+      HANDLE_SIZE,
+      HANDLE_SIZE
+    )
+    r.auxFill.setColor(r.ck.WHITE)
+    canvas.drawRect(handle, r.auxFill)
+    r.auxStroke.setColor(color)
+    r.auxStroke.setStrokeWidth(1.5)
+    r.auxStroke.setPathEffect(null)
+    canvas.drawRect(handle, r.auxStroke)
+  }
 }
 
 function arrowPath(r: SkiaRenderer, x: number, y: number) {
@@ -149,7 +195,8 @@ export function drawPresenceCursors(
   for (const cursor of cursors ?? []) {
     const x = worldXToScreen(r, cursor.x)
     const y = worldYToScreen(r, cursor.y)
-    drawSelection(r, canvas, graph, cursor)
+    if (cursor.work) drawWork(r, canvas, graph, cursor)
+    else drawSelection(r, canvas, graph, cursor)
     drawArrow(r, canvas, x, y, cursor)
     drawLabel(r, canvas, x, y, cursor)
   }

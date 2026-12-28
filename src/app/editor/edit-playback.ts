@@ -2,8 +2,6 @@ import { isEmptyDocumentChange, type DocumentChange } from '@open-pencil/core'
 import {
   draftAreas,
   draftChange,
-  hurryDraft,
-  newestDrafted,
   pairDrafted,
   planEditPlayback,
   type Draft
@@ -13,13 +11,14 @@ import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import type { EditorStore } from '@/app/editor/active-store'
 import {
+  afterPlaying,
   canPlay,
   forget,
-  MAX_REDRAW_MS,
+  keepsUp,
+  MAX_BEGUN_REDRAW_MS,
   play,
   playerFor,
   redrawCost,
-  rests,
   show,
   withDrafts
 } from '@/app/editor/playback/player'
@@ -27,13 +26,10 @@ import { agentCursorId } from '@/app/presence/registry'
 
 /*
  * Playing agents' edits on the canvas (fork): the document takes an edit at once, and the canvas
- * shows it being made, led by the agent's cursor, one edit after another. What an agent is still
- * writing is drawn as it is written. The person's own edits and undo show at once, as does
+ * shows the agent's cursor making it, one layer after another. What an agent is still writing is
+ * made as it is written. The person's own edits and undo show at once, as does
  * everything while animations are off, on another page, or off screen.
  */
-
-/** A draft is drawn, though without moving, where the canvas takes this long to draw it again. */
-const MAX_DRAFT_REDRAW_MS = 60
 
 function visibleRect({ state, getViewportSize }: EditorStore) {
   const { width, height } = getViewportSize()
@@ -48,7 +44,7 @@ function visibleRect({ state, getViewportSize }: EditorStore) {
 function planFor(
   store: EditorStore,
   change: DocumentChange,
-  drafted?: ReadonlyMap<string, SceneNode>
+  { settles = false, drafted }: { settles?: boolean; drafted?: ReadonlyMap<string, SceneNode> } = {}
 ) {
   const { graph, state } = store
   const replays = store.renderer?.feedback.geoReplays
@@ -60,6 +56,7 @@ function planFor(
     skip: (id) =>
       id === state.editingTextId ||
       graph.closest(id, (node) => replays?.has(node.id) === true) !== undefined,
+    settles,
     drafted
   })
 }
@@ -83,7 +80,7 @@ export function holdAgentEdit(store: EditorStore): () => void {
       if (graph.closest(node.id, ({ id }) => mine.has(id))) return
       mine.add(node.id)
       player.held.add(node.id)
-      show(store, player, performance.now())
+      show(store, player)
     }
   })
   return () => {
@@ -93,48 +90,62 @@ export function holdAgentEdit(store: EditorStore): () => void {
     stop()
     if (mine.size === 0) return
     for (const id of mine) player.held.delete(id)
-    if (store.graph === graph) show(store, player, performance.now())
+    if (store.graph === graph) show(store, player)
   }
 }
 
 /**
  * Plays `change`, an edit the document just took from the agent `agentId`, after its edits still
  * playing; layers drawn already as the call `callId` was written go on from there. Call it before
- * the next frame is drawn, or the edit is seen done before it plays.
+ * the next frame is drawn, or the edit is seen done before it plays. Returns whether it plays.
  */
 export function playAgentEdit(
   store: EditorStore,
   change: DocumentChange,
   agentId: string,
   callId?: string
-): void {
+): boolean {
   const player = playerFor(store)
   const draft = callId === undefined ? undefined : player.drafts.get(callId)
   if (callId !== undefined) player.drafts.delete(callId)
+  const drafted = draft && pairDrafted(store.graph, change, draft)
+  // What the hand has not made of the draft yet, it makes of the document's layers.
+  const acts = [...player.hands.values()].flatMap((hand) => hand.acts)
+  const now = (id: string) => drafted?.now.get(id) ?? id
+  for (const layer of [...acts, ...acts.flatMap(({ followers }) => followers), ...player.settling])
+    layer.nodeId = now(layer.nodeId)
+  if (drafted) player.shown = new Map([...player.shown].map(([id, values]) => [now(id), values]))
+
   const showAsIs = () => {
     // An earlier edit still playing on these layers would run on to where this one put them.
     for (const { id } of change.updated) forget(player, id)
-    if (draft) show(store, player, performance.now())
+    if (draft) show(store, player)
+    return false
   }
   if (isEmptyDocumentChange(change) || !canPlay(store)) return showAsIs()
-  const playback = planFor(
-    store,
-    change,
-    draft && pairDrafted(store.graph, change, draft, player.shown)
-  )
-  if (
-    !playback ||
-    rests(player, store.state.zoom, performance.now()) ||
-    redrawCost(store, playback.areas) > MAX_REDRAW_MS
-  )
-    return showAsIs()
+  const playback = planFor(store, change, {
+    settles: draft !== undefined,
+    drafted: drafted?.before
+  })
+  if (!playback) {
+    if (draft) show(store, player)
+    // The hand may have some of the draft still to make.
+    return draft !== undefined && player.hands.has(agentCursorId(agentId))
+  }
+  if (!keepsUp(store, player, playback, draft !== undefined)) return showAsIs()
   play(store, player, playback, agentCursorId(agentId))
+  return true
+}
+
+/** Calls `run` once the agent has made on the canvas what the document has of it already. */
+export function afterAgentEdits(store: EditorStore, agentId: string, run: () => void): void {
+  afterPlaying(store, agentCursorId(agentId), run)
 }
 
 /**
  * Draws `next`, what the call `callId` has written so far, in place of what it had before, led by
- * the agent `agentId`. Returns what the canvas takes to draw it, in ms, and where the layer
- * written last ends, or null when it is not drawn: `playAgentEdit` shows it once it is made.
+ * the agent `agentId`. Returns what the canvas takes to draw it, in ms, and where it begins, or
+ * null when it is not drawn: `playAgentEdit` shows it once it is made.
  */
 export function drawAgentDraft(
   store: EditorStore,
@@ -145,33 +156,30 @@ export function drawAgentDraft(
   if (!canPlay(store)) return null
   const player = playerFor(store)
   const { graph, state } = store
-  const change = draftChange(graph, state.currentPageId, next, player.drafts.get(callId))
+  const last = player.drafts.get(callId)
+  const change = draftChange(graph, state.currentPageId, next, last)
   player.drafts.set(callId, next)
   const { areas, playback, at } = withDrafts(player, () => {
-    const newest = newestDrafted(next)
-    const bounds = newest && graph.getNode(newest.id) && graph.getAbsoluteBounds(newest.id)
+    const root = next.layers.at(0)?.layers[0].id
     return {
       areas: draftAreas(graph, next),
-      playback: planFor(store, change),
-      at: bounds ? { x: bounds.x + bounds.width, y: bounds.y + bounds.height } : null
+      playback: planFor(store, change, { settles: true }),
+      at: root && graph.getNode(root) ? graph.getAbsolutePosition(root) : null
     }
   })
-  const now = performance.now()
   const cost = redrawCost(store, areas)
-  if (cost > MAX_DRAFT_REDRAW_MS) {
+  if (cost > MAX_BEGUN_REDRAW_MS) {
     dropAgentDraft(store, callId)
     return null
   }
-  if (playback && cost <= MAX_REDRAW_MS && !rests(player, state.zoom, now)) {
-    const cursor = agentId === undefined ? undefined : agentCursorId(agentId)
-    play(store, player, hurryDraft(playback), cursor, true)
+  if (playback && keepsUp(store, player, playback, last !== undefined)) {
+    play(store, player, playback, agentId === undefined ? undefined : agentCursorId(agentId))
   } else {
-    for (const { id } of change.updated) {
-      for (const { playback: earlier } of player.playing) {
-        earlier.tracks = earlier.tracks.filter(({ nodeId }) => nodeId !== id)
-      }
+    // With nothing new to play, what is under way goes on.
+    for (const { id } of playback ? change.updated : []) {
+      if (!next.moved.has(id)) forget(player, id)
     }
-    show(store, player, now)
+    show(store, player)
   }
   return { cost, at }
 }
@@ -182,5 +190,5 @@ export function dropAgentDraft(store: EditorStore, callId: string, draft?: Draft
   const shown = player.drafts.get(callId)
   if (!shown || (draft && shown !== draft)) return
   player.drafts.delete(callId)
-  show(store, player, performance.now())
+  show(store, player)
 }

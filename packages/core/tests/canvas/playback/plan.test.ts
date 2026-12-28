@@ -1,9 +1,20 @@
 import { describe, expect, test } from 'bun:test'
 
+import { uniq } from 'es-toolkit'
+
 import { SceneGraph, type Fill } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
-import { planEditPlayback, playbackPoint, playedValues, stillLeaving } from '#core/canvas/playback'
+import {
+  createHand,
+  giveEdit,
+  handLeaving,
+  handValues,
+  handWork,
+  moveHand,
+  planEditPlayback,
+  type EditPlayback
+} from '#core/canvas/playback'
 import { typedText } from '#core/canvas/playback/text'
 import { captureDocumentChange } from '#core/editor/history/document-change'
 
@@ -21,48 +32,147 @@ function setup() {
   return { graph, pageId, play }
 }
 
+/** A hand that makes `playback`, seen every 10 ms: what it holds, where it is, and what shows. */
+function perform(graph: SceneGraph, playback: EditPlayback) {
+  const hand = createHand()
+  const caret = ({ text }: { text: string }) => ({ x: text.length * 10, y0: 0, y1: 20 })
+  const stage = { graph, scale: 1, caret }
+  giveEdit([hand], hand, playback, new Map())
+  const seen = []
+  while (hand.acts.length > 0 && seen.length < 5000) {
+    moveHand(stage, hand, 10)
+    seen.push({
+      work: handWork(stage, hand),
+      at: expectDefined(hand.at ?? undefined, 'place'),
+      values: handValues(stage, hand),
+      leaving: handLeaving(hand)
+    })
+  }
+  return seen
+}
+
 describe('playing an edit', () => {
-  test('a layer goes from where it was to where it is, and is left alone after', () => {
+  test('the hand pulls the edge that moves, and leaves the layer as the document has it', () => {
     const { graph, pageId, play } = setup()
     const box = graph.createNode('RECTANGLE', pageId, { x: 0, y: 0, width: 100, height: 100 })
     const playback = expectDefined(
-      play(() => graph.updateNode(box.id, { x: 200, width: 300 })),
+      play(() => graph.updateNode(box.id, { width: 300 })),
       'playback'
     )
-    expect(playedValues(graph, playback, 0).get(box.id)).toEqual({ x: 0, width: 100 })
-    const { start, end } = expectDefined(playback.tracks[0], 'track')
-    const half = playedValues(graph, playback, (start + end) / 2)
-    expect(half.get(box.id)).toEqual({ x: 100, width: 200 })
-    // The cursor holds the corner that is being dragged.
-    expect(playbackPoint(graph, playback, (start + end) / 2, half)).toEqual({ x: 300, y: 100 })
-    expect(playedValues(graph, playback, playback.total).size).toBe(0)
-    expect(box).toMatchObject({ x: 200, width: 300 })
+    const seen = perform(graph, playback)
+    for (const { at, values, work } of seen) {
+      if (work?.holding) expect(at).toEqual({ x: values.get(box.id)?.width ?? 0, y: 50 })
+    }
+    expect(seen[0]?.values.get(box.id)?.width).toBeLessThan(110)
+    expect(seen.at(-1)?.values.size).toBe(0)
+    expect(box).toMatchObject({ width: 300 })
   })
 
-  test('new layers wait out of sight, then are drawn one after another', () => {
+  test('a button is dragged out, made longer, rounded, painted, and then its label typed', () => {
     const { graph, pageId, play } = setup()
-    let ids: string[] = []
+    let button = ''
+    let label = ''
     const playback = expectDefined(
       play(() => {
-        const frame = graph.createNode('FRAME', pageId, {
-          width: 400,
-          height: 300,
-          fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, opacity: 1, visible: true }]
-        })
-        const title = graph.createNode('TEXT', frame.id, { text: 'Hello', width: 80, height: 20 })
-        ids = [frame.id, title.id]
+        button = graph.createNode('FRAME', pageId, {
+          x: 100,
+          y: 100,
+          width: 300,
+          height: 50,
+          cornerRadius: 25,
+          fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 1, a: 1 }, opacity: 1, visible: true }]
+        }).id
+        label = graph.createNode('TEXT', button, {
+          x: 130,
+          y: 15,
+          text: 'Login',
+          width: 40,
+          height: 20
+        }).id
       }),
       'playback'
     )
-    expect(playback.tracks.map(({ nodeId, kind }) => [nodeId, kind])).toEqual([
-      [ids[0], 'grow'],
-      [ids[1], 'type']
-    ])
-    const waiting = playedValues(graph, playback, 0)
-    expect(ids.map((id) => waiting.get(id))).toEqual([{ opacity: 0 }, { opacity: 0 }])
-    expect(expectDefined(playback.tracks[1], 'title').start).toBeGreaterThan(
-      expectDefined(playback.tracks[0], 'frame').start
+    const seen = perform(graph, playback)
+    const held = seen.flatMap(({ work, at, values }) =>
+      work?.holding ? [{ work, at, values }] : []
     )
+    expect(uniq(held.map(({ work }) => `${work.nodeId} ${work.gesture}`))).toEqual([
+      `${button} draw`,
+      `${button} round`,
+      `${button} paint`,
+      `${label} type`
+    ])
+    const during = (gesture: string) => held.filter(({ work }) => work.gesture === gesture)
+
+    let square = false
+    for (const { at, values } of during('draw')) {
+      const { width = 300, height = 50, cornerRadius } = values.get(button) ?? {}
+      // The corner drawn is under the cursor, and square until it is rounded.
+      expect(at.x).toBeCloseTo(100 + width)
+      expect(at.y).toBeCloseTo(100 + height)
+      expect(cornerRadius).toBe(0)
+      square ||= width < 50 && width === height
+    }
+    expect(square).toBe(true)
+    for (const { at, values } of during('round'))
+      expect(at.x).toBeCloseTo(400 - (values.get(button)?.cornerRadius ?? 25))
+
+    // Nothing of the label before the button is done.
+    for (const { work, values } of seen)
+      if (work?.nodeId === button) expect(values.get(label)).toEqual({ opacity: 0 })
+    const texts: string[] = []
+    for (const { work, at, values } of during('type')) {
+      const text = values.get(label)?.text ?? ''
+      expect(work.caret).toEqual({ x: 230 + text.length * 10, y0: 115, y1: 135 })
+      expect(at).toEqual({ x: 230 + text.length * 10, y: 135 })
+      if (texts.at(-1) !== text) texts.push(text)
+    }
+    expect(texts.slice(0, 5)).toEqual(['', 'L', 'Lo', 'Log', 'Logi'])
+  })
+
+  test('new layers are made in the order they are read, not the one they were created in', () => {
+    const { graph, pageId, play } = setup()
+    const frame = graph.createNode('FRAME', pageId, { width: 300, height: 300 })
+    const inner = graph.createNode('FRAME', frame.id, { width: 300, height: 100, fills: [] })
+    let ids: string[] = []
+    const playback = play(() => {
+      const last = graph.createNode('RECTANGLE', frame.id, { y: 200, width: 50, height: 50 })
+      const first = graph.createNode('RECTANGLE', inner.id, { width: 50, height: 50 })
+      ids = [first.id, last.id]
+    })
+    expect(playback?.acts.map(({ nodeId }) => nodeId)).toEqual(ids)
+  })
+
+  test('the hand leaves out what has nothing to see yet', () => {
+    const { graph, pageId, play } = setup()
+    const playback = play(() => {
+      graph.createNode('FRAME', pageId, { width: 300, height: 50, fills: [] })
+      graph.createNode('TEXT', pageId, { text: '', width: 100, height: 20 })
+    })
+    expect(playback).toBeNull()
+  })
+
+  test('what the layout moves goes along with the layer the hand changes', () => {
+    const { graph, pageId, play } = setup()
+    const list = graph.createNode('FRAME', pageId, {
+      width: 200,
+      height: 300,
+      layoutMode: 'VERTICAL'
+    })
+    const field = graph.createNode('RECTANGLE', list.id, { width: 200, height: 40 })
+    const below = graph.createNode('RECTANGLE', list.id, { y: 40, width: 200, height: 40 })
+    const playback = expectDefined(
+      play(() => {
+        graph.updateNode(field.id, { height: 80 })
+        graph.updateNode(below.id, { y: 80 })
+      }),
+      'playback'
+    )
+    expect(playback.acts.map(({ nodeId }) => nodeId)).toEqual([field.id])
+    for (const { values } of perform(graph, playback)) {
+      const { height = 80 } = values.get(field.id) ?? {}
+      expect(values.get(below.id)?.y ?? 80).toBeCloseTo(height)
+    }
   })
 
   test('a frame rendered over another turns into it rather than starting from nothing', () => {
@@ -83,8 +193,8 @@ describe('playing an edit', () => {
       }),
       'playback'
     )
-    expect(playback.tracks.every(({ isNew }) => !isNew)).toBe(true)
-    expect(playedValues(graph, playback, 0).get(title)?.text).toBe('Old')
+    expect(playback.acts.every(({ isNew }) => !isNew)).toBe(true)
+    expect(perform(graph, playback)[0]?.values.get(title)?.text).toBe('Old')
   })
 
   test('a deleted layer fades out where it lay, in the frame that replaced its own', () => {
@@ -101,19 +211,19 @@ describe('playing an edit', () => {
       }),
       'playback'
     )
-    expect(playback.leaving).toHaveLength(1)
-    expect(playback.leaving[0]).toMatchObject({
+    const leaving = playback.acts.flatMap((act) => act.leaving)
+    expect(leaving).toHaveLength(1)
+    expect(leaving[0]).toMatchObject({
       parentId: card,
       over: [graph.getNode(card)?.childIds[0]]
     })
-    expect(playback.leaving[0].layers.map(({ id }) => id)).toEqual([gone.id])
+    expect(leaving[0]?.layers.map(({ id }) => id)).toEqual([gone.id])
     expect(keep.id).not.toBe(gone.id)
-    const { start, end } = expectDefined(
-      playback.tracks.find(({ kind }) => kind === 'leave'),
-      'track'
+    const fades = perform(graph, playback).map(
+      ({ values, leaving: left }) => left.length > 0 && values.get(gone.id)?.opacity
     )
-    expect(playedValues(graph, playback, (start + end) / 2).get(gone.id)).toEqual({ opacity: 0.5 })
-    expect(stillLeaving(playback, end)).toEqual([])
+    expect(fades.some((opacity) => opacity !== false && (opacity ?? 1) < 0.6)).toBe(true)
+    expect(fades.at(-1)).toBe(false)
     expect(graph.getNode(gone.id)).toBeUndefined()
   })
 
@@ -131,9 +241,9 @@ describe('playing an edit', () => {
       }),
       'playback'
     )
-    const first = playedValues(graph, playback, 0)
-    expect(made.map((id) => first.get(id)?.text)).toEqual(['two', 'one'])
-    expect(playback.leaving).toEqual([])
+    const first = perform(graph, playback)[0]?.values
+    expect(made.map((id) => first?.get(id)?.text)).toEqual(['two', 'one'])
+    expect(playback.acts.flatMap(({ leaving }) => leaving)).toEqual([])
   })
 
   test('a gradient, a shadow, and a corner run between their values', () => {
@@ -158,10 +268,17 @@ describe('playing an edit', () => {
       play(() => graph.updateNode(box.id, { cornerRadius: 20, fills: [paint(1)] })),
       'playback'
     )
-    const { start, end } = expectDefined(playback.tracks[0], 'track')
-    const half = expectDefined(playedValues(graph, playback, (start + end) / 2).get(box.id), 'half')
-    expect(half.cornerRadius).toBe(10)
-    expect(half.fills?.[0].gradientStops?.map(({ color }) => color.r)).toEqual([0.5, 0.5])
+    const seen = perform(graph, playback).map(({ values }) => values.get(box.id))
+    expect(seen.some((shown) => (shown?.cornerRadius ?? 0) > 5 && shown?.cornerRadius !== 20)).toBe(
+      true
+    )
+    const reds = seen.flatMap((shown) => {
+      const stops = shown?.fills?.[0]?.gradientStops ?? []
+      expect(new Set(stops.map(({ color }) => color.r)).size).toBeLessThan(2)
+      return stops.slice(0, 1).map(({ color }) => color.r)
+    })
+    expect(reds).toEqual(reds.toSorted((a, b) => a - b))
+    expect(reds.some((red) => red > 0.3 && red < 0.7)).toBe(true)
   })
 
   test('what is off screen, on another page, or skipped shows at once', () => {
@@ -195,7 +312,7 @@ describe('playing an edit', () => {
     expect(planEditPlayback(graph, change, { pageId, view, scale: 0.04 })).toBeNull()
   })
 
-  test('a large edit stays within the time and the layers it may play', () => {
+  test('a large edit has the hand make so many layers, and the rest with them', () => {
     const { graph, pageId, play } = setup()
     const playback = expectDefined(
       play(() => {
@@ -209,8 +326,7 @@ describe('playing an edit', () => {
       }),
       'playback'
     )
-    expect(playback.tracks.length).toBeLessThanOrEqual(60)
-    expect(playback.total).toBeLessThan(3000)
+    expect(playback.acts.length).toBeLessThanOrEqual(60)
   })
 })
 
@@ -229,7 +345,7 @@ describe('typing', () => {
     const node = { text: 'ab😀😀cd', styleRuns: [{ start: 6, length: 2, style }] }
     for (let step = 0; step <= 20; step++) {
       const { text, styleRuns } = typedText(node, 'abcd', step / 20)
-      expect(text.isWellFormed()).toBe(true)
+      expect(text).not.toMatch(/\p{Surrogate}/u)
       expect(styleRuns).toEqual([{ start: text.length - 2, length: 2, style }])
     }
   })

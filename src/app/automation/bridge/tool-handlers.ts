@@ -109,6 +109,7 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
     const figma = makeFigma(store, target.pageId, signal)
     // An agent's change to a logo frame replays on the canvas (fork).
     const agentId = session && sessionAgentId(store, session)
+    const shown = { plays: false }
     const result = await withAgentGeoEdits(store.graph, prepared.args, () =>
       runEditorTool({
         store,
@@ -126,14 +127,17 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
                 settleThreadDraft(session.call)
                 return holdAgentEdit(store)
               },
-              edited: (change) => playAgentEdit(store, change, agentId, session.call)
+              edited: (change) => {
+                shown.plays = playAgentEdit(store, change, agentId, session.call)
+              }
             }
           : undefined
       })
     )
     if (def.mutates) {
       store.requestRender()
-      store.flashNodes(extractNodeIds(result))
+      // What the agent's cursor is seen making needs no pointing out.
+      if (!shown.plays) store.flashNodes(extractNodeIds(result))
     }
     // `switch_page` moves a thread's agent, its later calls and its window, to that page (fork).
     if (session?.chat && figma.currentPageId !== target.pageId)

@@ -27,22 +27,31 @@ export {
 } from './renderer/skia'
 export { createOffscreenRenderer, withOffscreenRenderer } from './renderer/offscreen'
 export {
+  createHand,
   draftAreas,
   draftChange,
   draftOf,
-  hurryDraft,
-  newestDrafted,
+  ease,
+  giveEdit,
+  handBacklog,
+  handLeaving,
+  handValues,
+  handWork,
+  letGo,
+  mixFields,
+  moveHand,
   pairDrafted,
-  PLAYBACK_LEAD_MS,
   planEditPlayback,
-  playbackPoint,
-  playedValues,
-  stillLeaving,
+  textCaret,
   withPlayedValues,
   type Draft,
   type EditPlayback,
+  type Follower,
+  type Hand,
+  type HandWork,
   type LeavingLayer,
-  type PlayedValues
+  type PlayedValues,
+  type Stage
 } from './playback'
 export { planReplay, type ReplayPlan } from '#core/geo-logo/replay'
 export {
