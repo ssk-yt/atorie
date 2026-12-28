@@ -49,7 +49,9 @@ export async function claimThreads(store: EditorStore, room: ThreadsRoom): Promi
   }
   const to = `d_${randomHex(8)}`
   // The file's own copy is what this document had; a Cloud document carries none.
-  const source = threadsSnapshotIn(store.graph) ?? snapshotOf(room)
+  const kept = threadsSnapshotIn(store.graph)
+  if (!kept) await room.linesReady()
+  const source = kept ?? snapshotOf(room)
   const target = openThreadsRoom(to)
   await target.ready
   const copied = copiedSnapshot(source, true)
@@ -79,5 +81,7 @@ export async function settleThreadsBeforeWrite(graph: SceneGraph): Promise<void>
   const room = openThreadsRoom(id)
   await room.ready
   if (await claimThreads(store, room)) return
-  if (keepsThreadsCopy(store)) writeThreadsCopy(graph, room)
+  if (!keepsThreadsCopy(store)) return
+  await room.linesReady()
+  writeThreadsCopy(graph, room)
 }

@@ -51,6 +51,7 @@ export async function exportDocumentFig(
   if (withThreads && id) {
     const room = openThreadsRoom(id)
     await room.ready
+    await room.linesReady()
     const copied = copiedSnapshot(snapshotOf(room), true)
     if (copied) pluginData = withThreadsCopy(withThreadsId(pluginData, `d_${randomHex(8)}`), copied)
   }

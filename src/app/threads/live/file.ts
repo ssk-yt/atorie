@@ -153,7 +153,11 @@ export function mirrorThreadsIntoDocument(
   let timer: ReturnType<typeof setTimeout> | undefined
   const write = () => {
     timer = undefined
-    if (keepsThreadsCopy(store)) setThreadsCopy(store.graph, snapshotOf(room))
+    if (!keepsThreadsCopy(store)) return
+    // Never a copy with lines missing; reading them tells the room's observers, which write again.
+    const copy = snapshotOf(room)
+    if (copy.threads.every((thread) => room.unreadLines(thread.id) === 0))
+      setThreadsCopy(store.graph, copy)
   }
   const stop = room.observe(() => {
     clearTimeout(timer)

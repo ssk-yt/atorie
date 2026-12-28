@@ -21,6 +21,8 @@ export type ThreadsRoomLink = {
   stream: CollabAction
   onStep: (listener: (inStep: boolean) => void) => () => void
   resync: () => void
+  /** Calls `listener` when the room, being full, turns this page away for good. */
+  onFull: (listener: () => void) => void
   /** Where the threads' images and files are kept in Cloud (docs/06 §1.3). */
   blobs: ThreadBlobStore
   /** This person's Cloud account, which their runs and threads name for the inbox. */

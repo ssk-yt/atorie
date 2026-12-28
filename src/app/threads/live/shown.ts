@@ -71,3 +71,10 @@ export function shownLines(
   if (next) shown.push(next)
   return shown
 }
+
+/** The conversation, saying first how many earlier lines could not be read yet (`moved.ts`). */
+export function withUnread(shown: MockLine[], unread: number): MockLine[] {
+  if (unread === 0) return shown
+  const text = `以前の会話 ${unread} 件を読み込めていません`
+  return [{ role: 'system', author: '', text }, ...shown]
+}

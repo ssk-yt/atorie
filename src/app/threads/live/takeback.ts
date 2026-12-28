@@ -97,6 +97,7 @@ async function takeOut(threadId: string, sent: SentMessage): Promise<void> {
     const client = await companion()
     if (!client) throw new Error('Companion に接続できません')
     await stopRun(client, room, at, runId)
+    await room.linesReady(threadId)
     const written = room.lines(threadId).filter((line) => line.runId === runId)
     if (written.some((line) => line.author === sent.author && !line.via))
       await revertExchange(sent.store, room, threadId, sent.author, false)

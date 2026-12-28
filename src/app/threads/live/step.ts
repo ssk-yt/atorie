@@ -21,11 +21,17 @@ const SEND_WAIT_MS = 15 * SECOND_MS
 
 /** Documents in Cloud whose copy is not in step now. */
 const outOfStep = new Set<string>()
-/** What waits for a document's copy to be in step, by document. */
-const waiting = new Map<string, Set<() => void>>()
+/** Documents whose room turned this page away for good, being full: they stay out of step. */
+const full = new Set<string>()
+/** What waits for a document's copy to be in step, by document; told why when it never will be. */
+const waiting = new Map<string, Set<(error?: Error) => void>>()
+
+export const THREADS_FULL =
+  'スレッドの記録が Cloud の上限に達したため、送れません。文書を開き直しても続くときは、古い記録を減らす必要があります'
 
 function nowInStep(documentId: string): boolean {
   const was = outOfStep.delete(documentId)
+  full.delete(documentId)
   for (const go of waiting.get(documentId) ?? []) go()
   waiting.delete(documentId)
   return was
@@ -64,6 +70,7 @@ export function isInStep(documentId: string): boolean {
  */
 export function whenInStep(documentId: string, timeoutMs = SEND_WAIT_MS): Promise<void> {
   if (isInStep(documentId)) return Promise.resolve()
+  if (full.has(documentId)) return Promise.reject(new Error(THREADS_FULL))
   return new Promise((resolve, reject) => {
     const waiters = waiting.get(documentId) ?? new Set()
     waiting.set(documentId, waiters)
@@ -71,12 +78,21 @@ export function whenInStep(documentId: string, timeoutMs = SEND_WAIT_MS): Promis
       waiters.delete(go)
       reject(new Error('Cloud と同期できていません。少し待ってから送り直してください'))
     }, timeoutMs)
-    const go = () => {
+    const go = (error?: Error) => {
       clearTimeout(timer)
-      resolve()
+      if (error) reject(error)
+      else resolve()
     }
     waiters.add(go)
   })
+}
+
+/** The document's room is full and turned this page away: waiting longer changes nothing. */
+export function stepLost(documentId: string): void {
+  outOfStep.add(documentId)
+  full.add(documentId)
+  for (const go of waiting.get(documentId) ?? []) go(new Error(THREADS_FULL))
+  waiting.delete(documentId)
 }
 
 /** A Cloud document opens: out of step until its room joins and its server answers. */

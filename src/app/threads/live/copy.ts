@@ -91,6 +91,7 @@ export async function copyThreads(
   settleCopies()
   const original = openThreadsRoom(from)
   await original.ready
+  if (withThreads) await original.linesReady()
   const copied = copiedSnapshot(snapshotOf(original), withThreads)
   const target = openThreadsRoom(to)
   await target.ready

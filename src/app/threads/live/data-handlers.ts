@@ -116,19 +116,24 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   },
   async 'data.lines.load'(params) {
     const { threadId } = v.parse(threadLinesSchema, params)
-    const lines = (await room(params)).lines(threadId)
-    return { lines: linesToCarry(lines, companionFrameBytes()) }
+    const opened = await room(params)
+    // Never part of a conversation: the CLI would resume as if the rest had not been said.
+    await opened.linesReady(threadId)
+    return { lines: linesToCarry(opened.lines(threadId), companionFrameBytes()) }
   },
   async 'data.lines.append'(params) {
     const { threadId, lines, run } = v.parse(linesAppendParamsSchema, params)
     const opened = await steppedRoom(params)
+    await opened.linesReady(threadId)
     requireLock(opened.thread(threadId), run)
     return { count: opened.appendLines(threadId, lines) }
   },
   /** A run that lost its lock leaves only what the machine that took it had (03 §2.7). */
   async 'data.lines.lost'(params) {
     const { threadId, runId, after } = v.parse(linesLostParamsSchema, params)
-    return { count: (await steppedRoom(params)).yieldRun(threadId, runId, after) }
+    const opened = await steppedRoom(params)
+    await opened.linesReady(threadId)
+    return { count: opened.yieldRun(threadId, runId, after) }
   },
   /**
    * The design's restores since the thread's last run, for the run about to start (06 §2.4); a

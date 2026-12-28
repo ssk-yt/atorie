@@ -45,6 +45,8 @@ function isNoticeOf(line: TranscriptLine | undefined, runIds: string[]): boolean
 
 /** The thread's last exchange, when `me` started it; someone else's exchange is theirs to undo. */
 export function lastExchange(room: ThreadsRoom, threadId: string, me: string): Exchange | null {
+  // With lines still to be read, the last one here may not be the last one said.
+  if (room.unreadLines(threadId) > 0) return null
   const lines = room.lines(threadId)
   const start = lines.findLastIndex(isPersonMessage)
   const message = lines.at(start)
@@ -113,6 +115,7 @@ export async function previewExchange(
   threadId: string,
   me: string
 ): Promise<RevertResult | null> {
+  await room.linesReady(threadId)
   const exchange = lastExchange(room, threadId, me)
   if (refusal(room, threadId, exchange) || !exchange) return null
   const changes = await exchangeChanges(exchange)
@@ -131,6 +134,7 @@ export async function revertExchange(
   me: string,
   force: boolean
 ): Promise<{ message: OutgoingMessage; result: RevertResult }> {
+  await room.linesReady(threadId)
   const exchange = lastExchange(room, threadId, me)
   const refused = refusal(room, threadId, exchange)
   if (refused || !exchange) throw new Error(refused ?? '取り消せません')

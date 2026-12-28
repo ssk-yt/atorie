@@ -50,7 +50,7 @@ import { agentsSettled, settleAgents } from './roster'
 import { followScheduler, setRunning } from './scheduler'
 import { acceptedRun, takenBack } from './sent'
 import { shareThreads } from './sharing'
-import { shownLines } from './shown'
+import { shownLines, withUnread } from './shown'
 import { forgetGoing, live } from './state'
 import { awaitStep, forgetStep, whenInStep } from './step'
 import { unsentThreads } from './unsent'
@@ -169,7 +169,7 @@ function project(
     cost: costLabel(usage.costUsd)
   }
   Object.assign(thread, { anchorNodeId: record.anchors[0], pageId: record.page })
-  thread.lines = shown
+  thread.lines = withUnread(shown, room?.unreadLines(record.id) ?? 0)
   thread.runner = runnerOf(record)
   thread.archived = record.archived
   Object.assign(thread, relations(record, lines))

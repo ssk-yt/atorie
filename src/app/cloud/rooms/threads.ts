@@ -125,13 +125,23 @@ export async function joinCloudThreadsRoom(
     throw error
   }
   if (first.provider !== 'relay' || !first.serverURL) return null
+  // Kept, since the room may turn the page away before anyone listens.
+  let full = false
+  let whenFull: (() => void) | null = null
   const connection = connectCollabRoom({
     roomId: first.roomId,
     ydoc: doc,
     awareness,
     updatePeersList: () => undefined,
     joinRoom: cloudRelayTransport(first.serverURL, first, entry.next, {
-      onRefused: () => viewerLostThreads(store)
+      onRefused({ tooLarge }) {
+        if (!tooLarge) {
+          viewerLostThreads(store)
+          return
+        }
+        full = true
+        whenFull?.()
+      }
     })
   })
   // In step once the room's server has answered this page's state, until the page loses it.
@@ -161,6 +171,10 @@ export async function joinCloudThreadsRoom(
       listeners.add(listener)
       listener(inStep)
       return () => listeners.delete(listener)
+    },
+    onFull(listener) {
+      whenFull = listener
+      if (full) listener()
     },
     resync() {
       // Out of step until the server answers again; a socket that died never does, and the

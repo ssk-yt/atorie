@@ -1,4 +1,7 @@
+import * as Y from 'yjs'
+
 import type { EditorStore } from '@/app/editor/active-store'
+import { toast } from '@/app/shell/ui'
 
 import { isCloudDocument, joinThreadsRoom, threadsRunIn } from './access'
 import { blobsNamed, shareKeptBlobs, useThreadBlobStore } from './blobs'
@@ -8,8 +11,20 @@ import { hearThreadStream } from './notifications'
 import { sharePresence } from './presence'
 import type { ThreadsRoom } from './room'
 import { settleAgents } from './roster'
-import { awaitStep, followStep, forgetStep } from './step'
+import { awaitStep, followStep, forgetStep, stepLost, THREADS_FULL } from './step'
 import { joinThreadStream } from './stream'
+
+/** Where a person hears that the threads near what a room holds, 20 MiB on atorie.ssk.yt. */
+const NEARLY_FULL_BYTES = 16 * 1024 * 1024
+const toldNearlyFull = new Set<string>()
+
+/** Says once that the threads near what their room holds, before it turns anyone away. */
+function warnNearlyFull({ documentId, doc }: ThreadsRoom) {
+  if (toldNearlyFull.has(documentId)) return
+  if (Y.encodeStateAsUpdate(doc).byteLength < NEARLY_FULL_BYTES) return
+  toldNearlyFull.add(documentId)
+  toast.warning('この文書のスレッドの記録が、Cloud の上限に近づいています')
+}
 
 /**
  * Joins a Cloud document's threads to its threads room, where everyone who may read them syncs
@@ -60,6 +75,11 @@ export async function shareThreads(
     if (!inStep || settled) return
     settled = true
     settleAgents(opened)
+    warnNearlyFull(opened)
+  })
+  link.onFull(() => {
+    stepLost(documentId)
+    if (threadsRunIn(store)) toast.error(THREADS_FULL)
   })
   // Its images and files go to the workspace with it, and come back from there (docs/06 §1.3).
   const stopBlobs = useThreadBlobStore(documentId, link.blobs)

@@ -1,3 +1,4 @@
+import { limitAsync } from 'es-toolkit'
 import * as v from 'valibot'
 import { clearDocument, IndexeddbPersistence } from 'y-indexeddb'
 import { Awareness } from 'y-protocols/awareness'
@@ -19,6 +20,9 @@ import {
   type TranscriptLine
 } from '@open-pencil/threads/protocol'
 
+import { getBlob, whenBlobsChange } from './blobs'
+import { readMovedLines, unpackLines, type MovedLines } from './moved'
+
 /**
  * A document's threads as the threads sync room holds them (06 §2.1): the ledger, each thread's
  * transcript, and the agents. Until the document is shared it lives on this machine only, kept
@@ -36,7 +40,18 @@ export interface ThreadsRoom {
   threads(): ThreadRecord[]
   thread(id: string): ThreadRecord | null
   putThread(record: ThreadRecord): void
+  /**
+   * The thread's transcript. Lines kept outside the room (`moved.ts`) are in it once read, which
+   * asking for them starts; `linesReady` waits for them.
+   */
   lines(threadId: string): TranscriptLine[]
+  /** How many of the thread's lines are kept outside the room and not read yet. */
+  unreadLines(threadId: string): number
+  /**
+   * Resolves once every line of the thread, or of all threads, can be read; rejects when some
+   * cannot be. Whoever passes a transcript on, or cuts it, waits for this first.
+   */
+  linesReady(threadId?: string): Promise<void>
   /** Adds lines not there yet, by ID; a line an exchange taken back removed stays out. */
   appendLines(threadId: string, lines: readonly TranscriptLine[]): number
   /** Removes a line and every line after it (taking an exchange back, 04 §4.4); returns how many. */
@@ -116,6 +131,12 @@ export interface AgentSource {
 
 const rooms = new Map<string, ThreadsRoom>()
 
+/** How many blobs of moved lines are read at once. */
+const MOVED_CONCURRENCY = 4
+
+/** Reads a blob the threads name, or null where it cannot be had now. */
+type ReadBlob = (sha256: string) => Promise<{ bytes: Uint8Array } | null>
+
 /** Where a document records which template agents it has been given (`templates.ts`). */
 const TEMPLATES_KEY = 'agentTemplates'
 /** Where the threads record which document they belong to (`home.ts`). */
@@ -157,7 +178,12 @@ export async function forgetThreadsRoom(documentId: string): Promise<void> {
 }
 
 /** The threads in `doc`, once `loaded` has brought in what was kept of them. */
-export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unknown>): ThreadsRoom {
+export function threadsRoom(
+  documentId: string,
+  doc: Y.Doc,
+  loaded: Promise<unknown>,
+  readBlob: ReadBlob = (sha256) => getBlob(sha256, documentId)
+): ThreadsRoom {
   const threads = doc.getMap<unknown>('threads')
   const agents = doc.getMap<unknown>('agents')
   const config = doc.getMap<unknown>('threadConfig')
@@ -175,6 +201,63 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
   const ownAgents = () =>
     [...agents.values()].flatMap((value) => valid(agentDefSchema, value) ?? [])
 
+  /** Lines kept outside the room, by blob, once read. */
+  const movedLines = new Map<string, TranscriptLine[]>()
+  const reading = new Map<string, Promise<void>>()
+  /** Blobs that could not be had; asked for again once blobs may be found where they were not. */
+  const absent = new Set<string>()
+
+  const readMoved = limitAsync(async (moved: MovedLines) => {
+    const blob = await readBlob(moved.moved)
+    if (!blob) throw new Error(`Moved lines ${moved.moved} cannot be read now`)
+    movedLines.set(moved.moved, unpackLines(blob.bytes, moved))
+    absent.delete(moved.moved)
+    for (const listener of listeners) listener()
+  }, MOVED_CONCURRENCY)
+
+  function loadMoved(moved: MovedLines): Promise<void> {
+    const pending = reading.get(moved.moved)
+    if (pending) return pending
+    const started = readMoved(moved).finally(() => reading.delete(moved.moved))
+    reading.set(moved.moved, started)
+    return started
+  }
+
+  /** Starts reading what `lines` could not show; the observers hear once it is there. */
+  function loadBehind(moved: MovedLines) {
+    if (reading.has(moved.moved) || absent.has(moved.moved)) return
+    void loadMoved(moved).catch((error: unknown) => {
+      absent.add(moved.moved)
+      console.warn('[threads] could not read earlier lines:', error)
+    })
+  }
+
+  const unreadIn = (threadId: string) =>
+    lineArray(threadId)
+      .toArray()
+      .flatMap((value) => {
+        const moved = readMovedLines(value)
+        return moved && !movedLines.has(moved.moved) ? [moved] : []
+      })
+
+  /** Puts moved lines back in the transcript where `holds` finds one, so they can be cut. */
+  function bringBack(threadId: string, holds: (line: TranscriptLine) => boolean) {
+    const array = lineArray(threadId)
+    const items = array.toArray()
+    for (let index = items.length - 1; index >= 0; index--) {
+      const moved = readMovedLines(items[index])
+      const lines = moved && movedLines.get(moved.moved)
+      if (!lines?.some(holds)) continue
+      doc.transact(() => {
+        array.delete(index, 1)
+        array.insert(
+          index,
+          lines.filter((line) => !removed.has(line.uuid))
+        )
+      })
+    }
+  }
+
   const room: ThreadsRoom = {
     documentId,
     doc,
@@ -183,10 +266,32 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
     threads: () => [...threads.values()].flatMap((value) => valid(threadRecordSchema, value) ?? []),
     thread: (id) => valid(threadRecordSchema, threads.get(id)),
     putThread: (record) => threads.set(record.id, record),
-    lines: (threadId) =>
-      lineArray(threadId)
+    lines(threadId) {
+      const seen = new Set<string>()
+      return lineArray(threadId)
         .toArray()
-        .flatMap((value) => valid(transcriptLineSchema, value) ?? []),
+        .flatMap((value) => {
+          const line = valid(transcriptLineSchema, value)
+          if (line) return [line]
+          const moved = readMovedLines(value)
+          if (!moved) return []
+          const lines = movedLines.get(moved.moved)
+          if (!lines) loadBehind(moved)
+          // An exchange may have been taken back while its lines were being moved.
+          return lines?.filter((each) => !removed.has(each.uuid)) ?? []
+        })
+        .filter((line) => {
+          // Two machines may have moved, or brought back, the same lines at once.
+          if (seen.has(line.uuid)) return false
+          seen.add(line.uuid)
+          return true
+        })
+    },
+    unreadLines: (threadId) => unreadIn(threadId).reduce((total, moved) => total + moved.count, 0),
+    async linesReady(threadId) {
+      const ids = threadId === undefined ? room.threads().map((thread) => thread.id) : [threadId]
+      await Promise.all(ids.flatMap(unreadIn).map(loadMoved))
+    },
     appendLines(threadId, lines) {
       const array = lineArray(threadId)
       const seen = new Set(room.lines(threadId).map((line) => line.uuid))
@@ -195,11 +300,15 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
       return array.length
     },
     truncateLines(threadId, fromUuid) {
+      bringBack(threadId, (line) => line.uuid === fromUuid)
       const array = lineArray(threadId)
       const items = array.toArray()
       const from = items.findIndex((value) => valid(transcriptLineSchema, value)?.uuid === fromUuid)
       if (from === -1) return 0
-      const gone = items.slice(from).flatMap((value) => valid(transcriptLineSchema, value) ?? [])
+      const gone = items.slice(from).flatMap((value) => {
+        const line = valid(transcriptLineSchema, value)
+        return line ? [line] : (movedLines.get(readMovedLines(value)?.moved ?? '') ?? [])
+      })
       doc.transact(() => {
         for (const line of gone) removed.set(line.uuid, true)
         array.delete(from, items.length - from)
@@ -207,6 +316,7 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
       return items.length - from
     },
     yieldRun(threadId, runId, after) {
+      bringBack(threadId, (line) => line.uuid === after || line.runId === runId)
       const array = lineArray(threadId)
       const items = array.toArray()
       const lines = items.map((value) => valid(transcriptLineSchema, value))
@@ -343,9 +453,15 @@ export function threadsRoom(documentId: string, doc: Y.Doc, loaded: Promise<unkn
     observe(listener) {
       doc.on('update', listener)
       listeners.add(listener)
+      const stopBlobs = whenBlobsChange(() => {
+        if (absent.size === 0) return
+        absent.clear()
+        listener()
+      })
       return () => {
         doc.off('update', listener)
         listeners.delete(listener)
+        stopBlobs()
       }
     }
   }
