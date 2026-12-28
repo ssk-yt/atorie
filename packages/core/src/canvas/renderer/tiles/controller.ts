@@ -17,6 +17,7 @@ import { TileCostModel } from './cost'
 import { exactTileLevel, type TileKey, tileLevel, type TileWorldBounds } from './geometry'
 import { type TilePlan, planTiles, type TilePlanOptions } from './planner'
 import { drawPresentation, resolveVisible, type VisiblePresentation } from './presentation'
+import { redrawCostOf, viewportBounds } from './redraw'
 import {
   childTileKeys,
   deleteRenderedTile,
@@ -47,6 +48,11 @@ const TILE_FRAME_BUDGET_MS = 8
  * frame, which a larger share keeps together at the cost of some frames.
  */
 const PLAYBACK_TILE_BUDGET_MS = 16
+/**
+ * Tile work per frame while part of the page is still empty on screen, as when a large document
+ * has just opened (fork): filling it comes before a smooth frame rate.
+ */
+const EMPTY_TILE_BUDGET_MS = 24
 /** Tile work per frame while the viewport moves, leaving the rest to input and presentation. */
 const NAVIGATION_TILE_BUDGET_MS = 2
 /** The one tile a moving frame may still afford past its budget; dearer tiles wait for idle. */
@@ -125,6 +131,10 @@ export class TiledSceneController {
   private readonly surfacePool = new TileSurfacePool()
   private readonly scheduler: TileScheduler
   private readonly costs = new TileCostModel()
+  /** What tiles take once their pictures are recorded, which `costs` counts too. */
+  private readonly redrawCosts = new TileCostModel()
+  /** The last frame left some of the page's content empty on screen. */
+  private incomplete = false
   private readonly content: TilePageContent
 
   constructor(options: TiledSceneControllerOptions = {}) {
@@ -219,12 +229,7 @@ export class TiledSceneController {
       this.pageColor = pageColor
     }
     this.prepareGeneration(renderer, graph, contentGeneration, navigationGeneration)
-    const viewport = {
-      minX: -renderer.panX / renderer.zoom,
-      minY: -renderer.panY / renderer.zoom,
-      maxX: (-renderer.panX + renderer.viewportWidth) / renderer.zoom,
-      maxY: (-renderer.panY + renderer.viewportHeight) / renderer.zoom
-    }
+    const viewport = viewportBounds(renderer)
     const index = this.content.index
     if (!index || !renderer.pageId) return this.emptyResult()
 
@@ -329,6 +334,7 @@ export class TiledSceneController {
         this.tileCache.byteSize()
       )
     }
+    this.incomplete = presentation.uncoveredContent > 0
     const visiblePending = next.visible.some(
       ({ tile }) => tile?.contentGeneration !== contentGeneration
     )
@@ -372,6 +378,8 @@ export class TiledSceneController {
     this.committedLevel = null
     this.backgroundWaiting = false
     this.costs.clear()
+    this.redrawCosts.clear()
+    this.incomplete = false
     this.pictureCache.clear()
     this.tileCache.clear()
   }
@@ -418,6 +426,7 @@ export class TiledSceneController {
 
   private frameBudget(renderer: SkiaRenderer): number {
     if (this.navigationActive) return NAVIGATION_TILE_BUDGET_MS
+    if (this.incomplete) return EMPTY_TILE_BUDGET_MS
     return renderer.feedback.played.size > 0 ? PLAYBACK_TILE_BUDGET_MS : TILE_FRAME_BUDGET_MS
   }
 
@@ -515,6 +524,7 @@ export class TiledSceneController {
     if (!tile) return { renderMs: 0, overBudget: job.kind !== 'downsample' }
     if (job.kind !== 'downsample') {
       this.costs.record(job.key, this.now() - startedAt, tile.chunkCount)
+      this.redrawCosts.record(job.key, tile.renderMs, tile.chunkCount)
     }
     if (
       job.navigationGeneration !== this.navigationGeneration ||
@@ -541,6 +551,18 @@ export class TiledSceneController {
       children.push(child)
     }
     return downsampleTile(renderer, job.key, children, this.surfacePool)
+  }
+
+  /**
+   * About how long the tiles on screen over `areas` take to render again, in ms, which is what
+   * each frame of something moving there costs (fork). Zoomed out over a large page one tile
+   * draws thousands of layers. Without end while the page is not all drawn yet.
+   */
+  redrawCost(renderer: SkiaRenderer, areas: readonly TileWorldBounds[]): number {
+    const { index } = this.content
+    if (this.incomplete) return Number.POSITIVE_INFINITY
+    if (!index || !renderer.pageId) return 0
+    return redrawCostOf(renderer, renderer.pageId, index, this.redrawCosts, areas)
   }
 
   /** Whether the cache holds a fresh tile for `key`. */

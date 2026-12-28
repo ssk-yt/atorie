@@ -128,3 +128,27 @@ test('layers of an edit still being made stay out of sight, whoever else adds so
   expect(played(later.id)).toBeUndefined()
   store.dispose()
 })
+
+test('an edit too slow to play shows at once, and so do the next ones until the view zooms in', async () => {
+  const { store, move, shown } = await setup()
+  move(300)
+  for (let frame = 0; frame < 3; frame++) {
+    time += 80
+    for (const run of frames.splice(0)) run()
+  }
+  expect(shown()).toBe(300)
+  move(0)
+  expect(shown()).toBe(0)
+  store.state.zoom *= 2
+  move(300)
+  expect(shown()).toBe(0)
+  store.dispose()
+})
+
+test('an edit over what takes long to render shows at once', async () => {
+  const { store, renderer, move, shown } = await setup()
+  renderer.tiledScene.redrawCost = () => 50
+  move(300)
+  expect(shown()).toBe(300)
+  store.dispose()
+})

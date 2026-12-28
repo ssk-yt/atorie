@@ -173,6 +173,28 @@ describe('playing an edit', () => {
     expect(play(() => graph.updateNode(there.id, { x: 50 }))).toBeNull()
   })
 
+  test('what is too small on screen to follow shows at once', () => {
+    const { graph, pageId } = setup()
+    const text = graph.createNode('TEXT', pageId, {
+      text: 'a',
+      fontSize: 12,
+      width: 300,
+      height: 20
+    })
+    const edit = (scale: number, content: string) => {
+      const finish = captureDocumentChange(graph, pageId)
+      graph.updateNode(text.id, { text: content })
+      return planEditPlayback(graph, finish(), { pageId, view, scale })
+    }
+    expect(edit(1, 'b')).not.toBeNull()
+    expect(edit(0.2, 'c')).toBeNull()
+    const finish = captureDocumentChange(graph, pageId)
+    graph.updateNode(text.id, { x: 50 })
+    const change = finish()
+    expect(planEditPlayback(graph, change, { pageId, view, scale: 0.2 })).not.toBeNull()
+    expect(planEditPlayback(graph, change, { pageId, view, scale: 0.04 })).toBeNull()
+  })
+
   test('a large edit stays within the time and the layers it may play', () => {
     const { graph, pageId, play } = setup()
     const playback = expectDefined(

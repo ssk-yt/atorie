@@ -24,8 +24,13 @@ import { animationsEnabled } from '@/app/shell/motion'
  */
 
 /** A frame this long after the last one is a slow one, and so many in a row end the playing. */
-const SLOW_FRAME_MS = 150
+const SLOW_FRAME_MS = 50
 const SLOW_FRAMES = 3
+/** How long edits show at once after playing one was too slow, unless the view zooms in. */
+const REST_MS = 60_000
+const REST_ZOOM = 1.5
+/** An edit plays where each frame of it renders within this, or it would hold the page up. */
+const MAX_REDRAW_MS = 10
 
 interface Playing {
   playback: EditPlayback
@@ -45,6 +50,8 @@ interface Player {
   frame: number | null
   lastFrameAt: number
   slowFrames: number
+  /** No edit plays before `until`, at `zoom` or not much closer than it. */
+  rest: { until: number; zoom: number } | null
 }
 
 const players = new WeakMap<EditorStore, Player>()
@@ -59,7 +66,8 @@ function playerOf(store: EditorStore): Player {
       held: new Set(),
       frame: null,
       lastFrameAt: 0,
-      slowFrames: 0
+      slowFrames: 0,
+      rest: null
     }
     player = created
     players.set(store, created)
@@ -160,7 +168,9 @@ function step(store: EditorStore, player: Player): void {
   const now = performance.now()
   player.slowFrames = now - player.lastFrameAt > SLOW_FRAME_MS ? player.slowFrames + 1 : 0
   player.lastFrameAt = now
-  const stop = player.slowFrames >= SLOW_FRAMES || store.graph !== player.graph
+  const slow = player.slowFrames >= SLOW_FRAMES
+  if (slow) player.rest = { until: now + REST_MS, zoom: store.state.zoom }
+  const stop = slow || store.graph !== player.graph
   const over = player.playing.filter(
     ({ playback, startedAt }) => stop || now - startedAt >= playback.total
   )
@@ -183,6 +193,24 @@ function canPlay(store: EditorStore): boolean {
   // A hidden page draws no frames; back in view, it shows the document as it is.
   if ('document' in globalThis && document.hidden) return false
   return store.canvasRenderers.length > 0
+}
+
+function rests({ rest }: Player, zoom: number, now: number): boolean {
+  return rest !== null && now < rest.until && zoom < rest.zoom * REST_ZOOM
+}
+
+/** Whether the canvas can draw what the edit changes again every frame. */
+function cheapToPlay({ canvasRenderers }: EditorStore, { areas }: EditPlayback): boolean {
+  const bounds = areas.map(({ x, y, width, height }) => ({
+    minX: x,
+    minY: y,
+    maxX: x + width,
+    maxY: y + height
+  }))
+  // The scene and what lies over it have a renderer each, and only the scene's keeps tiles.
+  return canvasRenderers.every(
+    (renderer) => renderer.tiledScene.redrawCost(renderer, bounds) <= MAX_REDRAW_MS
+  )
 }
 
 function playerFor(store: EditorStore): Player {
@@ -236,15 +264,20 @@ export function playAgentEdit(store: EditorStore, change: DocumentChange, agentI
   const playback = planEditPlayback(graph, change, {
     pageId: state.currentPageId,
     view: visibleRect(store),
+    scale: state.zoom,
     // A logo frame plays its own change (`geo-replay.ts`).
     skip: (id) =>
       id === state.editingTextId ||
       graph.closest(id, (node) => replays?.has(node.id) === true) !== undefined
   })
-  if (!playback) return
-
   const player = playerFor(store)
   const now = performance.now()
+  if (!playback || rests(player, state.zoom, now) || !cheapToPlay(store, playback)) {
+    // An earlier edit still playing on these layers would run on to where this one put them.
+    for (const { id } of change.updated) forget(player, id)
+    return
+  }
+
   takeOver(player, playback, now)
   if (playback.tracks.length === 0) return
   if (player.playing.length === 0) {

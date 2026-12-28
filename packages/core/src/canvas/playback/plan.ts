@@ -36,6 +36,8 @@ export interface EditPlayback {
   tracks: PlaybackTrack[]
   /** The deleted layers that `leave` tracks fade. */
   leaving: LeavingLayer[]
+  /** Where on the page it plays, before and after: what each of its frames draws again. */
+  areas: Rect[]
   total: number
 }
 
@@ -59,6 +61,10 @@ const TEXTS_MS = 800
 const MAX_NEW_UNITS = 60
 /** An edit that moves more layers than this shows at once. */
 const MAX_CHANGED = 150
+
+/** A layer smaller than this on screen, or a text with smaller type, shows its change at once. */
+const SMALLEST_SEEN_PX = 16
+const SMALLEST_TYPE_PX = 5
 
 const SIZE_FIELDS = ['width', 'height'] as const
 /** The fields that run from one value to another; what else an edit changes shows at once. */
@@ -111,6 +117,8 @@ export interface PlaybackScope {
   pageId: string
   /** What is on screen, in page coordinates: a layer elsewhere shows its change at once. */
   view: Rect
+  /** Screen pixels per page unit: what is too small to follow on screen shows at once. */
+  scale?: number
   /** Layers to leave alone, such as the text being edited. */
   skip?: (nodeId: string) => boolean
 }
@@ -124,16 +132,24 @@ function watchablePlace(graph: SceneGraph, parent: SceneNode, scope: PlaybackSco
   )
 }
 
+/** Where a layer is on the page and, for one that was there before the edit, where it was. */
+function placesOf(graph: SceneGraph, node: SceneNode, before?: SceneNode): Rect[] {
+  const now = graph.getAbsoluteBounds(node.id)
+  if (!before) return [now]
+  const { width, height } = before
+  return [now, { x: now.x + before.x - node.x, y: now.y + before.y - node.y, width, height }]
+}
+
+/** Whether a box is on screen, and large enough there for the eye to follow. */
+function seen(place: Rect, { view, scale = 1 }: PlaybackScope): boolean {
+  return meets(place, view) && Math.max(place.width, place.height) * scale >= SMALLEST_SEEN_PX
+}
+
 /** Whether a layer of the edit can be watched: shown, on this page, and on screen. */
 function watchable(graph: SceneGraph, node: SceneNode, scope: PlaybackScope, before?: SceneNode) {
   if (!node.visible || node.type === 'CANVAS' || scope.skip?.(node.id)) return false
   if (graph.pageOf(node.id) !== scope.pageId || inBooleanOperation(graph, node)) return false
-  const now = graph.getAbsoluteBounds(node.id)
-  if (meets(now, scope.view)) return true
-  if (!before) return false
-  const { width, height } = before
-  const [x, y] = [now.x + before.x - node.x, now.y + before.y - node.y]
-  return meets({ x, y, width, height }, scope.view)
+  return placesOf(graph, node, before).some((place) => seen(place, scope))
 }
 
 /** What the edit changed on a layer that was there before it, or stands in a deleted one's place. */
@@ -247,9 +263,13 @@ export function planEditPlayback(
     if (node) changed.push({ node, before })
   }
 
+  const areas: Rect[] = []
+  const legible = ({ fontSize }: SceneNode) => fontSize * (scope.scale ?? 1) >= SMALLEST_TYPE_PX
   const parts = changed.flatMap(({ node, before }) => {
-    const found = changedTracks(node, before)
-    return found.length > 0 && watchable(graph, node, scope, before) ? found : []
+    const found = changedTracks(node, before).filter(({ kind }) => kind !== 'type' || legible(node))
+    if (found.length === 0 || !watchable(graph, node, scope, before)) return []
+    appendAll(areas, placesOf(graph, node, before))
+    return found
   })
   const moves = parts.filter(({ kind }) => kind === 'change')
   const texts = parts.filter(({ kind }) => kind === 'type')
@@ -274,7 +294,10 @@ export function planEditPlayback(
       return false
     const { x, y } = graph.getAbsolutePosition(parentId)
     const { width, height } = root
-    return meets({ x: x + root.x, y: y + root.y, width, height }, scope.view)
+    const place = { x: x + root.x, y: y + root.y, width, height }
+    if (!seen(place, scope)) return false
+    areas.push(place)
+    return true
   })
   for (const { layers } of leaving) {
     const [start, end] = [PLAYBACK_LEAD_MS, PLAYBACK_LEAD_MS + LEAVE_MS]
@@ -286,7 +309,9 @@ export function planEditPlayback(
   const roots = change.created.flatMap(({ id }) => {
     const node = created.has(id) ? graph.getNode(id) : undefined
     if (!node || (node.parentId && created.has(node.parentId))) return []
-    return watchable(graph, node, scope) ? [node] : []
+    if (!watchable(graph, node, scope)) return []
+    appendAll(areas, placesOf(graph, node))
+    return [node]
   })
   if (roots.length <= MAX_NEW_UNITS) {
     // Layers already there make room first.
@@ -294,5 +319,5 @@ export function planEditPlayback(
     appendAll(tracks, newTracks(graph, roots, isNew, begin))
   }
   if (tracks.length === 0) return null
-  return { tracks, leaving, total: tracks.reduce((last, { end }) => Math.max(last, end), 0) }
+  return { tracks, leaving, areas, total: tracks.reduce((last, { end }) => Math.max(last, end), 0) }
 }
