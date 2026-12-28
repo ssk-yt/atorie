@@ -1,6 +1,8 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
+import { cornerRadii } from '#core/geometry/handles/shape'
+
 import type { LeavingLayer } from './leaving'
 import { mix, mixEffects, mixPaints, mixStrokes } from './paints'
 import { typedText } from './text'
@@ -17,7 +19,7 @@ export type GestureKind =
   /** Pulls the edge or the corner that the edit moved. */
   | 'resize'
   | 'move'
-  /** Drags the corner's handle inwards, or back out. */
+  /** Drags the round handle inside a corner inwards, or back out. */
   | 'round'
   | 'paint'
   | 'type'
@@ -127,6 +129,18 @@ export function mixFields(
   return values
 }
 
+/** A radius past what the box can show, as a pill's often is, would round it all at once. */
+function mixRadii(node: SceneNode, from: Partial<SceneNode>, k: number): Partial<SceneNode> {
+  const max = Math.min(node.width, node.height) / 2
+  const values: Partial<SceneNode> = {}
+  for (const field of RADII) {
+    const start = from[field]
+    if (start !== undefined)
+      values[field] = k < 1 ? mix(Math.min(start, max), Math.min(node[field], max), k) : node[field]
+  }
+  return values
+}
+
 /** The square a box starts as takes at least this share of drawing it, however long the box. */
 const SQUARE_SHARE = 0.3
 
@@ -153,6 +167,7 @@ export function actValues(
     if (kind === 'type') Object.assign(values, typedText(node, act.from.text ?? '', t))
     if (kind === 'remove') values.opacity = node.opacity * (1 - ease(t))
     else if (kind === 'draw') Object.assign(values, drawnSize(node, ease(t)))
+    else if (kind === 'round') Object.assign(values, mixRadii(node, act.from, ease(t)))
     else Object.assign(values, mixFields(node, act.from, ease(t), FIELDS[kind]))
   }
   return values
@@ -182,7 +197,7 @@ export function gestureMs(node: SceneNode, act: Act, kind: GestureKind, scale: n
       return Math.min(MAX_TYPE_MS, Math.max(MIN_TYPE_MS, count * CHARACTER_MS))
     }
     case 'round':
-      return 280
+      return 420
     case 'paint':
       return act.isNew ? 180 : 320
     case 'place':
@@ -195,6 +210,56 @@ export function gestureMs(node: SceneNode, act: Act, kind: GestureKind, scale: n
 
 /** Where a text's caret is, in the text's own box. */
 export type CaretOf = (node: SceneNode, index: number) => { x: number; y0: number; y1: number }
+
+/** The corners by the side they are on, the one a box is dragged out by first. */
+const CORNERS = {
+  bottomRight: [1, 1],
+  topRight: [1, 0],
+  bottomLeft: [0, 1],
+  topLeft: [0, 0]
+} as const
+type Corner = keyof typeof CORNERS
+
+/** How far inside its corner the handle of a square one is, in screen pixels. */
+const RADIUS_HANDLE_INSET = 8
+
+/**
+ * Where a box's radius handles are, in its own box: a little inside a square corner, and at the
+ * middle of the arc of one as round as it gets, so that dragging one shows however small the radius.
+ */
+export function radiusHandles(node: SceneNode, scale: number): Record<Corner, Vector> {
+  const { width, height } = node
+  const max = Math.min(width, height) / 2
+  const least = Math.min(RADIUS_HANDLE_INSET / scale, max)
+  const radii = cornerRadii(node)
+  const at = (corner: Corner) => {
+    const inset = mix(least, max, max > 0 ? Math.min(radii[corner] / max, 1) : 0)
+    const [right, bottom] = CORNERS[corner]
+    return { x: right ? width - inset : inset, y: bottom ? height - inset : inset }
+  }
+  return {
+    bottomRight: at('bottomRight'),
+    topRight: at('topRight'),
+    bottomLeft: at('bottomLeft'),
+    topLeft: at('topLeft')
+  }
+}
+
+/** The corner the hand rounds the layer by: one that changes, as a sheet's lower ones do not. */
+export function heldCorner(node: SceneNode, from: Partial<SceneNode>): Corner {
+  const after = cornerRadii(node)
+  const before = cornerRadii({ ...node, ...from })
+  const corners = Object.keys(CORNERS) as Corner[]
+  return corners.find((corner) => before[corner] !== after[corner]) ?? 'bottomRight'
+}
+
+/** What the hand holds the layer by, where its gesture alone does not tell. */
+export interface Hold {
+  caret: ReturnType<CaretOf> | null
+  corner: Corner
+  /** Screen pixels per page unit. */
+  scale: number
+}
 
 function pulled(node: SceneNode, from: Partial<SceneNode>, k: number): Vector {
   const { width, height } = node
@@ -217,16 +282,12 @@ export function gesturePoint(
   act: Act,
   kind: GestureKind,
   k: number,
-  caret: ReturnType<CaretOf> | null
+  { caret, corner, scale }: Hold
 ): Vector {
   const { width, height } = node
   if (kind === 'draw') return { x: width, y: height }
   if (kind === 'resize') return pulled(node, act.from, k)
-  if (kind === 'round') {
-    const radius = node.independentCorners ? node.bottomRightRadius : node.cornerRadius
-    const inset = Math.min(radius, width / 2, height / 2)
-    return { x: width - inset, y: height - inset }
-  }
+  if (kind === 'round') return radiusHandles(node, scale)[corner]
   if (kind === 'type' && caret) return { x: caret.x, y: caret.y1 }
   return { x: width / 2, y: height / 2 }
 }

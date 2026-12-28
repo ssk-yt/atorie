@@ -1,7 +1,14 @@
 export { drawPlayed, withPlayedValues } from './apply'
 export { textCaret } from './caret'
 export { draftAreas, draftChange, draftOf, pairDrafted, type Draft } from './draft'
-export { ease, mixFields, type Act, type Follower, type GestureKind } from './gestures'
+export {
+  ease,
+  mixFields,
+  radiusHandles,
+  type Act,
+  type Follower,
+  type GestureKind
+} from './gestures'
 export {
   createHand,
   giveEdit,

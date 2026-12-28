@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { uniq } from 'es-toolkit'
 
-import { SceneGraph, type Fill } from '@open-pencil/scene-graph'
+import { SceneGraph, type Fill, type SceneNode } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import {
@@ -114,8 +114,11 @@ describe('playing an edit', () => {
       square ||= width < 50 && width === height
     }
     expect(square).toBe(true)
-    for (const { at, values } of during('round'))
-      expect(at.x).toBeCloseTo(400 - (values.get(button)?.cornerRadius ?? 25))
+    // The handle inside the corner is dragged from near it to the middle of the round end.
+    const dragged = during('round').map(({ at }) => at)
+    expect(dragged[0].x).toBeGreaterThan(391)
+    expect(dragged.at(-1)?.x).toBeLessThan(376)
+    for (const at of dragged) expect(400 - at.x).toBeCloseTo(150 - at.y)
 
     // Nothing of the label before the button is done.
     for (const { work, values } of seen)
@@ -128,6 +131,31 @@ describe('playing an edit', () => {
       if (texts.at(-1) !== text) texts.push(text)
     }
     expect(texts.slice(0, 5)).toEqual(['', 'L', 'Lo', 'Log', 'Logi'])
+  })
+
+  test('a corner that changes is rounded by its own handle, a pill bit by bit', () => {
+    const { graph, pageId, play } = setup()
+    const add = (more: Partial<SceneNode>) =>
+      graph.createNode('RECTANGLE', pageId, { x: 0, y: 0, width: 100, height: 40, ...more }).id
+    const [sheet, pill] = [add({}), add({ y: 100 })]
+    const round = (id: string, change: Partial<SceneNode>) =>
+      perform(
+        graph,
+        expectDefined(
+          play(() => graph.updateNode(id, change)),
+          'playback'
+        )
+      ).filter(({ work }) => work?.holding && work.gesture === 'round')
+
+    const top = { topLeftRadius: 12, topRightRadius: 12 }
+    for (const { at } of round(sheet, { independentCorners: true, ...top })) {
+      expect(at.x).toBeGreaterThan(50)
+      expect(at.y).toBeLessThan(20)
+    }
+    const radii = round(pill, { cornerRadius: 999 }).map(
+      ({ values }) => values.get(pill)?.cornerRadius ?? 999
+    )
+    expect(radii.filter((radius) => radius > 2 && radius < 18).length).toBeGreaterThan(10)
   })
 
   test('new layers are made in the order they are read, not the one they were created in', () => {

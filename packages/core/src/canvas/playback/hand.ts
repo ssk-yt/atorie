@@ -10,6 +10,7 @@ import {
   ease,
   gestureMs,
   gesturePoint,
+  heldCorner,
   gesturesFor,
   mixFields,
   stillChanges,
@@ -136,7 +137,9 @@ function placeOf(stage: Stage, hand: Hand, progress: number) {
   const [act] = hand.acts
   const kind = act.gestures[hand.gesture]
   // Read before it shows the part typed so far.
-  const whole = kind === 'type' ? graph.getNode(act.nodeId) : undefined
+  const made = graph.getNode(act.nodeId)
+  const corner = made ? heldCorner(made, act.from) : 'bottomRight'
+  const whole = kind === 'type' ? made : undefined
   const index = whole ? typingIndex(whole, act.from.text ?? '', progress) : 0
   const values = new Map(stage.shown)
   // Under its hand the layer shows as the gesture leaves it, seen or not.
@@ -146,7 +149,11 @@ function placeOf(stage: Stage, hand: Hand, progress: number) {
     if (!node) return null
     const { x, y } = graph.getAbsolutePosition(node.id)
     const typed = whole && stage.caret ? stage.caret(node, index) : null
-    const point = gesturePoint(node, act, kind, progress, typed)
+    const point = gesturePoint(node, act, kind, progress, {
+      caret: typed,
+      corner,
+      scale: stage.scale
+    })
     return {
       // A new box is dragged out of the corner the hand comes to.
       point: kind === 'draw' && progress === 0 ? { x, y } : { x: x + point.x, y: y + point.y },

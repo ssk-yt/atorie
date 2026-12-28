@@ -1,7 +1,9 @@
 import type { Canvas } from '@open-pencil/canvaskit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
+import { radiusHandles } from '#core/canvas/playback'
 import type { PresenceCursor, SkiaRenderer } from '#core/canvas/renderer/skia'
+import { HANDLE_HALF_SIZE } from '#core/constants'
 import { worldXToScreen, worldYToScreen } from '#core/geometry/viewport'
 
 import { outlineNode } from './outline'
@@ -62,10 +64,25 @@ function drawWork(
     canvas.drawRect(r.ck.XYWHRect(left, top, CARET_WIDTH, (y1 - y0) * r.zoom), r.auxFill)
     return
   }
-  // Nothing to hold until it is there, and no box around a text while it is typed.
-  if (!work.holding || work.gesture === 'type') return
+  // Nothing to hold until it is there, and no box around a text while it is typed. The handles a
+  // corner is rounded by show before they are taken, for the hand to go to one.
+  const rounds = work.gesture === 'round'
+  if ((!work.holding && !rounds) || work.gesture === 'type') return
   outlineNode(r, canvas, graph, node.id, { color, width: 1.5 })
   const { x, y } = graph.getAbsolutePosition(node.id)
+  if (rounds) {
+    r.auxStroke.setColor(color)
+    r.auxStroke.setStrokeWidth(1.5)
+    r.auxStroke.setPathEffect(null)
+    r.auxFill.setColor(r.ck.WHITE)
+    for (const handle of Object.values(radiusHandles(node, r.zoom))) {
+      const [cx, cy] = [worldXToScreen(r, x + handle.x), worldYToScreen(r, y + handle.y)]
+      canvas.drawCircle(cx, cy, HANDLE_HALF_SIZE, r.auxFill)
+      canvas.drawCircle(cx, cy, HANDLE_HALF_SIZE, r.auxStroke)
+    }
+    // The resize handles would cover the corners as they turn round.
+    return
+  }
   for (const [cx, cy] of [
     [x, y],
     [x + node.width, y],
