@@ -45,7 +45,7 @@ async function fontsourceResolver(
   const id = family.toLowerCase().replaceAll(' ', '-')
   const downloads: string[] = []
   const inFlight = { now: 0, most: 0 }
-  /** Files the CDN says are not there. */
+  /** Parts of the URLs the CDN says are not there. */
   const absent = new Set<string>()
   const resolver = new WebFontResolver()
   resolver.setEnabled({ fontsource: true })
@@ -79,7 +79,7 @@ async function fontsourceResolver(
       inFlight.most = Math.max(inFlight.most, inFlight.now)
       await Bun.sleep(1)
       inFlight.now--
-      if (absent.has(downloads.at(-1) ?? '')) return new Response(null, { status: 404 })
+      if ([...absent].some((part) => url.includes(part))) return new Response(null, { status: 404 })
       return new Response(woff2.slice(0))
     }
     return new Response(null, { status: 404 })
@@ -143,7 +143,8 @@ describe('web fonts', () => {
     absent.add('1-wght-normal.woff2')
     await load()
     await load()
-    expect(downloads).toHaveLength(1)
+    // Once as the latest, once by its version
+    expect(downloads).toHaveLength(2)
     absent.clear()
     setSystemTime(Date.now() + 11_000)
     try {
@@ -151,7 +152,18 @@ describe('web fonts', () => {
     } finally {
       setSystemTime()
     }
-    expect(downloads).toHaveLength(2)
+    expect(downloads).toHaveLength(3)
+  })
+
+  test('takes a file by its version when the CDN does not have it as the latest', async () => {
+    const family = 'Web Font Test Versioned File'
+    const { resolver, downloads, absent } = await fontsourceResolver(family)
+    absent.add('@latest/1-wght-normal.woff2')
+    expect(await resolver.fetchFont([family], 'Regular', 'ボ')).toMatchObject({
+      partial: false,
+      buffers: [expect.anything()]
+    })
+    expect(downloads).toEqual(['1-wght-normal.woff2', '1-wght-normal.woff2'])
   })
 
   test('loads a font served as WOFF2 as the TrueType font it holds', async () => {

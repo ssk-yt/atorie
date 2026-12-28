@@ -14,6 +14,18 @@ export const MAX_CONCURRENT_FONT_DOWNLOADS = 12
  */
 const RETRY_FILE_MS = 10_000
 
+/** The major version Fontsource's packages are at, whose files its API names as the latest. */
+const FONTSOURCE_VERSION = 5
+
+/**
+ * The same Fontsource file by its version (fork): the CDN has been answering "not found" for some
+ * of the files it lists as `latest`, and has them under their version.
+ */
+function versionedFile(url: string): string | null {
+  if (!url.startsWith('https://cdn.jsdelivr.net/fontsource/')) return null
+  return url.includes('@latest/') ? url.replace('@latest/', `@${FONTSOURCE_VERSION}/`) : null
+}
+
 /**
  * Font files downloaded, or downloading, by URL (fork). A variable family's weights share its
  * files, and every request for more characters asks again for the files it already has: a page
@@ -29,7 +41,9 @@ export class FontFiles {
 
   constructor(fetchRemote: (url: string, init: RequestInit) => Promise<Response>) {
     this.fetchFile = limitAsync(async (url: string, init: RequestInit) => {
-      const response = await fetchRemote(url, init)
+      let response = await fetchRemote(url, init)
+      const versioned = response.status === 404 ? versionedFile(url) : null
+      if (versioned) response = await fetchRemote(versioned, init)
       return response.ok ? sfntFont(await response.arrayBuffer()) : null
     }, MAX_CONCURRENT_FONT_DOWNLOADS)
   }
