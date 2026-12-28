@@ -18,6 +18,7 @@ describe('editor service worker on a Cloud server', () => {
     // Fork: the Companion's downloads, which a link opens as a page.
     expect(servedByEditor('/downloads/atorie-companion.exe')).toBe(false)
     expect(servedByEditor('/download')).toBe(false)
+    expect(servedByEditor('/usage')).toBe(false)
   })
 
   test('serves the editor’s own pages offline', () => {

@@ -13,6 +13,8 @@ export const NOT_EDITOR_PAGES = [
   /^\/downloads\//,
   // Fork: Atorie's front page, and its files.
   /^\/download(?:[/?]|$)/,
+  // Fork: the usage page, which the Worker serves.
+  /^\/usage(?:[/?]|$)/,
   /^\/\.well-known\//,
   /^\/(?:welcome|auth|account|admin)(?:[/?]|$)/
 ]
