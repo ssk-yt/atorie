@@ -420,7 +420,9 @@ export const anim = reactive({
   multiIds: [] as string[],
   /** The last time the memory guard stopped some, for its notice. */
   guard: null as { stopped: string[]; free: string | null } | null,
-  hovered: null as string | null
+  hovered: null as string | null,
+  /** The playing code layer that takes the pointer itself, so its page scrolls and its controls work. */
+  touched: null as string | null
 })
 
 export const playingIds = computed(() =>
@@ -446,6 +448,7 @@ export function stop(ids: string[]) {
   for (const id of ids) {
     const layer = anim.layers.get(id)
     if (layer) layer.playing = false
+    if (anim.touched === id) anim.touched = null
   }
   anim.order = anim.order.filter((x) => !ids.includes(x))
 }

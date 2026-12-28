@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { computed, useTemplateRef, watch } from 'vue'
 
 import { propertiesTab } from '@/app/ai/chat/panel'
 import { useCodeLayerBoard } from '@/app/code-layers/board'
 import { useEditorStore } from '@/app/editor/active-store'
+import { playsHere } from '@/app/editor/isles/shown'
 import { toast } from '@/app/shell/ui'
 import { MULTI_TAB, PLAY_LIMIT, anim, animsIn, toggle, undoGuard } from '@/app/threads/mock/anim'
 import { bringToFront, dockAdd, dockRemove } from '@/app/threads/mock/store'
@@ -24,7 +26,7 @@ useCodeLayerBoard(store)
 const cells = computed(() => {
   void store.state.sceneVersion
   return [...anim.layers.values()]
-    .filter((layer) => store.graph.getNode(layer.nodeId))
+    .filter((layer) => store.graph.getNode(layer.nodeId) && playsHere(store, layer.nodeId))
     .map((layer) => {
       const b = store.graph.getAbsoluteBounds(layer.nodeId)
       return {
@@ -51,6 +53,25 @@ function toggleFor(nodeId: string) {
     : [nodeId]
   toggle(ids)
 }
+
+// A page rather than a motion plays to be touched: a double-click hands it the pointer, and a press
+// anywhere outside it takes the pointer back.
+const frames = useTemplateRef<HTMLElement[]>('frames')
+useEventListener(window, 'dblclick', (event) => {
+  if (!(event.target instanceof HTMLCanvasElement) || store.state.activeTool !== 'SELECT') return
+  const under = frames.value?.findLast((element) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect()
+    return (
+      event.clientX >= left &&
+      event.clientX <= right &&
+      event.clientY >= top &&
+      event.clientY <= bottom
+    )
+  })
+  const layer = anim.layers.get(under?.dataset.nodeId ?? '')
+  if (layer?.source === 'code' && layer.playing) anim.touched = layer.nodeId
+})
+useEventListener(window, 'pointerdown', () => (anim.touched = null), { capture: true })
 
 // Selecting animations opens their console: one tab per animation, added as each is selected
 // (or brought forward when it is already open, docked or floating), and one tab for a multiple
@@ -107,7 +128,10 @@ watch(
   <div
     v-for="cell in cells"
     :key="cell.layer.nodeId"
+    ref="frames"
+    :data-node-id="cell.layer.nodeId"
     class="pointer-events-none absolute overflow-hidden rounded-[inherit]"
+    :class="anim.touched === cell.layer.nodeId && 'ring-2 ring-accent'"
     :style="{
       left: `${cell.left}px`,
       top: `${cell.top}px`,
@@ -122,6 +146,7 @@ watch(
       :height="cell.size.height"
       :zoom="zoom"
       :hovered="cell.hovered"
+      :touched="anim.touched === cell.layer.nodeId"
     />
     <div v-else class="origin-top-left" :style="{ transform: `scale(${cell.width / 220})` }">
       <AnimCell :key="cell.layer.run" :layer="cell.layer" :hovered="cell.hovered" />

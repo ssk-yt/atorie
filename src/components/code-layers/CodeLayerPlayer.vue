@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 
 import { readCodeLayer } from '@open-pencil/scene-graph/code-layers'
 
@@ -20,13 +20,16 @@ const {
   width,
   height,
   zoom,
-  hovered = false
+  hovered = false,
+  touched = false
 } = defineProps<{
   layer: AnimLayer
   width: number
   height: number
   zoom: number
   hovered?: boolean
+  /** Takes the pointer, as a page does, instead of leaving it to the canvas. */
+  touched?: boolean
 }>()
 
 const store = useEditorStore()
@@ -87,8 +90,13 @@ watch(
     if (on) void start()
     else stop()
   },
-  { immediate: true, flush: 'post' }
+  { flush: 'post' }
 )
+// One shown again while it plays starts once its host is there, which an immediate watcher is not
+// late enough for.
+onMounted(() => {
+  if (running.value) void start()
+})
 
 // New code starts over; new values reach the running code at once.
 watch(field, (current) => {
@@ -114,6 +122,14 @@ watch(
   () => [width, height],
   () => frame.value?.resize({ width, height })
 )
+
+// The frame leaves the pointer to the canvas until the layer is double-clicked, and gives the keys
+// back with it: a frame still focused would keep them.
+watch([frame, () => touched] as const, ([current, on]) => {
+  if (!current) return
+  current.element.style.pointerEvents = on ? 'auto' : 'none'
+  if (!on) current.element.blur()
+})
 
 onBeforeUnmount(stop)
 </script>
