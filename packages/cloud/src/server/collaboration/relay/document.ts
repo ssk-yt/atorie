@@ -26,6 +26,11 @@ export type RoomDocument = {
   readonly bytes: number
   /** Adds a V1 update; returns whether it held anything new. Throws when it is malformed. */
   apply(update: Uint8Array): boolean
+  /**
+   * The part of a V1 update the document lacks (fork): a peer in step answers a newcomer with the
+   * whole document, none of which makes it grow. Throws when the update is malformed.
+   */
+  missing(update: Uint8Array): Uint8Array
   /** Whether a V1 update adds nothing and deletes only what the document already holds. */
   onlyDeletesKnown(update: Uint8Array): boolean
   stateVector(): Uint8Array
@@ -97,6 +102,12 @@ export function openRoomDocument(
     return base
   }
 
+  /** `update` without the items held already; the update itself when it repeats none. */
+  function unheld(update: Uint8Array, from = Y.parseUpdateMeta(update).from): Uint8Array {
+    const repeats = [...from].some(([client, start]) => start < (held.get(client) ?? 0))
+    return repeats ? Y.diffUpdate(update, Y.encodeStateVector(held)) : update
+  }
+
   function measureHeld() {
     const state = whole()
     held = Y.decodeStateVector(Y.encodeStateVectorFromUpdate(state))
@@ -112,8 +123,7 @@ export function openRoomDocument(
     const grows = [...to].some(([client, end]) => end > clock(client))
     const deletes = !covers(deleted, deletions)
     if (!grows && !deletes) return null
-    const repeats = [...from].some(([client, start]) => start < clock(client))
-    const added = repeats ? Y.diffUpdate(update, Y.encodeStateVector(held)) : update
+    const added = unheld(update, from)
     const follows =
       !grows ||
       (!gapped && [...from].every(([client, start]) => start <= clock(client)) && unbroken(added))
@@ -138,6 +148,7 @@ export function openRoomDocument(
       for (const listener of listeners) listener(added)
       return true
     },
+    missing: (update) => unheld(update),
     onlyDeletesKnown(update) {
       const { from, to } = Y.parseUpdateMeta(update)
       if (![...to].every(([client, end]) => from.get(client) === end)) return false

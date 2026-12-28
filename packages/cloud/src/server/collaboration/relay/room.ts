@@ -98,7 +98,8 @@ export function applyToRoom(
       limit,
       compressed: namespace === COLLAB_ACTIONS.syncReply
     })
-    const update = sent && Y.convertUpdateFormatV2ToV1(sent)
+    // Only what the room lacks counts against its limit (fork).
+    const update = sent && content.document.missing(Y.convertUpdateFormatV2ToV1(sent))
     if (!update || !fits(content, update, limit)) {
       peer.socket.close(RELAY_CLOSE.messageTooLarge, 'Collaboration update is too large')
       return false

@@ -11,7 +11,7 @@ import {
   user,
   type RelayTicketOptions
 } from '#cloud-tests/helpers/relay'
-import { COLLAB_ACTIONS, RELAY_CLOSE, RELAY_SERVER_PEER } from '#cloud/contract'
+import { COLLAB_ACTIONS, encodeSyncReply, RELAY_CLOSE, RELAY_SERVER_PEER } from '#cloud/contract'
 import { type CollaborationRelay } from '#cloud/server'
 import * as Y from 'yjs'
 
@@ -150,6 +150,22 @@ describe('collaboration relay admission', () => {
     })
     const [reply] = bob.messages(COLLAB_ACTIONS.syncReply)
     expect(textOfSyncReply(reply?.payload ?? new Uint8Array())).toHaveLength(4_000)
+  })
+
+  test('counts only what the room lacks, so answering a newcomer closes nobody', async () => {
+    const editor = new Y.Doc()
+    editor.getText('t').insert(0, 'x'.repeat(3_000))
+    const { relay: hub } = startTestRelay({ maximumRoomBytes: 4_096 })
+    const alice = await join(hub)
+    const send = (namespace: string, payload: Uint8Array) =>
+      alice.send({ type: 'message', namespace, target: null, payload })
+    send(COLLAB_ACTIONS.yjsUpdate, Y.encodeStateAsUpdateV2(editor))
+    // The whole document again, as a peer in step answers one that has nothing.
+    send(COLLAB_ACTIONS.syncReply, encodeSyncReply(editor, Y.encodeStateVector(new Y.Doc())))
+    expect(alice.closed).toBeNull()
+    editor.getText('t').insert(0, 'y'.repeat(2_000))
+    send(COLLAB_ACTIONS.syncReply, encodeSyncReply(editor, Y.encodeStateVector(new Y.Doc())))
+    expect(alice.closed?.code).toBe(RELAY_CLOSE.messageTooLarge)
   })
 
   test('lets a full room shrink, and takes edits again once it has', async () => {
