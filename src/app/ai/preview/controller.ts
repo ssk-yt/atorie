@@ -130,9 +130,11 @@ export function createJSXPreviewController<Target>(deps: PreviewDependencies<Tar
         artifact.dispose()
         return
       }
-      call.artifact?.dispose()
+      const last = call.artifact
       call.artifact = artifact
+      // Shown first, so one that goes on from the last knows it (fork).
       artifact.show()
+      last?.dispose()
     } catch {
       // Disable this speculative call; authoritative execution still reports any actual error.
       finish(id)

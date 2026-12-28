@@ -39,6 +39,8 @@ const BUILT_IN_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Artif
 const NEVER = ['Agent', 'Task', 'Bash', 'WebFetch', 'WebSearch']
 /** They come with `Artifact`, which a thread's agent has to read a page with and nothing else. */
 NEVER.push('ArtifactComments', 'ArtifactData', 'ArtifactCheck')
+/** The tool whose layers the canvas draws while the agent still writes them. */
+const DRAFTED_TOOL = 'mcp__openpencil__render'
 /** What a tool's result summary keeps of its text. */
 const SUMMARY_LENGTH = 160
 
@@ -65,9 +67,28 @@ function reportCompaction(message: SDKMessage, events: RunEvents) {
   else if (message.compact_result) events.compacting(false)
 }
 
-function reportMessage(message: SDKMessage, events: RunEvents) {
+/** The calls whose arguments a message is writing, by their place in it. */
+export type WritingCalls = Map<unknown, { id: string; name: string }>
+
+/** Passes on a `render` call's arguments as they are written; other tools show nothing of theirs. */
+function reportToolInput(event: Record<string, unknown>, writing: WritingCalls, events: RunEvents) {
+  if (event.type === 'message_start') writing.clear()
+  const block = event.content_block
+  if (event.type === 'content_block_start' && isRecord(block) && block.type === 'tool_use') {
+    const { id, name } = block
+    if (typeof id === 'string' && name === DRAFTED_TOOL) writing.set(event.index, { id, name })
+  }
+  const call = writing.get(event.index)
+  if (!call || event.type !== 'content_block_delta' || !isRecord(event.delta)) return
+  const { type, partial_json: text } = event.delta
+  if (type === 'input_json_delta' && typeof text === 'string' && text !== '')
+    events.toolInput(call.id, call.name, text)
+}
+
+export function reportMessage(message: SDKMessage, events: RunEvents, writing: WritingCalls) {
   if (message.type === 'stream_event') {
     const event: unknown = message.event
+    if (isRecord(event)) reportToolInput(event, writing, events)
     if (!isRecord(event) || event.type !== 'content_block_delta' || !isRecord(event.delta)) return
     const id = message.uuid
     if (event.delta.type === 'text_delta' && typeof event.delta.text === 'string')
@@ -361,6 +382,7 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
   })
   // Set by `send`, so typed here rather than narrowed from its first value.
   let turn = null as { finish(result: RunResult): void; interrupted: boolean } | null
+  const writing: WritingCalls = new Map()
   let contextUsed = 0
   let spent = 0
   const finish = (result: RunResult) => {
@@ -371,7 +393,7 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
   const ended = (async () => {
     try {
       for await (const message of stream) {
-        reportMessage(message, options.events)
+        reportMessage(message, options.events, writing)
         reportCompaction(message, options.events)
         for (const limit of rateLimitsOf(message)) options.events.rateLimit(limit)
         contextUsed = contextOf(message) ?? contextUsed

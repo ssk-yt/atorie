@@ -121,6 +121,8 @@ export interface PlaybackScope {
   scale?: number
   /** Layers to leave alone, such as the text being edited. */
   skip?: (nodeId: string) => boolean
+  /** New layers the canvas showed already as they were written, each as it was shown. */
+  drafted?: ReadonlyMap<string, SceneNode>
 }
 
 /** Whether layers under `parent` are drawn as layers, on the page shown. */
@@ -167,6 +169,26 @@ function changedTracks(node: SceneNode, before: SceneNode): Omit<PlaybackTrack, 
     tracks.push({ nodeId: node.id, kind: 'type', from: { text: before.text }, isNew: false })
   }
   return tracks
+}
+
+/**
+ * Layers as they were before the edit, for one it moved to another parent placed in the new one:
+ * else it would set out from somewhere it never was.
+ */
+function beforeEdit(graph: SceneGraph, change: DocumentChange) {
+  const parents = new Map(
+    change.children.before.flatMap(({ id, childIds }) => childIds.map((child) => [child, id]))
+  )
+  return (node: SceneNode, fields: Partial<SceneNode>): SceneNode => {
+    const before = { ...node, ...fields }
+    const parentId = parents.get(node.id)
+    if (!parentId || !node.parentId || parentId === node.parentId) return before
+    // Where it was went with the edit, too: it shows where it is now.
+    if (!graph.getNode(parentId)) return { ...before, x: node.x, y: node.y }
+    const was = graph.getAbsolutePosition(parentId)
+    const is = graph.getAbsolutePosition(node.parentId)
+    return { ...before, x: before.x + was.x - is.x, y: before.y + was.y - is.y }
+  }
 }
 
 function typingMs(before: string, after: string): number {
@@ -242,6 +264,31 @@ function newTracks(
   })
 }
 
+/** The layers that were there before the edit, or stand for ones that were, each as it was. */
+function changedLayers(
+  graph: SceneGraph,
+  change: DocumentChange,
+  replaced: ReadonlyMap<string, SceneNode>,
+  created: ReadonlySet<string>
+): { node: SceneNode; before: SceneNode }[] {
+  const changed: { node: SceneNode; before: SceneNode }[] = []
+  const updated = new Map(change.updated.map(({ id, fields }) => [id, fields?.before ?? {}]))
+  // A layer moved to another parent may keep its place in it, and be somewhere else on the page.
+  for (const { childIds } of change.children.after) {
+    for (const id of childIds) if (!updated.has(id)) updated.set(id, {})
+  }
+  const beforeOf = beforeEdit(graph, change)
+  for (const [id, fields] of updated) {
+    const node = created.has(id) || replaced.has(id) ? undefined : graph.getNode(id)
+    if (node) changed.push({ node, before: beforeOf(node, fields) })
+  }
+  for (const [id, before] of replaced) {
+    const node = graph.getNode(id)
+    if (node) changed.push({ node, before })
+  }
+  return changed
+}
+
 /**
  * How `change`, which the graph already holds, plays on screen; null when nothing of it can be
  * watched, or it is too large to.
@@ -253,15 +300,9 @@ export function planEditPlayback(
 ): EditPlayback | null {
   const pairs = pairReplaced(graph, change)
   const replaced = pairs.before
-  const changed: { node: SceneNode; before: SceneNode }[] = []
-  for (const { id, fields } of change.updated) {
-    const node = fields ? graph.getNode(id) : undefined
-    if (node && fields) changed.push({ node, before: { ...node, ...fields.before } })
-  }
-  for (const [id, before] of replaced) {
-    const node = graph.getNode(id)
-    if (node) changed.push({ node, before })
-  }
+  for (const [id, shown] of scope.drafted ?? []) replaced.set(id, shown)
+  const created = new Set(change.created.flatMap(({ id }) => (replaced.has(id) ? [] : [id])))
+  const changed = changedLayers(graph, change, replaced, created)
 
   const areas: Rect[] = []
   const legible = ({ fontSize }: SceneNode) => fontSize * (scope.scale ?? 1) >= SMALLEST_TYPE_PX
@@ -304,7 +345,6 @@ export function planEditPlayback(
     tracks.push({ nodeId: layers[0].id, kind: 'leave', start, end, from: {}, isNew: false })
   }
 
-  const created = new Set(change.created.flatMap(({ id }) => (replaced.has(id) ? [] : [id])))
   const isNew = (id: string) => created.has(id)
   const roots = change.created.flatMap(({ id }) => {
     const node = created.has(id) ? graph.getNode(id) : undefined

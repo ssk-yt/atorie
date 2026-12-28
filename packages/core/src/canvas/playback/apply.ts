@@ -67,6 +67,8 @@ export function drawPlayed(
   const gone = drawnLeaving.filter((layer) => !leaving.includes(layer))
   withPlayedValues(graph, played, leaving, () => {
     forget()
+    // A draft's next step comes under the ids of the last one, with other content.
+    for (const { layers } of gone) for (const { id } of layers) r.invalidateNodePicture(id)
     if (layer !== 'overlays') {
       for (const { layers, parentId } of [...came, ...gone]) {
         r.tiledScene.invalidateStructure(layers[0].id, parentId)

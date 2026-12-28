@@ -332,6 +332,13 @@ export function createProcessIO(options: {
           })
         )
       },
+      toolInput: (callId: string, name: string, text: string) =>
+        forTurn((runId) =>
+          options.broadcast({
+            method: 'tool.input',
+            params: { documentId, threadId, runId, callId, name, text }
+          })
+        ),
       toolCalled: (callId: string, name: string, input: unknown) =>
         forTurn((runId) =>
           options.broadcast({

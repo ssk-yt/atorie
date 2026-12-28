@@ -7,7 +7,11 @@ import type { ThreadsStore } from '#threads/store/db'
  * not kept: streamed text, and what belongs to no document.
  */
 export function keep(store: ThreadsStore, notification: ThreadNotification): number | undefined {
-  if (notification.method === 'message.delta' || notification.method === 'rateLimit')
+  if (
+    notification.method === 'message.delta' ||
+    notification.method === 'tool.input' ||
+    notification.method === 'rateLimit'
+  )
     return undefined
   const { params } = notification
   if (notification.method === 'permission.request')

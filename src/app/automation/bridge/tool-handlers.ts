@@ -16,6 +16,7 @@ import {
 import { limitToSelection } from '@/app/automation/bridge/selection-scope'
 import type { AutomationTarget } from '@/app/automation/bridge/target'
 import { stepOwnerOf } from '@/app/automation/execution/owners'
+import { listenToThreadDrafts, settleThreadDraft } from '@/app/automation/thread-drafts'
 import { prepareCodeLayerCall, withCodeLayerNotes } from '@/app/code-layers/tools'
 import { holdAgentEdit, playAgentEdit } from '@/app/editor/edit-playback'
 import { withAgentGeoEdits } from '@/app/editor/geo-replay'
@@ -28,6 +29,8 @@ import {
   threadOfChat,
   withThreadAuthor
 } from '@/app/threads/live/tools'
+
+listenToThreadDrafts()
 
 type FigmaFactory = (
   store: AutomationTarget['store'],
@@ -119,8 +122,11 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
         signal,
         display: agentId
           ? {
-              begin: () => holdAgentEdit(store),
-              edited: (change) => playAgentEdit(store, change, agentId)
+              begin: () => {
+                settleThreadDraft(session.call)
+                return holdAgentEdit(store)
+              },
+              edited: (change) => playAgentEdit(store, change, agentId, session.call)
             }
           : undefined
       })

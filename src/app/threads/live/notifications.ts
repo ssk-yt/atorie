@@ -7,6 +7,7 @@ import { toast } from '@/app/shell/ui'
 import type { CompanionClient } from '@/app/threads/companion/client'
 
 import { toolDetail, toolName } from './display'
+import { reportThreadDraft } from './drafting'
 import { noticeRunEnded, roomAccountName } from './notices'
 import { PEER_ID } from './peer'
 import { restThreadAgentNow } from './resting'
@@ -182,6 +183,19 @@ export function listen(client: CompanionClient, refresh: () => void) {
     })
     refresh()
   })
+  client.on('tool.input', (params) => {
+    const at = runOf(params)
+    const piece = v.safeParse(
+      v.object({ callId: v.string(), name: v.string(), text: v.string() }),
+      params
+    )
+    // The page that asked for the run is the one its calls come to.
+    if (!at?.runId || !piece.success || !streamedRuns.has(at.runId)) return
+    const { documentId, threadId } = at
+    const { callId, name, text } = piece.output
+    if (toolName(name) === 'render')
+      reportThreadDraft({ type: 'delta', documentId, threadId, callId, text })
+  })
   client.on('tool.called', (params) => {
     const at = runOf(params)
     const call = v.safeParse(
@@ -213,6 +227,7 @@ export function listen(client: CompanionClient, refresh: () => void) {
     const call = result.success
       ? at?.run?.tools.find((tool) => tool.callId === result.output.callId)
       : undefined
+    if (result.success) reportThreadDraft({ type: 'end', callId: result.output.callId })
     if (!call || !result.success || !at?.run) return
     call.status = result.output.ok ? 'ok' : 'error'
     call.output = result.output.summary
@@ -232,6 +247,7 @@ export function listen(client: CompanionClient, refresh: () => void) {
     const at = runOf(params)
     const ended = v.safeParse(runEndedSchema, params)
     if (!at?.runId) return
+    reportThreadDraft({ type: 'rest', threadId: at.threadId })
     restThreadAgentNow(at.threadId)
     forgetSent(at.threadId, at.runId)
     const threads = room(at.documentId)

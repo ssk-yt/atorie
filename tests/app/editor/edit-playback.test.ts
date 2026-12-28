@@ -2,11 +2,17 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 
 import type { DocumentChange } from '@open-pencil/core'
-import { SkiaRenderer } from '@open-pencil/core/canvas'
+import { draftOf, SkiaRenderer } from '@open-pencil/core/canvas'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
+import { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
-import { holdAgentEdit, playAgentEdit } from '@/app/editor/edit-playback'
+import {
+  drawAgentDraft,
+  dropAgentDraft,
+  holdAgentEdit,
+  playAgentEdit
+} from '@/app/editor/edit-playback'
 import { createEditorStore } from '@/app/editor/session/create'
 import { addAgent } from '@/app/presence/registry'
 
@@ -150,5 +156,76 @@ test('an edit over what takes long to render shows at once', async () => {
   renderer.tiledScene.redrawCost = () => 50
   move(300)
   expect(shown()).toBe(300)
+  store.dispose()
+})
+
+test("an agent's edits play one after another, and never far behind the document", async () => {
+  const { store, pageId, box, agent, move, shown } = await setup()
+  const others = Array.from({ length: 30 }, (_, index) =>
+    store.graph.createNode('RECTANGLE', pageId, { y: index, width: 50, height: 50 })
+  )
+  const played = (id: string) => store.canvasRenderers[0]?.feedback.played.get(id)
+  move(300)
+  for (const other of others) {
+    store.recordEdit(
+      { label: 'Agent: move', onRecorded: (change) => playAgentEdit(store, change, agent.id) },
+      () => store.graph.updateNode(other.id, { x: 200 })
+    )
+  }
+  pass(400)
+  expect(shown()).toBeGreaterThan(0)
+  expect(played(others[0]?.id ?? '')).toEqual({ x: 0 })
+  pass(800)
+  expect(shown()).toBe(box.x)
+  expect(played(others[0]?.id ?? '')?.x).not.toBe(0)
+  pass(4000)
+  expect(store.canvasRenderers[0]?.feedback.played.size).toBe(0)
+  store.dispose()
+})
+
+test('a layer already moving goes on when another edit changes it while more are waiting', async () => {
+  const { store, move, shown } = await setup()
+  move(300)
+  pass(500)
+  const before = shown()
+  move(600)
+  expect(shown()).toBeCloseTo(before)
+  pass(600)
+  expect(shown()).toBeGreaterThan(before)
+  store.dispose()
+})
+
+test('what an agent writes shows as it is written, and the edit takes it over', async () => {
+  const { store, renderer, pageId, agent } = await setup()
+  const staged = new SceneGraph()
+  const page = expectDefined(store.graph.getNode(pageId), 'page')
+  staged.nodes.set(pageId, { ...page, childIds: [] })
+  const root = staged.createNode('RECTANGLE', pageId, { width: 80, height: 80 })
+  const draft = draftOf(store.graph, { graph: staged, renderedIds: [root.id] }, 'call')
+  expect(drawAgentDraft(store, 'call', draft, agent.id)?.at).toEqual({ x: 80, y: 80 })
+  expect(renderer.feedback.leaving.map(({ layers }) => layers[0].id)).toEqual(['call/0'])
+  pass(400)
+  expect(renderer.feedback.played.size).toBe(0)
+  expect(renderer.feedback.leaving).toHaveLength(1)
+  expect(store.graph.getNode('call/0')).toBeUndefined()
+
+  store.recordEdit(
+    { label: 'Agent: render', onRecorded: (c) => playAgentEdit(store, c, agent.id, 'call') },
+    () => void store.graph.createNode('RECTANGLE', pageId, { width: 80, height: 80 })
+  )
+  expect(renderer.feedback.leaving).toHaveLength(0)
+  expect(renderer.feedback.played.size).toBe(0)
+  store.dispose()
+})
+
+test('a draft whose call fails goes away', async () => {
+  const { store, renderer, pageId } = await setup()
+  const staged = new SceneGraph()
+  staged.nodes.set(pageId, { ...expectDefined(store.graph.getNode(pageId), 'page'), childIds: [] })
+  const root = staged.createNode('RECTANGLE', pageId, { width: 80, height: 80 })
+  const draft = draftOf(store.graph, { graph: staged, renderedIds: [root.id] }, 'call')
+  drawAgentDraft(store, 'call', draft, undefined)
+  dropAgentDraft(store, 'call', draft)
+  expect(renderer.feedback.leaving).toHaveLength(0)
   store.dispose()
 })

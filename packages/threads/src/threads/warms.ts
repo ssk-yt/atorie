@@ -162,6 +162,7 @@ export function createWarms(deps: {
         },
         events: {
           delta: (...args) => events.delta(...args),
+          toolInput: (...args) => events.toolInput(...args),
           toolCalled: (...args) => events.toolCalled(...args),
           toolResult: (...args) => events.toolResult(...args),
           compacting: (on) => events.compacting(on),

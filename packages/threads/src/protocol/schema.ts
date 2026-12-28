@@ -490,6 +490,18 @@ export type ThreadNotification =
       params: { documentId: string; threadId: string; runId: string; line: TranscriptLine }
     }
   | {
+      /** A piece of a call's arguments, as JSON, while the agent still writes them. */
+      method: 'tool.input'
+      params: {
+        documentId: string
+        threadId: string
+        runId: string
+        callId: string
+        name: string
+        text: string
+      }
+    }
+  | {
       method: 'tool.called'
       params: {
         documentId: string

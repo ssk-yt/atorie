@@ -107,6 +107,12 @@ export const echoScript: Script = (prompt, history, instructions) => {
       },
       { say: '四角を作りました。' }
     ]
+  // A screen written over a few seconds, which the canvas draws meanwhile, then made.
+  if (prompt.includes('画面を作って'))
+    return [
+      { tool: 'mcp__openpencil__render', input: { x: 40, y: 40, jsx: SCREEN_JSX }, live: true },
+      { say: '画面を作りました。' }
+    ]
   const animation = animationSteps(prompt)
   if (animation) return animation
   return [
@@ -114,6 +120,17 @@ export const echoScript: Script = (prompt, history, instructions) => {
     { say: `受け取りました: ${prompt}` }
   ]
 }
+
+const SCREEN_JSX = `<Frame name="Drafted screen" w={320} flex="col" gap={12} p={20} bg="#FFFFFF" rounded={16}>
+  <Text name="Heading" size={22} weight="bold" color="#111827">Settings</Text>
+${['Account', 'Notifications', 'Privacy', 'Appearance', 'Language', 'Help']
+  .map(
+    (label) => `  <Frame name="${label} row" w="fill" flex="row" p={12} bg="#F3F4F6" rounded={10}>
+    <Text size={14} color="#374151">${label}</Text>
+  </Frame>`
+  )
+  .join('\n')}
+</Frame>`
 
 /** A card that lifts and settles, as a hover would, with its length, height, and color exposed. */
 const LIFT_CODE = `<div class="card">Hover</div>

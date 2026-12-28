@@ -55,10 +55,12 @@ const COMPACT_STEPS = 150
 type ToolStep = Extract<ScriptStep, { tool: string }>
 
 /** What an allowed tool step answers: the server's result for a live step, else the script's. */
-async function toolOutcome(step: ToolStep, session: SessionOptions) {
+async function toolOutcome(step: ToolStep, session: SessionOptions, callId: string) {
   const { mcp } = session
   const called =
-    step.live && mcp && 'url' in mcp ? await callOpenPencilTool(mcp, step.tool, step.input) : null
+    step.live && mcp && 'url' in mcp
+      ? await callOpenPencilTool(mcp, step.tool, step.input, callId)
+      : null
   return { ok: called?.ok ?? step.ok ?? true, result: called?.text ?? step.result ?? 'ok' }
 }
 
@@ -139,6 +141,21 @@ function think(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
+/** Writes a call's arguments a piece at a time, as a model does, unless the turn is stopped. */
+async function writeInput(
+  step: ToolStep,
+  callId: string,
+  { events }: SessionOptions,
+  signal: AbortSignal,
+  stepMs: number
+): Promise<void> {
+  for (const piece of JSON.stringify(step.input).match(/[^]{1,8}/g) ?? []) {
+    if (signal.aborted) return
+    events.toolInput(callId, step.tool, piece)
+    await think(stepMs, signal)
+  }
+}
+
 /** One turn of the script; `history` grows with what it writes. */
 async function runTurn(
   script: Script,
@@ -210,6 +227,7 @@ async function runTurn(
       continue
     }
     const callId = `toolu_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
+    if (step.tool.endsWith('__render')) await writeInput(step, callId, session, signal, stepMs)
     await write('assistant', [{ type: 'tool_use', id: callId, name: step.tool, input: step.input }])
     events.toolCalled(callId, step.tool, step.input)
     // Asked as Claude Code asks: a denied call fails with the reason, and the script goes on.
@@ -218,7 +236,7 @@ async function runTurn(
     await wait()
     const denied = decision.behavior === 'deny' ? decision.message : null
     const { ok, result } =
-      denied === null ? await toolOutcome(step, session) : { ok: false, result: denied }
+      denied === null ? await toolOutcome(step, session, callId) : { ok: false, result: denied }
     events.toolResult(callId, ok, result)
     await write('user', [
       { type: 'tool_result', tool_use_id: callId, content: result, is_error: !ok }

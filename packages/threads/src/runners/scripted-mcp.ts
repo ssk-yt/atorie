@@ -13,7 +13,8 @@ const OPENPENCIL_PREFIX = 'mcp__openpencil__'
 export async function callOpenPencilTool(
   mcp: HTTPServer,
   tool: string,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  callId: string
 ): Promise<{ ok: boolean; text: string }> {
   const client = new Client({ name: 'atorie-scripted', version: '0.0.0' })
   const transport = new StreamableHTTPClientTransport(new URL(mcp.url), {
@@ -23,7 +24,8 @@ export async function callOpenPencilTool(
     await client.connect(transport)
     const result = await client.callTool({
       name: tool.startsWith(OPENPENCIL_PREFIX) ? tool.slice(OPENPENCIL_PREFIX.length) : tool,
-      arguments: input
+      arguments: input,
+      _meta: { 'claudecode/toolUseId': callId }
     })
     const content = Array.isArray(result.content) ? result.content : []
     const text = content.map((block) => ('text' in block ? String(block.text) : '')).join('')

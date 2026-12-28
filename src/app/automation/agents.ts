@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import { colorToHex } from '@open-pencil/scene-graph/color'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { createDeferred } from '@open-pencil/std/async'
 import { isRecord } from '@open-pencil/std/records'
 
@@ -20,6 +21,8 @@ export const MCP_AGENT_IDLE_MS = 20_000
 /** A session that never says goodbye, such as one whose client crashed, is dropped after this. */
 export const MCP_AGENT_GONE_MS = 10 * 60_000
 const MAX_SESSION_ID = 128
+/** Stands for a session not known yet; the server's are never empty. */
+const WRITING = ''
 /** Argument and result fields that name the layers a tool works on. */
 const NODE_ID_FIELDS = ['id', 'ids', 'node_id', 'node_ids', 'parent_id', 'root_id', 'target_id']
 const NODE_LIST_FIELDS = ['results', 'selection', 'nodes']
@@ -89,6 +92,21 @@ function findAgent(store: EditorStore, session: AgentSession): SessionAgent | un
     ) {
       return agent
     }
+  }
+  return adoptWriting(store, session)
+}
+
+/**
+ * The agent put on the canvas when its thread began to write its first call (`threadAgentWriting`),
+ * before its session was known: the session of the thread's first call takes it.
+ */
+function adoptWriting(store: EditorStore, session: AgentSession): SessionAgent | undefined {
+  if (!session.chat || session.subagent) return undefined
+  for (const agent of sessionAgents) {
+    if (agent.session !== WRITING || agent.store !== store || agent.chat !== session.chat) continue
+    agent.session = session.session
+    agent.kind = session.kind
+    return agent
   }
   return undefined
 }
@@ -254,6 +272,26 @@ export function restThreadAgent(threadId: string): void {
   }
 }
 onThreadAgentRest(restThreadAgent)
+
+/**
+ * A thread's agent writes a call on `pageId` (fork): it shows at work there, at `at` when that is
+ * known, though no call has reached the app yet. Returns its presence id.
+ */
+export function threadAgentWriting(
+  store: EditorStore,
+  threadId: string,
+  pageId: string,
+  at?: Vector
+): string {
+  const chat = threadId.replace(/^t_/, '')
+  const agent =
+    [...sessionAgents].find(
+      (known) => known.chat === chat && known.store === store && !known.subagent
+    ) ?? sessionAgent(store, { session: WRITING, kind: 'mcp', chat })
+  agent.handle.update({ status: 'editing', pageId, ...(at && { cursor: { ...at, pageId } }) })
+  restartTimers(agent)
+  return agent.handle.id
+}
 
 /**
  * An app chat's agent reported a tool call over ACP: the session of the subagent that made it, if

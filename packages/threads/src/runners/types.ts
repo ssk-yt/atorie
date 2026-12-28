@@ -88,6 +88,8 @@ export interface RateLimitReport {
 /** What a run reports while it goes: text as it streams, and the tools it calls. */
 export interface RunEvents {
   delta(messageId: string, kind: 'text' | 'thinking', text: string): void
+  /** A piece of a `render` call's arguments, as JSON, while the agent writes them. */
+  toolInput(callId: string, name: string, text: string): void
   toolCalled(callId: string, name: string, input: unknown): void
   toolResult(callId: string, ok: boolean, summary: string): void
   /** The CLI starts summarizing the conversation, on its own or asked to, or is done with it. */

@@ -27,11 +27,19 @@ export {
 } from './renderer/skia'
 export { createOffscreenRenderer, withOffscreenRenderer } from './renderer/offscreen'
 export {
+  draftAreas,
+  draftChange,
+  draftOf,
+  hurryDraft,
+  newestDrafted,
+  pairDrafted,
   PLAYBACK_LEAD_MS,
   planEditPlayback,
   playbackPoint,
   playedValues,
   stillLeaving,
+  withPlayedValues,
+  type Draft,
   type EditPlayback,
   type LeavingLayer,
   type PlayedValues
