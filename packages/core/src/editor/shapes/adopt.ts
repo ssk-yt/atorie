@@ -30,11 +30,14 @@ export function adoptCoveredLayers(ctx: EditorContext, containerId: string) {
 
   const parentId = container.parentId ?? ctx.state.currentPageId
   const area = getAxisAlignedBoundsInParent([container], parentId, ctx.graph)
+  // On the map an isle moved over another stays beside it (fork, docs/08 C1).
+  const keepsIsles = ctx.state.isles && parentId === ctx.state.currentPageId
   const adopted = ctx.graph
     .getChildren(parentId)
     .filter(
       (sibling) =>
         adoptable(container, sibling) &&
+        !(keepsIsles && sibling.type === 'SECTION') &&
         covers(area, getAxisAlignedBoundsInParent([sibling], parentId, ctx.graph))
     )
   if (adopted.length === 0) return

@@ -2,6 +2,7 @@ import type { DesignDocument } from '@open-pencil/dom-css'
 import type { StyleRun } from '@open-pencil/scene-graph'
 
 import { parentLocalPoint, resolvePasteTarget } from '#core/editor/clipboard/paste/target'
+import { openIsle } from '#core/editor/isles'
 import { layerTheme, newLayerDefaults } from '#core/editor/shapes/defaults'
 import type { EditorContext } from '#core/editor/types'
 import type { IconMatcher } from '#core/icons/match'
@@ -93,7 +94,8 @@ export function createClipboardWebActions(ctx: EditorContext, deps: WebPasteDepe
   function htmlPasteTarget(): { id: string; width: number | null } {
     const id = resolvePasteTarget(ctx)
     const target = ctx.graph.getNode(id)
-    if (!target || target.type === 'CANVAS') return { id, width: null }
+    if (!target || target.type === 'CANVAS' || id === openIsle(ctx.state))
+      return { id, width: null }
     const inset = target.layoutMode === 'NONE' ? 0 : target.paddingLeft + target.paddingRight
     return { id, width: Math.max(0, target.width - inset) }
   }

@@ -4,6 +4,7 @@ import { computeBounds } from '@open-pencil/scene-graph/geometry'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 import { ZOOM_DIVISOR, ZOOM_MAX, ZOOM_MIN, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN } from '#core/constants'
+import { openIsle } from '#core/editor/isles'
 import type { EditorContext } from '#core/editor/types'
 import type { ViewportTransform } from '#core/geometry/types'
 import { screenToWorld, worldRectToScreen } from '#core/geometry/viewport'
@@ -185,7 +186,10 @@ export function createViewportActions(ctx: EditorContext) {
 
   /** Figma's Shift+1: every layer of the page fitted; an empty page shows its origin at 100%. */
   function zoomToFit() {
-    const b = pageContentBounds(ctx.graph, ctx.state.currentPageId)
+    const isle = ctx.graph.getNode(openIsle(ctx.state) ?? '')
+    const b = isle
+      ? getAxisAlignedWorldBounds(isle, ctx.graph)
+      : pageContentBounds(ctx.graph, ctx.state.currentPageId)
     if (!b) {
       centerOn(0, 0, 1)
       return

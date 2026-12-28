@@ -5,6 +5,7 @@ import { compositeOver, readableForeground } from '@open-pencil/scene-graph/colo
 import type { Color, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { PEN_CLOSE_THRESHOLD, PENCIL_STROKE_WEIGHT, PENCIL_TOLERANCE } from '#core/constants'
+import { shownRoot } from '#core/editor/isles'
 import { createVectorFromNetwork, type CreateShape } from '#core/editor/shapes/vector'
 import { nextNumberedName } from '#core/editor/structure/rename'
 import type { EditorContext } from '#core/editor/types'
@@ -119,7 +120,7 @@ export function createPencilActions(ctx: EditorContext, createShape: CreateShape
       return null
     }
 
-    const pageId = parentId ?? ctx.state.currentPageId
+    const pageId = parentId ?? shownRoot(ctx.state)
     const nodeId = createVectorFromNetwork(
       ctx,
       createShape,

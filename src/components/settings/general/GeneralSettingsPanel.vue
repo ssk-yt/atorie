@@ -13,7 +13,8 @@ import {
   appPreferences,
   DEFAULT_APP_PREFERENCES,
   INTERFACE_SCALES,
-  updateAccentPreference
+  updateAccentPreference,
+  updateIslesPreference
 } from '@/app/settings/preferences/store'
 import { DEFAULT_THEME } from '@/app/settings/theme'
 import { DEFAULT_ACCENT } from '@/app/shell/accent/palette'
@@ -34,6 +35,8 @@ import AppSwitch from '@/components/ui/toggle/AppSwitch.vue'
 import { settingsSelectUI } from '@/theme/settings/controls'
 
 const { availableLocales, locale, localeLabels, menu, recovery, setLocale, settings } = useI18n()
+
+const isles = computed({ get: () => appPreferences.value.beta.isles, set: updateIslesPreference })
 
 const showRecentFiles = recentFilesAvailable()
 const recentFilesPresets = [10, 25, 50, 100]
@@ -99,6 +102,19 @@ const interfaceScaleOptions = computed(() => {
             :label="settings.mirrorInterface"
             data-test-id="settings-mirror-interface"
           />
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsSection>
+
+    <SettingsSection>
+      <template #title>ベータ</template>
+      <SettingsGroup>
+        <SettingsRow
+          as="label"
+          label="島"
+          description="ページのセクションを、1 つずつ島として開いて編集します。文書は変わりません。"
+        >
+          <AppSwitch v-model="isles" label="島" data-test-id="settings-isles" />
         </SettingsRow>
       </SettingsGroup>
     </SettingsSection>

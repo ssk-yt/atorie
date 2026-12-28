@@ -3,6 +3,7 @@ import { createShapeWithText } from '@open-pencil/scene-graph/generated'
 
 import { prepareSlotEdits } from './components/slots'
 import { restoreSubtree, snapshotSubtree } from './history/subtree'
+import { openIsle, shownRoot } from './isles'
 import { adoptCoveredLayers } from './shapes/adopt'
 import { layerTheme, newLayerDefaults } from './shapes/defaults'
 import { createFramePresetActions } from './shapes/frame-presets'
@@ -38,15 +39,18 @@ export function createShapeActions(ctx: EditorContext, updateNodeWithUndo: Updat
     parentId?: string,
     name?: string
   ): string {
-    const pid = parentId ?? ctx.state.currentPageId
+    const pid = parentId ?? shownRoot(ctx.state)
+    // Without a parent the place is one on the canvas, which an open isle has its own corner on.
+    const isle = parentId ? null : openIsle(ctx.state)
+    const corner = isle ? ctx.graph.getAbsolutePosition(isle) : { x: 0, y: 0 }
     // Inside an instance only a slot takes new layers, and the instance claims it first.
     if (!prepareSlotEdits(ctx, [pid])) {
       throw new Error('Cannot add a layer to the locked part of an instance')
     }
     const overrides: Partial<SceneNode> = {
       ...newLayerDefaults(type, layerTheme(ctx.state)),
-      x,
-      y,
+      x: x - corner.x,
+      y: y - corner.y,
       width: w,
       height: h,
       name: name ?? drawnLayerName(type, pid)

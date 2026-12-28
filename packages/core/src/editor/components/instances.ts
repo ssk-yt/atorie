@@ -9,6 +9,7 @@ import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { prepareSlotEdits } from '#core/editor/components/slots'
+import { shownRoot } from '#core/editor/isles'
 import type { EditorContext } from '#core/editor/types'
 
 type InstanceCreateSnapshot = Partial<SceneNode> & { id: string }
@@ -86,7 +87,7 @@ export function createComponentInstanceActions(ctx: EditorContext) {
     componentId: string,
     x?: number,
     y?: number,
-    parentId = ctx.state.currentPageId
+    parentId = shownRoot(ctx.state)
   ) {
     const component = ctx.graph.getNode(componentId)
     if (component?.type !== 'COMPONENT') return null
@@ -127,7 +128,7 @@ export function createComponentInstanceActions(ctx: EditorContext) {
     componentId: string,
     x?: number,
     y?: number,
-    parentId = ctx.state.currentPageId
+    parentId = shownRoot(ctx.state)
   ) {
     return ctx.undo.runBatch('Create instance', () => createInstance(componentId, x, y, parentId))
   }

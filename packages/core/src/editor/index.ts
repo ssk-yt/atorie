@@ -67,6 +67,7 @@ export type { ClipboardPayload, ClipboardSnapshot, CopyOptions } from './clipboa
 export type { PastedTextLink } from './clipboard/web'
 export { pastedPropertyChanges } from './clipboard/paste/properties'
 export { resolvePasteTarget } from './clipboard/paste/target'
+export * from './isles'
 export { playIslandRoots } from './play/islands'
 export { resolvePlayState, type InstanceState } from './play/states'
 export { EDIT_VIEW, NO_HOST_RESTRICTIONS, resolveEditorProfile } from './views'

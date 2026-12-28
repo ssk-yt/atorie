@@ -6,6 +6,7 @@ import {
   copySelectionProperties,
   pasteClipboardProperties
 } from '@/app/editor/clipboard/properties'
+import { returnToPreviousIsle } from '@/app/editor/isles/use'
 import { requestRenameSelection } from '@/app/editor/selection/rename-dialog'
 import { openSettingsDialog } from '@/app/settings/dialog'
 import { setSnappingPreference } from '@/app/settings/preferences/apply'
@@ -134,6 +135,7 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
     { id: 'open-file', keys: menuKeys('open'), run: options.openFileDialog },
     // A thread just sent to or pressed stops, when it has something going (05 §5.6).
     { id: 'stop-held-thread', keys: 'Escape', run: () => stopHeldThread() },
+    { id: 'previous-isle', keys: 'Q', run: () => returnToPreviousIsle(store) },
     // An open comment card takes Escape first; with none open the editor's Escape runs.
     { id: 'close-comment-card', keys: 'Escape', run: () => useComments().closeCard() }
   ]

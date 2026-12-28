@@ -11,6 +11,7 @@ import { useCommentMessages } from '@open-pencil/vue/i18n'
 import { commentPreview } from '@/app/comments/format'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { pointInShownIsle } from '@/app/editor/isles/shown'
 import AppContextMenuRoot from '@/components/ui/menu/AppContextMenuRoot.vue'
 import AppContextMenuTrigger from '@/components/ui/menu/AppContextMenuTrigger.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
@@ -100,7 +101,10 @@ const pins = computed(() => {
   return comments.threads.value
     .filter(
       (thread) =>
-        !thread.deleted && thread.pageId === pageId && (!thread.resolved || listShowResolved.value)
+        !thread.deleted &&
+        thread.pageId === pageId &&
+        pointInShownIsle(store, comments.pinPosition(thread)) &&
+        (!thread.resolved || listShowResolved.value)
     )
     .map((thread) => {
       const dragged = pinDrag.draggedTo(thread.id)

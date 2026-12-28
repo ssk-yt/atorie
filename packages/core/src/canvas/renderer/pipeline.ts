@@ -6,6 +6,7 @@ import { paintPageBackground } from '#core/canvas/page/background'
 import { drawPlayed } from '#core/canvas/playback'
 import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer/skia'
 import { warmUpEffectPrograms } from '#core/canvas/warm-up'
+import { onIsleMap, shownRoot } from '#core/editor/isles'
 import { playIslandRoots } from '#core/editor/play/islands'
 import type { EditorState } from '#core/editor/types'
 import { resolveEditorProfile } from '#core/editor/views/profile'
@@ -103,6 +104,8 @@ export function renderFromEditorState(
   r.setRulerTheme(state.rulerTheme ?? null)
   r.setSelectionTheme(state.selectionTheme)
   r.pageId = state.currentPageId
+  // The map of isles names them itself; inside one, only its own layers are named.
+  r.labelRootId = onIsleMap(state) ? '' : shownRoot(state)
   r.navigationPhase = state.navigation.phase
   r.navigationGeneration = state.navigation.generation
   const profile = resolveEditorProfile(state)
@@ -249,7 +252,7 @@ function drawAboveScene(
 ): void {
   canvas.save()
   canvas.scale(r.dpr, r.dpr)
-  r.labelCache.update(graph, r.pageId, sceneVersion, graph.positionPreviewVersion)
+  r.labelCache.update(graph, r.labelRootId, sceneVersion, graph.positionPreviewVersion)
   r.statusLabels = []
   if (!overlays.playing) drawLabelPass(r, canvas, graph, selectedIds, overlays)
   canvas.restore()

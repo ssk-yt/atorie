@@ -1,7 +1,7 @@
 import { useEventListener } from '@vueuse/core'
 import { onScopeDispose, ref, watch, type Ref } from 'vue'
 
-import { resolveEditorProfile, type Editor } from '@open-pencil/core'
+import { onIsleMap, resolveEditorProfile, type Editor } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { createAutoLayoutValueEdit } from '#vue/canvas/auto-layout/value-edit'
@@ -203,6 +203,11 @@ export function useCanvasInput(
    */
   function onMultiClickDown(e: MouseEvent, clickCount: number) {
     const { cx, cy } = getCoords(e)
+    if (onIsleMap(editor.state)) {
+      const isle = hitFns.hitTestLayer(cx, cy, false)
+      if (isle?.type === 'SECTION') editor.state.isleId = isle.id
+      return
+    }
     if (clickCount === 2 && editsLayers() && valueEdit.start(cx, cy)) {
       e.preventDefault()
       e.stopPropagation()

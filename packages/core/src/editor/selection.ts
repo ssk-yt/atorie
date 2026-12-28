@@ -1,5 +1,7 @@
 import { generatedFrameOwner } from '@open-pencil/scene-graph/generated'
 
+import { shownRoot } from '#core/editor/isles'
+
 import { createSelectionContainerActions } from './selection/container'
 import { createSelectionHitTestActions } from './selection/hit-test'
 import { createSelectionNavigationActions } from './selection/navigation'
@@ -56,12 +58,12 @@ export function createSelectionActions(ctx: EditorContext) {
   }
 
   function selectAll() {
-    const children = ctx.graph.getChildren(ctx.state.currentPageId)
+    const children = ctx.graph.getChildren(shownRoot(ctx.state))
     ctx.setSelectedIds(new Set(children.map((n) => n.id)))
   }
 
   function selectInverse() {
-    const children = ctx.graph.getChildren(ctx.state.currentPageId)
+    const children = ctx.graph.getChildren(shownRoot(ctx.state))
     ctx.setSelectedIds(
       new Set(children.filter((node) => !ctx.state.selectedIds.has(node.id)).map((node) => node.id))
     )

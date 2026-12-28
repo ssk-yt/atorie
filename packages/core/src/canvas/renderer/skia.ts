@@ -146,6 +146,8 @@ export class SkiaRenderer {
   viewportHeight = 0
   worldViewport = { x: 0, y: 0, w: 0, h: 0 }
   pageId: string | null = null
+  /** The page or isle whose layers are named on the canvas. */
+  labelRootId: string | null = null
   pageColor = CANVAS_BG_COLOR
   /** The board grid the page's dots follow, in canvas units, or null for a page without dots. */
   pageDotGrid: number | null = null
@@ -601,7 +603,7 @@ export class SkiaRenderer {
       canvasX,
       canvasY,
       this.zoom,
-      this.pageId ?? graph.rootId,
+      this.labelRootId ?? graph.rootId,
       this.chromeFonts.sectionTitle,
       this.labelCache,
       { ...labelHitOptions(this, graph, preview), ...filter }
@@ -620,7 +622,7 @@ export class SkiaRenderer {
       canvasX,
       canvasY,
       this.zoom,
-      this.pageId ?? graph.rootId,
+      this.labelRootId ?? graph.rootId,
       this.chromeFonts.componentLabel,
       this.labelCache,
       { ...labelHitOptions(this, graph, preview), ...filter }
@@ -639,7 +641,7 @@ export class SkiaRenderer {
       canvasX,
       canvasY,
       this.zoom,
-      this.pageId ?? graph.rootId,
+      this.labelRootId ?? graph.rootId,
       this.chromeFonts.label,
       this.labelCache,
       { ...labelHitOptions(this, graph, preview), ...filter }

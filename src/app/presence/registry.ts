@@ -7,6 +7,7 @@ import { randomHex } from '@open-pencil/std/random'
 
 import type { RemotePeer } from '@/app/collab/types'
 import type { EditorStore } from '@/app/editor/active-store'
+import { openIsleAt, pointInShownIsle } from '@/app/editor/isles/shown'
 import { appPreferences } from '@/app/settings/preferences/store'
 import { PEER_COLORS } from '@/constants'
 
@@ -185,7 +186,7 @@ function agentCursor(agent: AgentPresence, color: Color, pageId: string): Tracke
 export function refreshCursors(store: EditorStore): void {
   const { agents, peers } = presenceOf(store)
   const pageId = store.state.currentPageId
-  showCursors(store, [
+  const cursors: TrackedCursor[] = [
     ...peers.value.flatMap((peer): TrackedCursor[] => [
       ...(peer.cursor?.pageId === pageId
         ? [
@@ -202,7 +203,12 @@ export function refreshCursors(store: EditorStore): void {
       ...peer.agents.flatMap((agent) => agentCursor(agent, peer.color, pageId))
     ]),
     ...agents.value.flatMap((agent) => agentCursor(agent, localAgentColor(store, agent.id), pageId))
-  ])
+  ]
+  // Whoever works in another isle than the one open has nothing under their cursor here.
+  showCursors(
+    store,
+    cursors.filter((cursor) => pointInShownIsle(store, cursor))
+  )
   autoFollow(store)
   keepFollowing(store)
 }
@@ -297,6 +303,9 @@ function keepFollowing(store: EditorStore): void {
     })
     return
   }
+  presence.moving = true
+  openIsleAt(store, point)
+  presence.moving = false
   glideViewTo(store, point, point.zoom ?? store.state.zoom, (x, y, zoom) => {
     // Following ended while the view was on its way: leave it where the person left it.
     if (!presence.following.value) return

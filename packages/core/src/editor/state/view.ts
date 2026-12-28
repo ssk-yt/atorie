@@ -5,6 +5,8 @@ import type { EditorState, EditorViewState } from '#core/editor/types'
 export function createDefaultEditorViewState(pageId: string): EditorViewState {
   return {
     currentPageId: pageId,
+    isles: false,
+    isleId: null,
     selectedIds: new Set<string>(),
     marquee: null,
     snapGuides: [],

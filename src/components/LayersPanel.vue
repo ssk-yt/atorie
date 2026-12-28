@@ -3,6 +3,7 @@ import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui'
 import { tv } from 'tailwind-variants'
 import { computed, ref } from 'vue'
 
+import { openIsle } from '@open-pencil/core'
 import { useI18n } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
 
@@ -15,6 +16,7 @@ import SegmentedControl from '@/components/ui/select/SegmentedControl.vue'
 import splitterTheme from '@/theme/splitter'
 
 import AssetsPanel from './assets-panel/AssetsPanel.vue'
+import IsleMap from './isles/IsleMap.vue'
 import LayerTree from './LayerTree/LayerTree.vue'
 import PagesPanel from './PagesPanel.vue'
 import ThreadsPanel from './threads/ThreadsPanel.vue'
@@ -32,6 +34,9 @@ const panelModel = computed({
     if (value === 'file' || value === 'assets' || value === 'threads') activePanel.value = value
   }
 })
+const filePanel = computed(
+  () => activePanel.value === 'file' || (activePanel.value === 'threads' && !threadsTab.value)
+)
 const tabTestIds: Record<string, string> = {
   file: 'left-panel-layers-tab',
   assets: 'left-panel-assets-tab',
@@ -42,6 +47,10 @@ const panelOptions = computed(() => [
   { value: 'assets', label: panels.value.assets },
   ...(threadsTab.value ? [{ value: 'threads', label: 'スレッド' }] : [])
 ])
+const isleName = computed(() => {
+  const store = activeStore.value
+  return store?.graph.getNode(openIsle(store.state) ?? '')?.name
+})
 const panelTabsUI = { root: 'w-full' }
 const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
 </script>
@@ -69,8 +78,9 @@ const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
     </div>
     <AssetsPanel v-if="activePanel === 'assets'" />
     <ThreadsPanel v-else-if="activePanel === 'threads' && threadsTab" />
+    <IsleMap v-if="activePanel === 'file' && activeStore" :store="activeStore" />
     <SplitterGroup
-      v-else
+      v-if="filePanel"
       direction="vertical"
       auto-save-id="layers-layout"
       class="flex-1 overflow-hidden"
@@ -91,7 +101,7 @@ const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
           data-test-id="layers-header"
           class="shrink-0 px-3 py-2 text-2xs font-semibold text-surface"
         >
-          {{ panels.layers }}
+          {{ isleName ? `${isleName} の${panels.layers}` : panels.layers }}
         </header>
         <LayerTree data-test-id="layers-tree" />
       </SplitterPanel>

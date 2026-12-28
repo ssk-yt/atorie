@@ -1,4 +1,10 @@
-import { resolveEditorProfile, type Editor } from '@open-pencil/core'
+import {
+  hitOnIsleMap,
+  onIsleMap,
+  resolveEditorProfile,
+  shownRoot,
+  type Editor
+} from '@open-pencil/core'
 import {
   HANDLE_HIT_RADIUS,
   LAYER_HIT_PAD,
@@ -68,7 +74,8 @@ export function hitTestLayerAt(
   const renderer = editor.renderer
   if (!renderer) return null
   const pad = LAYER_HIT_PAD / renderer.zoom
-  const scope = editor.state.currentPageId
+  const scope = shownRoot(editor.state)
+  if (onIsleMap(editor.state)) return hitOnIsleMap(editor.graph, scope, cx, cy, pad)
   if (editor.state.enteredContainerId && !editor.graph.getNode(editor.state.enteredContainerId)) {
     editor.state.enteredContainerId = null
   }

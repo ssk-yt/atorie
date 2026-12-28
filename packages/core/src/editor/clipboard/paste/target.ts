@@ -5,6 +5,7 @@ import { CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { acceptingParent } from '#core/editor/components/slots'
+import { shownRoot } from '#core/editor/isles'
 import type { EditorContext } from '#core/editor/types'
 
 /**
@@ -18,9 +19,9 @@ export function resolvePasteTarget(ctx: Pick<EditorContext, 'graph' | 'state'>):
 function pasteTargetCandidate(ctx: Pick<EditorContext, 'graph' | 'state'>): string {
   if (ctx.state.enteredContainerId) return ctx.state.enteredContainerId
   const ids = [...ctx.state.selectedIds]
-  if (ids.length !== 1) return ctx.state.currentPageId
+  if (ids.length !== 1) return shownRoot(ctx.state)
   const node = ctx.graph.getNode(ids[0])
-  if (!node) return ctx.state.currentPageId
+  if (!node) return shownRoot(ctx.state)
   if (CONTAINER_TYPES.has(node.type) && node.type !== 'CANVAS') return node.id
   return node.parentId ?? ctx.state.currentPageId
 }

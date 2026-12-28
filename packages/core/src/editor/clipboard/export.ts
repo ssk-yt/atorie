@@ -1,5 +1,6 @@
 import { selectionToJSX } from '@open-pencil/design-jsx'
 
+import { shownRoot } from '#core/editor/isles'
 import type { EditorContext } from '#core/editor/types'
 import { renderNodesToLaidOutSVG } from '#core/io/formats/svg/text/layout'
 
@@ -10,7 +11,7 @@ export function createClipboardExportActions(ctx: EditorContext) {
 
   function copySelectionAsSVG(ids: string[]): Promise<string | null> {
     const nodeIds =
-      ids.length > 0 ? ids : ctx.graph.getChildren(ctx.state.currentPageId).map((n) => n.id)
+      ids.length > 0 ? ids : ctx.graph.getChildren(shownRoot(ctx.state)).map((n) => n.id)
     return renderNodesToLaidOutSVG(ctx.graph, ctx.state.currentPageId, nodeIds)
   }
 

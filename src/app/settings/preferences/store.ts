@@ -56,6 +56,11 @@ export interface DesignCheckPreferences {
   disabledRules: string[]
 }
 
+/** Features still being tried, each off unless turned on here. */
+export interface BetaPreferences {
+  isles: boolean
+}
+
 export interface CommentPreferences {
   /** Pins on the canvas outside the Comment tool; View → Comments, Shift+C. */
   showOnCanvas: boolean
@@ -201,6 +206,7 @@ export interface AppPreferences {
   notifications: NotificationPreferences
   updates: UpdatePreferences
   prompts: PromptPreferences
+  beta: BetaPreferences
 }
 
 export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
@@ -251,6 +257,7 @@ export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
     cloudStorageFull: true
   },
   updates: { checkOnStartup: true, channel: 'build' },
+  beta: { isles: false },
   prompts: { review: null, title: null, summary: null, design: { mode: 'add', text: '' } }
 }
 
@@ -320,6 +327,7 @@ const appPreferencesSchema = section({
       () => []
     )
   }),
+  beta: section({ isles: v.fallback(v.boolean(), defaults.beta.isles) }),
   comments: section({
     showOnCanvas: v.fallback(v.boolean(), defaults.comments.showOnCanvas),
     showResolved: v.fallback(v.boolean(), defaults.comments.showResolved),
@@ -410,6 +418,10 @@ export const appPreferences = useLocalStorage<AppPreferences>(
  */
 function stored(): AppPreferences {
   return toRaw(appPreferences.value)
+}
+
+export function updateIslesPreference(isles: boolean): void {
+  appPreferences.value = { ...stored(), beta: { ...stored().beta, isles } }
 }
 
 export function updateAnimationPreference(animations: AnimationPreference): void {

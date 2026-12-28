@@ -8,7 +8,7 @@ import IconLucidePanelLeft from '~icons/lucide/panel-left'
 import IconLucidePanelRight from '~icons/lucide/panel-right'
 import IconLucidePanelTop from '~icons/lucide/panel-top'
 
-import { resolveEditorProfile } from '@open-pencil/core'
+import { openIsle, resolveEditorProfile } from '@open-pencil/core'
 import type { PlacedStatusLabel } from '@open-pencil/core/canvas'
 import {
   AUTO_LAYOUT_PADDING_EDITOR_OFFSET_X,
@@ -19,6 +19,7 @@ import {
   SECTION_TITLE_HEIGHT
 } from '@open-pencil/core/constants'
 import { screenToWorld, worldToScreen, type ViewportTransform } from '@open-pencil/core/geometry'
+import { colorToCSS } from '@open-pencil/scene-graph/color'
 import { PlayIslands, useCanvasInput } from '@open-pencil/vue/canvas'
 import { useCanvasDrop } from '@open-pencil/vue/canvas/drop'
 import { useEyedropperLoupe } from '@open-pencil/vue/canvas/eyedropper'
@@ -44,6 +45,7 @@ import CanvasEyedropperLoupe from '@/components/canvas/CanvasEyedropperLoupe.vue
 import CommentsLayer from '@/components/comments/CommentsLayer.vue'
 import IssueMarkerTooltip from '@/components/design-check/IssueMarkerTooltip.vue'
 import SelectionToolbar from '@/components/figjam/SelectionToolbar.vue'
+import IsleLayer from '@/components/isles/IsleLayer.vue'
 import PreparationOverlay from '@/components/preparation/canvas/PreparationOverlay.vue'
 import FollowFrame from '@/components/presence/FollowFrame.vue'
 import StatusLabelMenu from '@/components/statuses/StatusLabelMenu.vue'
@@ -102,6 +104,28 @@ const shouldSuspendRender = () =>
 const drawnView = shallowRef<ViewportTransform | null>(null)
 /** Where popovers on the canvas are placed: the drawn frame, or the live view before one is drawn. */
 const overlayView = computed(() => drawnView.value ?? paneView.value)
+
+/** Inside an isle the rest of the page is cut away, and the isle's ground fills the canvas. */
+const shownIsle = computed(() => {
+  void store.state.sceneVersion
+  return store.graph.getNode(openIsle(paneView.value) ?? '')
+})
+const isleClip = computed(() => {
+  const isle = shownIsle.value
+  if (!isle) return undefined
+  const { x, y, width, height } = store.graph.getAbsoluteBounds(isle.id)
+  const from = worldToScreen(overlayView.value, { x, y })
+  const to = worldToScreen(overlayView.value, { x: x + width, y: y + height })
+  // Two pixels in, past the isle's own outline.
+  const [l, t, r, b] = [from.x + 2, from.y + 2, to.x - 2, to.y - 2]
+  return { clipPath: `polygon(${l}px ${t}px, ${r}px ${t}px, ${r}px ${b}px, ${l}px ${b}px)` }
+})
+const isleGround = computed(() => {
+  const isle = shownIsle.value
+  if (!isle) return undefined
+  const fill = isle.fills.findLast((f) => f.visible && f.type === 'SOLID' && f.opacity === 1)
+  return { background: colorToCSS(fill?.color ?? paneView.value.pageColor) }
+})
 
 // The tab's scene is presented only here once the canvas can draw, so waiting for it times out
 // only while it is shown and drawing, not while the renderer and its fonts download.
@@ -317,6 +341,7 @@ const cursor = computed(() =>
         data-test-id="canvas-area"
         :data-pane-id="paneId"
         :data-active-pane="isActivePane ? 'true' : 'false'"
+        :style="isleGround"
         class="canvas-area relative min-h-0 min-w-0 flex-1 overflow-hidden"
         @pointerdown.capture="activatePane"
         @focusin.capture="activatePane"
@@ -329,6 +354,7 @@ const cursor = computed(() =>
           data-test-id="scene-canvas-element"
           aria-hidden="true"
           class="pointer-events-none absolute inset-0 size-full outline-none"
+          :style="isleClip"
         />
         <canvas
           ref="canvasRef"
@@ -338,6 +364,7 @@ const cursor = computed(() =>
           :style="{ cursor }"
           class="absolute inset-0 block size-full touch-none outline-none"
         />
+        <IsleLayer :active="isActivePane" :drawn="drawnView" />
         <PlayIslands :view="paneView" :drawn="drawnView" :canvas="canvasRef" />
         <AppDropOverlay :visible="isDraggingOver" />
         <IssueMarkerTooltip :marker="hoveredIssueMarker" :canvas="canvasRef" />

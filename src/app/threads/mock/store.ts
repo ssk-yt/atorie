@@ -10,6 +10,7 @@ import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 import { propertiesTab } from '@/app/ai/chat/panel'
 import { getActiveEditorStoreOrNull, type EditorStore } from '@/app/editor/active-store'
+import { inShownIsle } from '@/app/editor/isles/shown'
 import { threadsLive } from '@/app/threads/enabled'
 import { ensureThreadsDocumentId } from '@/app/threads/live/identity'
 import { markUnsent, newThreadId } from '@/app/threads/live/unsent'
@@ -1055,6 +1056,7 @@ export function useAnchoredGroups(store: EditorStore): ComputedRef<AnchoredGroup
       // Archived threads leave the canvas: no badge, no list.
       if (thread.archived) continue
       for (const nodeId of threadAnchorIds(store, thread)) {
+        if (!inShownIsle(store, nodeId)) continue
         let group = groups.get(nodeId)
         if (!group) {
           group = { nodeId, bounds: store.graph.getAbsoluteBounds(nodeId), threads: [] }

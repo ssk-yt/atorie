@@ -1,4 +1,4 @@
-import { opacityFromBuffer, type Editor } from '@open-pencil/core'
+import { islesOf, onIsleMap, openIsle, opacityFromBuffer, type Editor } from '@open-pencil/core'
 import { generatedFrameText } from '@open-pencil/scene-graph/generated'
 import { randomHex } from '@open-pencil/std/random'
 
@@ -44,6 +44,10 @@ export function createEditorKeyActions({ editor, runCommand }: EditorKeyActionsO
       return
     }
     const node = editor.getSelectedNode()
+    if (node?.type === 'SECTION' && onIsleMap(editor.state)) {
+      editor.state.isleId = node.id
+      return
+    }
     // Figma opens a selected vector's path, as a double-click does.
     if (node?.type === 'VECTOR') {
       editor.enterNodeEditMode(node.id)
@@ -88,6 +92,14 @@ export function createEditorKeyActions({ editor, runCommand }: EditorKeyActionsO
       else editor.penCancel()
       return
     }
+    if (
+      openIsle(editor.state) &&
+      editor.state.selectedIds.size === 0 &&
+      editor.state.activeTool === 'SELECT'
+    ) {
+      editor.state.isleId = null
+      return
+    }
     // Figma's Escape clears the selection at any depth; Shift+Enter is the way up a level.
     editor.exitContainers()
     editor.clearSelection()
@@ -116,6 +128,11 @@ export function createEditorKeyActions({ editor, runCommand }: EditorKeyActionsO
   }
 
   function opacityDigit(digit: string) {
+    if (editor.state.isles && (onIsleMap(editor.state) || editor.state.selectedIds.size === 0)) {
+      const isle = islesOf(editor.graph, editor.state.currentPageId).find((i) => i.key === digit)
+      if (isle) editor.state.isleId = isle.id
+      return
+    }
     if (editor.state.selectedIds.size === 0) return
     const selectionKey = [...editor.state.selectedIds].sort().join('\0')
     if (selectionKey !== opacitySelectionKey) resetOpacityBuffer()

@@ -15,6 +15,7 @@ import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { DUPLICATE_FRAME_GAP } from '#core/constants'
+import { shownRoot } from '#core/editor/isles'
 import type { EditorContext } from '#core/editor/types'
 
 function overlaps(a: Rect, b: Rect) {
@@ -265,7 +266,7 @@ export function createClipboardPlacementActions(ctx: EditorContext) {
   function placeReturned(nodeIds: string[]) {
     const view = viewportRect()
     if (!view || overlaps(canvasBounds(ctx.graph, nodesOf(nodeIds)), view)) return
-    for (const id of nodeIds) ctx.graph.reparentNode(id, ctx.state.currentPageId)
+    for (const id of nodeIds) ctx.graph.reparentNode(id, shownRoot(ctx.state))
     centerNodesAtCanvasPoint(nodeIds, {
       x: view.x + view.width / 2,
       y: view.y + view.height / 2

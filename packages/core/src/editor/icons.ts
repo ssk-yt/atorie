@@ -11,6 +11,7 @@ import {
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
 import { restoreSubtree, snapshotSubtree } from '#core/editor/history/subtree'
+import { shownRoot } from '#core/editor/isles'
 import type { EditorContext } from '#core/editor/types'
 import { pushCreatedSubtreesUndo } from '#core/editor/undo'
 import { screenCenterInWorld } from '#core/geometry/viewport'
@@ -63,7 +64,7 @@ export function createIconActions(ctx: EditorContext) {
     // Opening another document while the icon loaded leaves nothing to insert it into.
     if (ctx.graph !== graph) return null
     const { width, height } = ctx.getViewportSize()
-    const parentId = ctx.state.enteredContainerId ?? ctx.state.currentPageId
+    const parentId = ctx.state.enteredContainerId ?? shownRoot(ctx.state)
     const origin =
       parentId === ctx.state.currentPageId
         ? { x: 0, y: 0 }

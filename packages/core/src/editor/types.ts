@@ -145,6 +145,10 @@ export interface PencilState {
 
 export interface EditorViewState {
   currentPageId: string
+  /** Isles (beta): the page's sections shown one at a time; see `isles.ts`. */
+  isles: boolean
+  /** The isle this pane is in; null on the map of all of them. */
+  isleId: string | null
   selectedIds: Set<string>
   marquee: Rect | null
   snapGuides: SnapGuide[]

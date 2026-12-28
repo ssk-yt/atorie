@@ -1,4 +1,4 @@
-import type { Editor } from '@open-pencil/core'
+import { onIsleMap, openIsle, shownRoot, type Editor } from '@open-pencil/core'
 import type { NodeType, SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { cycleSafeParent } from '@open-pencil/scene-graph/instances'
@@ -31,10 +31,13 @@ export function findMoveDropTarget(
   const componentSetIds = components
     ? new Set(moving.flatMap((node) => (node?.parentId ? [node.parentId] : [])))
     : undefined
-  let dropTarget = editor.graph.hitTestDropTarget(cx, cy, excludeIds, editor.state.currentPageId, {
+  let dropTarget = editor.graph.hitTestDropTarget(cx, cy, excludeIds, shownRoot(editor.state), {
     componentSetIds
   })
   const movingSection = moving.some((node) => node?.type === 'SECTION')
+  // Isles stay side by side, and layers dragged past the edge of an isle stay in it.
+  if (movingSection && onIsleMap(editor.state)) return null
+  dropTarget ??= editor.graph.getNode(openIsle(editor.state) ?? '') ?? null
   if (movingSection && dropTarget && dropTarget.type !== 'SECTION') {
     dropTarget = null
   }
@@ -63,11 +66,11 @@ function takesDrawnLayer(target: SceneNode, type: NodeType) {
 
 /** The parent a new layer drawn from this point goes into. */
 export function findDrawParent(cx: number, cy: number, type: NodeType, editor: Editor): string {
-  let target = editor.graph.hitTestDropTarget(cx, cy, new Set(), editor.state.currentPageId)
+  let target = editor.graph.hitTestDropTarget(cx, cy, new Set(), shownRoot(editor.state))
   while (target && target.type !== 'CANVAS' && !takesDrawnLayer(target, type)) {
     target = target.parentId ? (editor.graph.getNode(target.parentId) ?? null) : null
   }
-  return acceptingTarget(target, editor)?.id ?? editor.state.currentPageId
+  return acceptingTarget(target, editor)?.id ?? shownRoot(editor.state)
 }
 
 /** Whether every canvas point lies inside the container's own box, rotated or flipped with it. */
@@ -94,7 +97,7 @@ export function findEnclosingDrawParent(
   type: NodeType,
   editor: Editor
 ): string {
-  const pageId = editor.state.currentPageId
+  const pageId = shownRoot(editor.state)
   const start = points.at(0)
   if (!start) return pageId
   let target = editor.graph.getNode(findDrawParent(start.x, start.y, type, editor))

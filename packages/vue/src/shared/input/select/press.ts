@@ -2,6 +2,7 @@ import {
   editedBlurRamp,
   editedGradient,
   resolveEditorProfile,
+  shownRoot,
   type Editor
 } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
@@ -42,7 +43,7 @@ function startMarquee(cx: number, cy: number, editor: Editor, setDrag: (d: DragS
   const selectsSection = editor.state.selectedIds.size === 0
   editor.exitContainers()
   editor.clearSelection()
-  const container = editor.graph.hitTestOpenContainer(cx, cy, editor.state.currentPageId)
+  const container = editor.graph.hitTestOpenContainer(cx, cy, shownRoot(editor.state))
   setDrag({ type: 'marquee', startX: cx, startY: cy, containerId: container?.id, selectsSection })
 }
 
