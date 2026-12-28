@@ -245,13 +245,18 @@ export async function loadFonts(
   r.invalidateAllPictures()
 }
 
+const loadLayout = () => import('#core/layout')
+let layoutModule: ReturnType<typeof loadLayout> | undefined
+
 export async function prepareForExport(
   r: SkiaRenderer,
   graph: SceneGraph,
   pageId: string,
   nodeIds: string[]
 ): Promise<void> {
-  const { computeAllLayouts } = await import('#core/layout')
+  // Kept (fork): importing it again waits for a turn of the page's, for each draft of a preview.
+  layoutModule ??= loadLayout()
+  const { computeAllLayouts } = await layoutModule
   await prepareGraphFonts(graph, nodeIds)
   syncFontGeneration(r)
   withTextMeasurer(

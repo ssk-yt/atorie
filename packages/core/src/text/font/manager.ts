@@ -51,7 +51,7 @@ import {
 import { sfntFont } from '#core/text/font/woff2'
 import { collectGraphFontKeys } from '#core/text/requirements/collect'
 import { normalizedCoverageText, WebFontResolver } from '#core/text/web-font/resolver'
-import type { WebFontFetch, WebFontProviderId } from '#core/text/web-font/resolver'
+import type { ResolvedWebFont, WebFontFetch, WebFontProviderId } from '#core/text/web-font/resolver'
 
 export type { BundledFontLocator } from '#core/text/font/bundled'
 
@@ -446,6 +446,23 @@ export class FontManager {
     return withHarfBuzz(this.downloadFont(family, style, characters, signal))
   }
 
+  /** Characters whose file could not be had are left out, and asked for with the next load (fork). */
+  private noteCoverage(family: string, style: string, characters: string): void {
+    const key = `${family}|${style}`
+    const coverage = this.remoteCoverage.get(key) ?? new Set<string>()
+    for (const character of characters) coverage.add(character)
+    this.remoteCoverage.set(key, coverage)
+  }
+
+  private async keepDownloaded(
+    family: string,
+    style: string,
+    { buffers: [primary], partial }: ResolvedWebFont,
+    characters: string
+  ): Promise<void> {
+    if (!partial) await this.writeDownloadedFont(family, style, primary, characters)
+  }
+
   private async downloadFont(
     family: string,
     style = 'Regular',
@@ -486,11 +503,9 @@ export class FontManager {
       const primary = resolved.buffers[0]
       // Providers serve faces by weight; a named face comes only from a variable file that has it.
       if (!namesWeight(style) && !hasNamedInstance(primary, style)) return null
-      await this.writeDownloadedFont(family, style, primary, requestedCharacters)
+      await this.keepDownloaded(family, style, resolved, requestedCharacters)
       const registered = this.registerAndCache(family, style, primary, resolved.provider)
-      const loadedCoverage = this.remoteCoverage.get(`${family}|${style}`) ?? new Set<string>()
-      for (const character of requestedCharacters) loadedCoverage.add(character)
-      this.remoteCoverage.set(`${family}|${style}`, loadedCoverage)
+      if (!resolved.partial) this.noteCoverage(family, style, requestedCharacters)
       for (const supplemental of resolved.buffers.slice(1)) {
         this.registerSupplemental(family, style, supplemental)
       }

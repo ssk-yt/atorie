@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, setSystemTime, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { fakeGoogleFonts } from '#core-tests/helpers/google-fonts'
@@ -6,7 +6,7 @@ import { fakeGoogleFonts } from '#core-tests/helpers/google-fonts'
 import { isVariableFont, isWOFF2, WebFontResolver } from '@open-pencil/core/text'
 import { FIXTURES } from '@open-pencil/test-support/paths'
 
-import { MAX_CONCURRENT_FONT_DOWNLOADS } from '#core/text/web-font/resolver'
+import { MAX_CONCURRENT_FONT_DOWNLOADS } from '#core/text/web-font/files'
 
 const FONT_URL = 'https://fonts.gstatic.com/s/test/faces.woff2'
 
@@ -45,6 +45,8 @@ async function fontsourceResolver(
   const id = family.toLowerCase().replaceAll(' ', '-')
   const downloads: string[] = []
   const inFlight = { now: 0, most: 0 }
+  /** Files the CDN says are not there. */
+  const absent = new Set<string>()
   const resolver = new WebFontResolver()
   resolver.setEnabled({ fontsource: true })
   resolver.setRemoteFetch(async (input) => {
@@ -77,11 +79,12 @@ async function fontsourceResolver(
       inFlight.most = Math.max(inFlight.most, inFlight.now)
       await Bun.sleep(1)
       inFlight.now--
+      if (absent.has(downloads.at(-1) ?? '')) return new Response(null, { status: 404 })
       return new Response(woff2.slice(0))
     }
     return new Response(null, { status: 404 })
   })
-  return { resolver, downloads, inFlight }
+  return { resolver, downloads, inFlight, absent }
 }
 
 describe('web fonts', () => {
@@ -131,6 +134,24 @@ describe('web fonts', () => {
       '1-wght-normal.woff2',
       'latin-wght-normal.woff2'
     ])
+  })
+
+  test('asks again, a while later, for a file the CDN did not have at the time', async () => {
+    const family = 'Web Font Test Absent File'
+    const { resolver, downloads, absent } = await fontsourceResolver(family)
+    const load = () => resolver.fetchFont([family], 'Regular', 'ボ')
+    absent.add('1-wght-normal.woff2')
+    await load()
+    await load()
+    expect(downloads).toHaveLength(1)
+    absent.clear()
+    setSystemTime(Date.now() + 11_000)
+    try {
+      expect(await load()).toMatchObject({ partial: false, buffers: [expect.anything()] })
+    } finally {
+      setSystemTime()
+    }
+    expect(downloads).toHaveLength(2)
   })
 
   test('loads a font served as WOFF2 as the TrueType font it holds', async () => {

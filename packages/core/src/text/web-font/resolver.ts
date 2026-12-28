@@ -1,5 +1,4 @@
 import { uniq } from 'es-toolkit'
-import { limitAsync } from 'es-toolkit/promise'
 import type { FontFaceData, RemoteFontSource, ResolveFontResult } from 'unifont'
 
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style'
@@ -14,7 +13,7 @@ import {
   KANA_CHARACTER
 } from '#core/text/fallbacks'
 import { standardFace, type FamilyFace } from '#core/text/font/faces'
-import { sfntFont } from '#core/text/font/woff2'
+import { FontFiles } from '#core/text/web-font/files'
 import {
   createProviderUnifont,
   isRemoteFontSource,
@@ -223,6 +222,11 @@ function isArrayBuffer(value: ArrayBuffer | null): value is ArrayBuffer {
   return value !== null
 }
 
+/** Whether the provider has no file for the characters, rather than one that could not be had. */
+function hasNone({ buffers, partial }: ProviderFiles): boolean {
+  return buffers.length === 0 && !partial
+}
+
 function waitForFontOperation<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return operation
   signal.throwIfAborted()
@@ -253,14 +257,15 @@ function waitForFontOperation<T>(operation: Promise<T>, signal?: AbortSignal): P
 export interface ResolvedWebFont {
   buffers: ArrayBuffer[]
   provider: WebFontProviderId
+  /** Set when some of the files the characters need could not be had this time (fork). */
+  partial?: boolean
 }
 
-/**
- * Font files a resolver downloads at once (fork). A CJK family comes in a hundred files a weight,
- * and a page set in a few of them asks for thousands together, more than a browser holds in
- * flight: past its limit requests fail, and their text draws without its faces.
- */
-export const MAX_CONCURRENT_FONT_DOWNLOADS = 12
+/** A provider's files for some characters, and whether any of them could not be had. */
+interface ProviderFiles {
+  buffers: ArrayBuffer[]
+  partial: boolean
+}
 
 export class WebFontResolver {
   private enabled = new Set<WebFontProviderId>(
@@ -271,37 +276,10 @@ export class WebFontResolver {
   private familyCache = new Map<string, Promise<ProviderFamily>>()
   private familiesPromises = new Map<WebFontProviderId, Promise<string[]>>()
   private failedFonts = new Set<string>()
-  private fontPromises = new Map<string, Promise<ArrayBuffer[]>>()
+  private fontPromises = new Map<string, Promise<ProviderFiles>>()
   private remoteFetch: WebFontFetch | null = null
   private fetchProxyQueue: Promise<void> = Promise.resolve()
-  /** One font file as a TrueType font, `null` when it cannot be had; a few at a time. */
-  private readonly fetchFace = limitAsync(
-    async (url: string, init: RequestInit): Promise<ArrayBuffer | null> => {
-      const response = await this.fetchRemote(url, init)
-      return response.ok ? sfntFont(await response.arrayBuffer()) : null
-    },
-    MAX_CONCURRENT_FONT_DOWNLOADS
-  )
-  /**
-   * Font files downloaded, or downloading, by URL (fork). A variable family's weights share its
-   * files, and every request for more characters asks again for the files it already has: a page
-   * of Japanese text asked for each of Noto Sans JP's files some fifty times. One that could not
-   * be had is asked for again next time.
-   */
-  private readonly faceFiles = new Map<string, Promise<ArrayBuffer | null>>()
-
-  private downloadFace(url: string, init: RequestInit): Promise<ArrayBuffer | null> {
-    const known = this.faceFiles.get(url)
-    if (known) return known
-    // Shared by whoever asks next, so it is not cut short by the first caller's signal.
-    const download = this.fetchFace(url, { ...init, signal: null }).catch(() => null)
-    this.faceFiles.set(url, download)
-    void download.then((font) => {
-      if (!font) this.faceFiles.delete(url)
-      return undefined
-    })
-    return download
-  }
+  private readonly files = new FontFiles((url, init) => this.fetchRemote(url, init))
 
   setEnabled(settings: Partial<Record<WebFontProviderId, boolean>>): void {
     this.enabled = new Set(WEB_FONT_PROVIDER_IDS.filter((provider) => settings[provider] === true))
@@ -316,7 +294,7 @@ export class WebFontResolver {
     this.familiesCache.clear()
     this.familyCache.clear()
     this.failedFonts.clear()
-    this.faceFiles.clear()
+    this.files.clear()
   }
 
   resetFailures(family?: string, style?: string): void {
@@ -412,8 +390,8 @@ export class WebFontResolver {
     for (const family of families) {
       for (const provider of providers) {
         signal?.throwIfAborted()
-        const buffers = await this.fetchFromProvider(family, style, provider, characters, signal)
-        if (buffers.length > 0) return { buffers, provider }
+        const files = await this.fetchFromProvider(family, style, provider, characters, signal)
+        if (files.buffers.length > 0) return { ...files, provider }
       }
     }
 
@@ -523,14 +501,14 @@ export class WebFontResolver {
     provider: WebFontProviderId,
     characters: string,
     signal?: AbortSignal
-  ): Promise<ArrayBuffer[]> {
+  ): Promise<ProviderFiles> {
     const coverage = normalizedCoverageText(characters)
     const key = `${provider}|${family}|${style}|${coverage}`
-    if (this.failedFonts.has(key)) return []
+    if (this.failedFonts.has(key)) return { buffers: [], partial: false }
 
     if (signal) {
       const result = await this.loadFromProvider(family, style, provider, coverage, signal)
-      if (result.length === 0 && !signal.aborted) this.failedFonts.add(key)
+      if (hasNone(result) && !signal.aborted) this.failedFonts.add(key)
       return result
     }
 
@@ -542,7 +520,7 @@ export class WebFontResolver {
 
     try {
       const result = await promise
-      if (result.length === 0) this.failedFonts.add(key)
+      if (hasNone(result)) this.failedFonts.add(key)
       return result
     } finally {
       this.fontPromises.delete(key)
@@ -555,7 +533,7 @@ export class WebFontResolver {
     provider: WebFontProviderId,
     characters: string,
     signal?: AbortSignal
-  ): Promise<ArrayBuffer[]> {
+  ): Promise<ProviderFiles> {
     try {
       signal?.throwIfAborted()
       const parsed = parseFontStyle(style)
@@ -582,14 +560,15 @@ export class WebFontResolver {
       )
       signal?.throwIfAborted()
       const faces = resolvedRemoteFaces(result, characters)
-      const buffers = await Promise.all(
-        faces.map(({ source, init }) => this.downloadFace(source.url, { ...init }))
+      const files = await Promise.all(
+        faces.map(({ source, init }) => this.files.download(source.url, { ...init }))
       )
       signal?.throwIfAborted()
-      return buffers.filter(isArrayBuffer)
+      const buffers = files.filter(isArrayBuffer)
+      return { buffers, partial: buffers.length < files.length }
     } catch (error) {
       if (signal?.aborted) throw error
-      return []
+      return { buffers: [], partial: false }
     }
   }
 }
