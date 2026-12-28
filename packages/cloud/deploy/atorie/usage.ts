@@ -47,14 +47,51 @@ type Cloudflare = {
   requests: { status: string; count: number }[]
 }
 
+/** What a dollar is in yen, as the European Central Bank last set it. */
+type Rate = { yen: number; date: string }
+
 type Usage = {
   at: number
+  /** Null when the rate cannot be had: the page then shows dollars alone. */
+  rate: Rate | null
   neon: Neon | string
   cloudflare: Cloudflare | string
   ready: number | string
 }
 
 let last: Usage | undefined
+
+const RATE_URL = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=JPY'
+/** The rate changes once a working day. */
+const RATE_REUSE_MS = 6 * 3_600_000
+const RATE_WAIT_MS = 3000
+const rateAnswer = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.object({ date: v.string(), rates: v.object({ JPY: v.pipe(v.number(), v.minValue(1)) }) })
+)
+let lastRate: { at: number; rate: Rate } | undefined
+
+async function yenRate(): Promise<Rate | null> {
+  if (lastRate && Date.now() - lastRate.at < RATE_REUSE_MS) return lastRate.rate
+  try {
+    const response = await fetch(RATE_URL, { signal: AbortSignal.timeout(RATE_WAIT_MS) })
+    const parsed = v.safeParse(rateAnswer, response.ok ? await response.text() : '')
+    if (!parsed.success) return lastRate?.rate ?? null
+    const rate = { yen: parsed.output.rates.JPY, date: parsed.output.date }
+    lastRate = { at: Date.now(), rate }
+    return rate
+  } catch {
+    return lastRate?.rate ?? null
+  }
+}
+
+/** An amount in yen with the dollars it is billed in, or the dollars alone without a rate. */
+export function money(dollars: number, rate: Rate | null): string {
+  const billed = `$${dollars.toFixed(2)}`
+  if (!rate) return `約 ${billed}`
+  return `約 ${Math.round(dollars * rate.yen).toLocaleString('ja-JP')} 円 (${billed})`
+}
 
 async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
@@ -221,15 +258,16 @@ function monthStart(neon: Neon | string): string {
 }
 
 async function gather(env: UsageEnv, ready: () => Promise<Response>): Promise<Usage> {
-  const [neon, status] = await Promise.all([
+  const [neon, rate, status] = await Promise.all([
     neonUsage(env).catch(errorMessage),
+    yenRate(),
     ready().then(
       (response) => response.status,
       (error: unknown) => errorMessage(error)
     )
   ])
   const cloudflare = await cloudflareUsage(env, monthStart(neon)).catch(errorMessage)
-  return { at: Date.now(), neon, cloudflare, ready: status }
+  return { at: Date.now(), rate, neon, cloudflare, ready: status }
 }
 
 // The page.
@@ -288,7 +326,11 @@ function problem(text: string): string {
   return `<p class="problem">取得できませんでした: ${escape(text)}</p>`
 }
 
-function neonSection(neon: Neon | string, cloudflare: Cloudflare | string): string {
+function neonSection(
+  neon: Neon | string,
+  cloudflare: Cloudflare | string,
+  rate: Rate | null
+): string {
   if (typeof neon === 'string') {
     const estimate =
       typeof cloudflare === 'string'
@@ -311,7 +353,7 @@ function neonSection(neon: Neon | string, cloudflare: Cloudflare | string): stri
   const outlook =
     projected === undefined
       ? ''
-      : ` <span class="muted">(このペースなら月末に約 $${(projected * LAUNCH_PER_CU_HOUR).toFixed(2)})</span>`
+      : ` <span class="muted">(このペースなら月末に${money(projected * LAUNCH_PER_CU_HOUR, rate)})</span>`
   return `${meter(
     '転送量',
     bytes(neon.transferBytes),
@@ -320,8 +362,8 @@ function neonSection(neon: Neon | string, cloudflare: Cloudflare | string): stri
     '料金に含まれる分。超えた分は課金'
   )}
 <dl>
-  <dt>コンピュート</dt><dd>${hours.toFixed(2)} CU 時間 · 約 $${(hours * LAUNCH_PER_CU_HOUR).toFixed(2)}${outlook}</dd>
-  <dt>期間</dt><dd>${when(neon.periodStart)} 〜 ${when(neon.periodEnd)} (${(elapsed * 100).toFixed(0)}% 経過)</dd>
+  <dt>コンピュート</dt><dd>${hours.toFixed(2)} CU 時間 · ${money(hours * LAUNCH_PER_CU_HOUR, rate)}${outlook}</dd>
+${rate ? `  <dt>為替</dt><dd>1 ドル = ${rate.yen.toFixed(2)} 円 <span class="muted">(${escape(rate.date)} の欧州中央銀行の値。請求はドル)</span></dd>\n` : ''}  <dt>期間</dt><dd>${when(neon.periodStart)} 〜 ${when(neon.periodEnd)} (${(elapsed * 100).toFixed(0)}% 経過)</dd>
   <dt>書き込み</dt><dd>${bytes(neon.writtenBytes)} <span class="muted">(ストレージ代は含まない。請求額は Neon のコンソールで)</span></dd>
   <dt>最後に動いた時刻</dt><dd>${neon.lastActive ? when(neon.lastActive) : '-'}</dd>
 </dl>`
@@ -375,7 +417,7 @@ function requestsTable(requests: Cloudflare['requests']): string {
 }
 
 function page(usage: Usage): string {
-  const { neon, cloudflare, ready } = usage
+  const { neon, cloudflare, rate, ready } = usage
   const up = ready === 200
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
@@ -429,7 +471,7 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
     up ? '動いている' : `止まっている (/ready: ${escape(String(ready))})`
   }</p>
 <h2>Neon (Launch、今月)</h2>
-${neonSection(neon, cloudflare)}
+${neonSection(neon, cloudflare, rate)}
 <h2>Neon からの応答量 (直近 48 時間)</h2>
 ${typeof cloudflare === 'string' ? problem(cloudflare) : hoursChart(cloudflare.hours)}
 <h2>Worker (今日)</h2>
