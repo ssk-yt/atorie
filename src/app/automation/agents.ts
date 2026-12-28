@@ -187,6 +187,11 @@ export function agentStarted(store: EditorStore, session: AgentSession, pageId: 
   return agent.replies
 }
 
+/** The presence id of the agent a session shows as in the document `store`, once it is at work. */
+export function sessionAgentId(store: EditorStore, session: AgentSession): string | undefined {
+  return findAgent(store, session)?.handle.id
+}
+
 /**
  * A session's tool call finished: its agent points at the layers the call read or changed, so
  * people see the context it works with, and edits show as editing.

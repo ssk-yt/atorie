@@ -159,12 +159,17 @@ export function presenceByPage(store: EditorStore): Map<string, PagePresenceEntr
   return byPage
 }
 
+/** The id an agent's cursor is drawn under. */
+export function agentCursorId(agentId: string): string {
+  return `agent:${agentId}`
+}
+
 function agentCursor(agent: AgentPresence, color: Color, pageId: string): TrackedCursor[] {
   if (agent.status === 'idle' || agent.cursor?.pageId !== pageId) return []
   const { x, y } = agent.cursor
   return [
     {
-      id: `agent:${agent.id}`,
+      id: agentCursorId(agent.id),
       kind: 'agent',
       name: agent.name,
       color,

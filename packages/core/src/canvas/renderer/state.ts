@@ -2,6 +2,7 @@ import type { SkPicture } from '@open-pencil/canvaskit'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { endGeoReplay, type GeoReplay } from '#core/canvas/overlays/geo-replay'
+import type { LeavingLayer, PlayedValues } from '#core/canvas/playback'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { changesShaping } from '#core/canvas/text/paragraph/inputs'
 import type { ReplayPlan } from '#core/geo-logo/replay'
@@ -18,10 +19,26 @@ export interface FeedbackMarks {
   readonly aiDone: NodeFlash[]
   /** Logo frames replaying a change to their construction, by frame (fork). */
   readonly geoReplays: Map<string, GeoReplay>
+  /** What layers show while an agent's edit plays, in place of what they hold (fork). */
+  played: PlayedValues
+  /** What the renderer's last frame drew them with. */
+  drawnPlayed: PlayedValues
+  /** Layers an agent's edit deleted that still fade, and those the last frame drew (fork). */
+  leaving: readonly LeavingLayer[]
+  drawnLeaving: readonly LeavingLayer[]
 }
 
 export function createFeedbackMarks(): FeedbackMarks {
-  return { flashes: [], aiActive: new Set(), aiDone: [], geoReplays: new Map() }
+  return {
+    flashes: [],
+    aiActive: new Set(),
+    aiDone: [],
+    geoReplays: new Map(),
+    played: new Map(),
+    drawnPlayed: new Map(),
+    leaving: [],
+    drawnLeaving: []
+  }
 }
 
 /** A node's picture of itself with its effects, good while the font generation holds. */
@@ -65,7 +82,7 @@ export function invalidateAllPictures(r: SkiaRenderer): void {
   r.textPreparationCache.clear()
   r.textFonts.readiness.clear()
   invalidateScenePicture(r)
-  r.tiledScene.invalidateStructure()
+  r.tiledScene.redrawAll()
   clearNodePictures(r)
   r.renderedBounds.clear()
 }

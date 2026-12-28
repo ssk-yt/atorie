@@ -42,6 +42,11 @@ import { TileSurfacePool } from './surface-pool'
 import { emitTileCoverageComplete, emitTileFrameTrace } from './telemetry'
 
 const TILE_FRAME_BUDGET_MS = 8
+/**
+ * Tile work per frame while an agent's edit plays (fork): what it changes renders again every
+ * frame, which a larger share keeps together at the cost of some frames.
+ */
+const PLAYBACK_TILE_BUDGET_MS = 16
 /** Tile work per frame while the viewport moves, leaving the rest to input and presentation. */
 const NAVIGATION_TILE_BUDGET_MS = 2
 /** The one tile a moving frame may still afford past its budget; dearer tiles wait for idle. */
@@ -152,6 +157,16 @@ export class TiledSceneController {
   }
 
   /**
+   * Renders the page again, as when every picture of it changed, such as a new colour profile or
+   * image. The tiles on screen stay until theirs are rendered (fork); a document replaced by
+   * another takes `invalidateStructure()`, which leaves nothing of the old one.
+   */
+  redrawAll(): void {
+    this.cancelledJobs += this.scheduler.clear()
+    this.content.rebuild()
+  }
+
+  /**
    * Whether invalidations recorded since the last frame still await it. Unlike the renderer's
    * settlement flags, this is current between frames; queued background jobs do not count, as
    * settlement means the visible tiles.
@@ -242,7 +257,7 @@ export class TiledSceneController {
     this.scheduler.enqueue(plan.jobs)
     const metrics = this.scheduler.runFrame(
       (job, remainingMs) => this.executeJob(renderer, graph, index, job, remainingMs),
-      this.navigationActive ? NAVIGATION_TILE_BUDGET_MS : TILE_FRAME_BUDGET_MS,
+      this.frameBudget(renderer),
       this.firstJobLimit()
     )
     metrics.cancelledJobs += this.cancelledJobs
@@ -282,7 +297,15 @@ export class TiledSceneController {
     drawPresentation(renderer, canvas, presentation)
     canvas.restore()
 
-    const covered = presentation.exact.length === visible.length
+    this.tileCache.markShown([
+      ...presentation.exact.map(({ tile }) => tile),
+      ...presentation.fallback.flatMap(({ tiles }) => tiles)
+    ])
+
+    // An outdated tile fills its place on screen but does not show the page as it is.
+    const covered =
+      presentation.exact.length === visible.length &&
+      presentation.exact.every(({ tile }) => tile.outdatedSince === null)
     emitTileFrameTrace({
       contentGeneration,
       metrics,
@@ -391,6 +414,11 @@ export class TiledSceneController {
   ): void {
     this.cancelledJobs += this.scheduler.setGeneration(navigationGeneration, contentGeneration)
     this.content.sync(graph, renderer.pageId, contentGeneration, () => this.invalidate())
+  }
+
+  private frameBudget(renderer: SkiaRenderer): number {
+    if (this.navigationActive) return NAVIGATION_TILE_BUDGET_MS
+    return renderer.feedback.played.size > 0 ? PLAYBACK_TILE_BUDGET_MS : TILE_FRAME_BUDGET_MS
   }
 
   /**

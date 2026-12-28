@@ -154,7 +154,17 @@ function planVisibleJobs(options: TilePlanOptions, visible: TilePlan['visible'])
       (bounds.minY + bounds.maxY) / 2 - centreY
     )
   }
-  return jobs.sort((a, b) => distance(a.key) - distance(b.key))
+  // Those outdated longest come first, so while changes keep coming, as an edit plays, every
+  // tile gets its turn rather than the middle ones alone (fork).
+  const waiting = new Map(
+    visible.map(({ key, tile }) => [key, tile?.outdatedSince ?? Number.NEGATIVE_INFINITY])
+  )
+  const since = (key: TileKey) => waiting.get(key) ?? Number.NEGATIVE_INFINITY
+  return jobs.sort((a, b) => {
+    const [first, second] = [since(a.key), since(b.key)]
+    if (first !== second) return first < second ? -1 : 1
+    return distance(a.key) - distance(b.key)
+  })
 }
 
 function planAreaJobs(

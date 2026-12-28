@@ -23,6 +23,14 @@ interface Motion {
   glides: Map<string, Glide>
   view: ViewGlide | null
   frame: number | null
+  /** Cursors led by the edit they make rather than by where their owner points (fork). */
+  steered: Map<string, Steered>
+}
+
+interface Steered {
+  point: Vector
+  /** Once its edit is over, where the owner pointed then: the cursor stays until that moves. */
+  left: { target: Vector | null } | null
 }
 
 const motions = new WeakMap<EditorStore, Motion>()
@@ -30,7 +38,7 @@ const motions = new WeakMap<EditorStore, Motion>()
 function motionOf(store: EditorStore): Motion {
   let motion = motions.get(store)
   if (!motion) {
-    motion = { targets: [], glides: new Map(), view: null, frame: null }
+    motion = { targets: [], glides: new Map(), view: null, frame: null, steered: new Map() }
     motions.set(store, motion)
   }
   return motion
@@ -52,6 +60,8 @@ function schedule(store: EditorStore, motion: Motion): void {
 function step(store: EditorStore, motion: Motion, now: number): void {
   let moving = false
   store.state.presenceCursors = motion.targets.map((cursor) => {
+    const steered = motion.steered.get(cursor.id)
+    if (steered) return { ...cursor, ...steered.point }
     const glide = motion.glides.get(cursor.id)
     if (!glide) return cursor
     const { point, done } = glideAt(glide, now)
@@ -84,11 +94,51 @@ export function showCursors(store: EditorStore, targets: TrackedCursor[]): void 
   for (const id of motion.glides.keys()) if (!ids.has(id)) motion.glides.delete(id)
   for (const cursor of targets) {
     const to = { x: cursor.x, y: cursor.y }
+    const steered = motion.steered.get(cursor.id)
+    if (steered && !releases(steered, to)) continue
+    if (steered) {
+      motion.steered.delete(cursor.id)
+      motion.glides.set(cursor.id, {
+        from: steered.point,
+        to: steered.point,
+        start: now,
+        duration: 0
+      })
+    }
     const previous = animate ? motion.glides.get(cursor.id) : undefined
     motion.glides.set(cursor.id, retarget(previous, to, now, CURSOR_GLIDE_MS))
   }
   motion.targets = targets
   step(store, motion, now)
+}
+
+/** Whether a cursor its edit left somewhere goes to `to`, as its owner points there anew. */
+function releases({ left }: Steered, to: Vector): boolean {
+  return left !== null && (left.target?.x !== to.x || left.target.y !== to.y)
+}
+
+/** Where the cursor `id` is drawn now, or null while it is not on the page shown. */
+export function drawnCursor(store: EditorStore, id: string): Vector | null {
+  const motion = motionOf(store)
+  if (!motion.targets.some((cursor) => cursor.id === id)) return null
+  const glide = motion.glides.get(id)
+  return motion.steered.get(id)?.point ?? (glide ? glideAt(glide, performance.now()).point : null)
+}
+
+/** Draws the cursor `id` at `point` whatever its owner points at, until `leaveCursor`. */
+export function steerCursor(store: EditorStore, id: string, point: Vector): void {
+  const motion = motionOf(store)
+  motion.steered.set(id, { point, left: null })
+  if (motion.targets.some((cursor) => cursor.id === id)) step(store, motion, performance.now())
+}
+
+/** Leaves the cursor `id` where it was steered to until its owner points somewhere else. */
+export function leaveCursor(store: EditorStore, id: string): void {
+  const motion = motionOf(store)
+  const steered = motion.steered.get(id)
+  if (!steered) return
+  const target = motion.targets.find((cursor) => cursor.id === id)
+  steered.left = { target: target ? { x: target.x, y: target.y } : null }
 }
 
 /** The world point at the center of the view. */

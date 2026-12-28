@@ -19,14 +19,14 @@ test('full picture invalidation resets tiled font-dependent resources', () => {
     textFonts: { readiness: new Map() },
     wholeScene: { picture: scenePicture, version: 1, fontGeneration: 1 },
     nodePictures: new Map([['node', { picture: nodePicture, fontGeneration: 1 }]]),
-    tiledScene: { invalidateStructure: mock() },
+    tiledScene: { redrawAll: mock() },
     renderedBounds: { clear: mock() }
   })
 
   invalidateAllPictures(renderer)
 
   expect(textPreparationCache.clear).toHaveBeenCalledTimes(1)
-  expect(renderer.tiledScene.invalidateStructure).toHaveBeenCalledTimes(1)
+  expect(renderer.tiledScene.redrawAll).toHaveBeenCalledTimes(1)
   expect(scenePicture.delete).toHaveBeenCalledTimes(1)
   expect(nodePicture.delete).toHaveBeenCalledTimes(1)
   expect(renderer.renderedBounds.clear).toHaveBeenCalledTimes(1)

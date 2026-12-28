@@ -93,6 +93,8 @@ Canvas is CanvasKit (Skia WASM) on a WebGL surface, not DOM.
 - The resize observer uses a rAF throttle, not a debounce; debounce causes canvas skew.
 - Viewport culling skips off-screen nodes; unclipped parents are not culled because children may extend beyond bounds.
 - Overscan images accelerate navigation; a settled scene is the exact visible tiles at the live viewport's device scale. Pixel-grid alignment alone does not guarantee Skia anti-aliasing parity. Keep settlement pending until the viewport pass completes; do not add a second viewport image cache.
+- What is on screen stays until its tile renders again, however much of the page changed: `tiledScene.redrawAll()` and a structural rebuild outdate tiles, and only another document, page, or page colour clears them.
+- An agent's edit plays on the canvas (`packages/core/src/canvas/playback/`, `src/app/editor/edit-playback.ts`): the document takes it at once, and `drawPlayed` puts the interpolated values and fading deleted layers in place only while a frame draws, synchronously. Never await in there, or write played values through `SceneGraph`.
 
 ### Paints
 

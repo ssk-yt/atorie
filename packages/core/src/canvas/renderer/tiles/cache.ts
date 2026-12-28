@@ -21,6 +21,11 @@ export interface CachedTile {
   contentGeneration: number
   lastUsed: number
   bytes: number
+  /**
+   * The pass since which the tile shows what the page no longer holds: it stays on screen until
+   * its area is rendered again (fork). Null for a tile that is up to date.
+   */
+  outdatedSince: number | null
 }
 
 const DEFAULT_MAX_TILE_BYTES = 128 * 1024 * 1024
@@ -90,6 +95,10 @@ export class TileImageCache {
   /** Levels whose evictions the controller counts: those its current plan still needs. */
   private watchedLevels: ReadonlySet<number> = new Set()
   private watchedEvictions = 0
+  /** The tiles the last frame drew: a change leaves them on screen until they render again. */
+  private shown: ReadonlySet<string> = new Set()
+  /** Counts the frames that said what they drew, so tiles outdated together share a number. */
+  private pass = 0
 
   constructor(maxBytes = DEFAULT_MAX_TILE_BYTES) {
     this.entries = new ResourceCache({
@@ -123,6 +132,31 @@ export class TileImageCache {
     const count = this.watchedEvictions
     this.watchedEvictions = 0
     return count
+  }
+
+  /**
+   * Takes the tiles a frame drew. An outdated tile kept for the screen that has left it, as its
+   * area moved off or another level took over, goes, so its old content never comes back.
+   */
+  markShown(tiles: Iterable<CachedTile>): void {
+    this.shown = new Set(Array.from(tiles, (tile) => tileKeyString(tile.key)))
+    this.pass++
+    this.entries.deleteWhere((entry, id) => entry.outdatedSince !== null && !this.shown.has(id))
+  }
+
+  /** Drops a tile whose content changed, or, while it is on screen, only marks it outdated. */
+  private outdate(id: string, entry: CachedTile): void {
+    if (!this.shown.has(id)) {
+      this.entries.delete(id)
+      return
+    }
+    entry.contentGeneration = Number.NEGATIVE_INFINITY
+    entry.outdatedSince ??= this.pass
+  }
+
+  /** Outdates every tile: those on screen stay until they render again, the others go. */
+  outdateAll(): void {
+    for (const [id, entry] of this.entries) this.outdate(id, entry)
   }
 
   private rememberLevelEntry(id: string, entry: CachedTile): void {
@@ -234,7 +268,8 @@ export class TileImageCache {
       image: tile.image,
       contentGeneration,
       lastUsed: ++this.clock,
-      bytes: tile.image ? tile.image.width() * tile.image.height() * 4 : 0
+      bytes: tile.image ? tile.image.width() * tile.image.height() * 4 : 0,
+      outdatedSince: null
     }
     if (!this.entries.set(id, entry)) {
       entry.image?.delete()
@@ -251,6 +286,7 @@ export class TileImageCache {
     }
   }
 
+  /** Outdates the tiles under `bounds` and takes the others over to the new generation. */
   invalidateBounds(pageId: string, bounds: TileWorldBounds, contentGeneration: number): number {
     let invalidated = 0
     for (const [id, entry] of this.entries) {
@@ -264,20 +300,23 @@ export class TileImageCache {
         minX + size <= bounds.minX ||
         minY + size <= bounds.minY
       ) {
-        entry.contentGeneration = contentGeneration
+        if (entry.outdatedSince === null) entry.contentGeneration = contentGeneration
         continue
       }
-      this.entries.delete(id)
+      this.outdate(id, entry)
       invalidated++
     }
     return invalidated
   }
 
   advanceGeneration(contentGeneration: number): void {
-    for (const entry of this.entries.values()) entry.contentGeneration = contentGeneration
+    for (const entry of this.entries.values()) {
+      if (entry.outdatedSince === null) entry.contentGeneration = contentGeneration
+    }
   }
 
   clear(): void {
+    this.shown = new Set()
     this.entries.clear()
   }
 

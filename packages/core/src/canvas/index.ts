@@ -26,6 +26,16 @@ export {
   type SelectionTheme
 } from './renderer/skia'
 export { createOffscreenRenderer, withOffscreenRenderer } from './renderer/offscreen'
+export {
+  PLAYBACK_LEAD_MS,
+  planEditPlayback,
+  playbackPoint,
+  playedValues,
+  stillLeaving,
+  type EditPlayback,
+  type LeavingLayer,
+  type PlayedValues
+} from './playback'
 export { planReplay, type ReplayPlan } from '#core/geo-logo/replay'
 export {
   hitTestIssueMarkers,

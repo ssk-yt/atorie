@@ -60,6 +60,15 @@ export interface EditorToolCall {
   isLive?: () => boolean
   /** Who the call's undo step belongs to (`stepOwnerOf`), for an agent's own `undo`. */
   owner?: string
+  /** Shows the edit being made on the canvas (fork). */
+  display?: EditDisplay
+}
+
+export interface EditDisplay {
+  /** Called as the edit begins; what it returns, once it is recorded or has failed. */
+  begin: () => () => void
+  /** Told of the edit as soon as the document has it, before it is drawn. */
+  edited: (change: DocumentChange) => void
 }
 
 export const STOPPED_BEFORE_CALL = 'Stopped before this call ran; nothing was changed.'
@@ -125,11 +134,14 @@ async function editAndRecord(
   const prefix = reply ? AI_UNDO_PREFIX : (call.source ?? AUTOMATION_UNDO_LABEL)
   const undoBefore = store.undo.peekUndo()
   const recorded: { change?: DocumentChange } = {}
+  const endDisplay = call.display?.begin()
   const options = {
     label: `${prefix}: ${def.name}`,
     pageId,
     onRecorded: (change: DocumentChange) => {
       recorded.change = change
+      endDisplay?.()
+      call.display?.edited(change)
     }
   }
   let settled = false
@@ -182,6 +194,7 @@ async function editAndRecord(
       throw error
     }
   } finally {
+    endDisplay?.()
     await settle()
   }
 }

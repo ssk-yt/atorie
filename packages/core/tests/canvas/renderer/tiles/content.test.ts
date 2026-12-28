@@ -7,6 +7,7 @@ import {
   pixelAt,
   renderFramesWhile,
   renderUntilSettled,
+  steppedClock,
   stillController
 } from '#core-tests/canvas/renderer/tiles/helpers'
 
@@ -16,6 +17,7 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { SkiaRenderer } from '#core/canvas'
 import type { ImagePreview, ImagePreviewDecoder } from '#core/canvas/images/previews'
+import { TiledSceneController } from '#core/canvas/renderer/tiles'
 
 let ck: Awaited<ReturnType<typeof getCanvasKit>>
 
@@ -210,6 +212,64 @@ describe('tile page content changes', () => {
       expect(controller.isRendered({ pageId, level: 1, x: 0, y: 0 })).toBe(true)
       void text
     } finally {
+      renderer.destroy()
+    }
+  })
+
+  test('what is on screen stays there while a page changed at many places renders again', () => {
+    const { graph, surface, renderer, pageId } = createGridScene(ck)
+    const clock = steppedClock()
+    const controller = new TiledSceneController({ now: clock.now })
+    try {
+      expect(renderUntilSettled(controller, { renderer, graph }).covered).toBe(true)
+      expect(pixelAt(ck, surface, 1140, 340)).toEqual([51, 102, 204, 255])
+      // As one agent call does: more layers than are applied one at a time.
+      for (let index = 0; index < 40; index++) {
+        const added = graph.createNode('RECTANGLE', pageId, {
+          x: 10 + index * 30,
+          y: 500,
+          width: 20,
+          height: 20,
+          fills: color(1, 0, 0)
+        })
+        controller.invalidateStructure(added.id, pageId)
+      }
+      // Slow enough that a frame renders one tile.
+      clock.step = 10
+      surface.getCanvas().clear(ck.WHITE)
+      let result = controller.renderFrame(renderer, surface.getCanvas(), graph, 2, 0)
+      expect(result.covered).toBe(false)
+      expect(result.pending).toBe(true)
+      expect(result.uncoveredAreaCount).toBe(0)
+      expect(pixelAt(ck, surface, 1140, 340)).toEqual([51, 102, 204, 255])
+      clock.step = 0
+      result = renderFramesWhile(controller, { renderer, graph }, 60, isPending, 2, 0)
+      expect(result.covered).toBe(true)
+      expect(pixelAt(ck, surface, 20, 510)).toEqual([255, 0, 0, 255])
+      expect(pixelAt(ck, surface, 1190, 510)).toEqual([255, 0, 0, 255])
+    } finally {
+      controller.destroy()
+      renderer.destroy()
+    }
+  })
+
+  test('a changed layer stays as it was until its tile renders, and an old one never returns', () => {
+    const { graph, surface, renderer, pageId } = createGridScene(ck)
+    const controller = stillController()
+    try {
+      renderUntilSettled(controller, { renderer, graph })
+      const first = expectDefined(graph.getChildren(pageId)[0], 'first square')
+      graph.updateNode(first.id, { fills: color(1, 0, 0) })
+      controller.redrawAll()
+      // Panned away before the next frame: the tile that was on screen is off it now.
+      renderer.panX = -4000
+      renderFramesWhile(controller, { renderer, graph }, 30, isPending, 2, 1)
+      renderer.panX = 0
+      surface.getCanvas().clear(ck.WHITE)
+      renderFramesWhile(controller, { renderer, graph }, 30, isPending, 2, 2)
+      expect(pixelAt(ck, surface, 40, 40)).toEqual([255, 0, 0, 255])
+    } finally {
+      controller.destroy()
       renderer.destroy()
     }
   })

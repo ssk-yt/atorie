@@ -3,6 +3,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { needsImagePreviews } from '#core/canvas/images/previews'
 import { paintPageBackground } from '#core/canvas/page/background'
+import { drawPlayed } from '#core/canvas/playback'
 import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer/skia'
 import { warmUpEffectPrograms } from '#core/canvas/warm-up'
 import { playIslandRoots } from '#core/editor/play/islands'
@@ -82,6 +83,8 @@ export function renderFromEditorState(
     // Previews of another document hold its encoded images, which a document without
     // previews would otherwise keep alive.
     if (r.images.memoryGraph !== graph) {
+      // Nor do its tiles stay on screen: they show another document.
+      r.tiledScene.invalidateStructure()
       r.images.previews.release()
       r.images.fillUsers.clear()
     }
@@ -107,51 +110,53 @@ export function renderFromEditorState(
   r.pageDotGrid = profile.dotGrid
   r.sectionTitles = profile.sectionTitles
   r.editHandles = edits && profile.layerEdits === 'all'
-  render(
-    r,
-    graph,
-    editChrome ? state.selectedIds : new Set<string>(),
-    {
-      playing: !editChrome,
-      playIslands: live ? new Set(playIslandRoots(graph, state.currentPageId)) : undefined,
-      hoveredNodeId: editChrome ? state.hoveredNodeId : null,
-      showPixelGrid: showsPixelGrid(profile, state),
-      showSizeLabels: state.showSizeLabels,
-      gradientEdit: state.gradientEdit,
-      blurRampEdit: state.blurRampEdit,
-      transforming: state.transforming,
-      measurementMode: state.measurementMode,
-      editingTextId: state.editingTextId,
-      renamingLabelId: state.renamingLabelId,
-      textEditor: textEditor as RenderOverlays['textEditor'],
-      marquee: state.marquee,
-      snapGuides: state.snapGuides,
-      guides: state.guides,
-      rotationPreview: state.rotationPreview,
-      dropTargetId: state.dropTargetId,
-      layoutInsertIndicator: state.layoutInsertIndicator,
-      penState: state.penState
-        ? {
-            ...state.penState,
-            cursorX: state.penCursorX ?? undefined,
-            cursorY: state.penCursorY ?? undefined
-          }
-        : null,
-      pencilState: state.pencilState,
-      nodeEditState: state.nodeEditState ?? null,
-      presenceCursors: state.presenceCursors,
-      designIssues: state.designIssues,
-      codeFocusNodeId: state.codeFocusNodeId,
-      scaleTool: state.activeTool === 'SCALE',
-      autoLayoutHover: state.autoLayoutHover,
-      shapeHandleHover: state.shapeHandleHover,
-      connectorTarget: state.connectorTarget
-    },
-    // Recorded pictures follow what the canvas draws, not every document change.
-    state.canvasVersion,
-    layer,
-    interactive
-  )
+  const draw = () =>
+    render(
+      r,
+      graph,
+      editChrome ? state.selectedIds : new Set<string>(),
+      {
+        playing: !editChrome,
+        playIslands: live ? new Set(playIslandRoots(graph, state.currentPageId)) : undefined,
+        hoveredNodeId: editChrome ? state.hoveredNodeId : null,
+        showPixelGrid: showsPixelGrid(profile, state),
+        showSizeLabels: state.showSizeLabels,
+        gradientEdit: state.gradientEdit,
+        blurRampEdit: state.blurRampEdit,
+        transforming: state.transforming,
+        measurementMode: state.measurementMode,
+        editingTextId: state.editingTextId,
+        renamingLabelId: state.renamingLabelId,
+        textEditor: textEditor as RenderOverlays['textEditor'],
+        marquee: state.marquee,
+        snapGuides: state.snapGuides,
+        guides: state.guides,
+        rotationPreview: state.rotationPreview,
+        dropTargetId: state.dropTargetId,
+        layoutInsertIndicator: state.layoutInsertIndicator,
+        penState: state.penState
+          ? {
+              ...state.penState,
+              cursorX: state.penCursorX ?? undefined,
+              cursorY: state.penCursorY ?? undefined
+            }
+          : null,
+        pencilState: state.pencilState,
+        nodeEditState: state.nodeEditState ?? null,
+        presenceCursors: state.presenceCursors,
+        designIssues: state.designIssues,
+        codeFocusNodeId: state.codeFocusNodeId,
+        scaleTool: state.activeTool === 'SCALE',
+        autoLayoutHover: state.autoLayoutHover,
+        shapeHandleHover: state.shapeHandleHover,
+        connectorTarget: state.connectorTarget
+      },
+      // Recorded pictures follow what the canvas draws, not every document change.
+      state.canvasVersion,
+      layer,
+      interactive
+    )
+  drawPlayed(r, graph, layer, draw)
   warmUpEffectPrograms(r, graph, layer, state.sceneVersion, interactive)
 }
 

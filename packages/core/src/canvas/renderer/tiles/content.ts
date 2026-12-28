@@ -87,7 +87,7 @@ export class TilePageContent {
   /**
    * Brings the index up to the frame: applies the recorded changes to the page it was built
    * for, and builds it for `pageId` when there is none. `invalidate` drops every tile, as when
-   * the page changed or its structure changed too much to apply a subtree at a time.
+   * the page shown is another one.
    */
   sync(
     graph: SceneGraph,
@@ -100,7 +100,7 @@ export class TilePageContent {
     // requestRender() bumps it) and the rendered tiles stay valid. Invalidations also arrive
     // without a new generation, as when an image preview decodes.
     if (this.chunkIndex && this.page === pageId && this.pendingStructure.length > 0) {
-      this.applyPendingStructure(graph, contentGeneration, invalidate)
+      this.applyPendingStructure(graph, contentGeneration)
     }
     if (
       this.chunkIndex &&
@@ -109,12 +109,26 @@ export class TilePageContent {
     ) {
       this.applyPendingInvalidations(graph, contentGeneration)
     }
-    if (this.chunkIndex && this.page !== pageId) invalidate()
+    // `rebuild` keeps the page its tiles are of, so another page still starts from nothing.
+    if (this.page !== null && this.page !== pageId) invalidate()
     // Without an index nothing can be shown, so a page that arrives mid-gesture builds its index
     // at once; its tiles then fill in under the moving budget rather than after the gesture.
     if (this.chunkIndex === null && pageId) {
       this.ensureIndex(graph, pageId, contentGeneration)
     }
+  }
+
+  /**
+   * Builds the index again at the next frame, as when too much changed to apply a layer at a
+   * time. What is on screen stays until its area renders again, so the canvas never goes empty
+   * while an agent adds or replaces many layers (fork).
+   */
+  rebuild(): void {
+    const { page } = this
+    this.reset()
+    this.pictureCache.clear()
+    this.tileCache.outdateAll()
+    this.page = page
   }
 
   /** Drops the index and every recorded change. */
@@ -137,15 +151,12 @@ export class TilePageContent {
     this.contentGeneration = contentGeneration
   }
 
-  private applyPendingStructure(
-    graph: SceneGraph,
-    contentGeneration: number,
-    invalidate: () => void
-  ): void {
+  private applyPendingStructure(graph: SceneGraph, contentGeneration: number): void {
     const page = this.pageTiles()
     if (!page) return
     if (!applyStructureChanges(page, graph, this.pendingStructure, contentGeneration)) {
-      invalidate()
+      this.rebuild()
+      this.changedAt = this.now()
       return
     }
     this.pendingStructure = []
