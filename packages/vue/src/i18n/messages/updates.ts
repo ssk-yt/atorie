@@ -27,6 +27,8 @@ export const updatesMessageDefaults = {
   couldNotDownload: 'Could not download the update. Check your connection.',
   reload: 'Reload',
   settingsSection: 'Updates',
+  // Fork: the version this build shows, on the web as well.
+  version: 'Version',
   checkOnStartup: 'Check for updates on startup',
   checkOnStartupDescription:
     'Looks for a new version shortly after the desktop app opens. Check for Updates in the menu still runs when this is off.',

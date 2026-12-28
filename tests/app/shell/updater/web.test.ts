@@ -5,6 +5,7 @@ import { nextTick, ref } from 'vue'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { toast } from '@/app/shell/ui'
+import { webUpdate } from '@/app/shell/updater/offer'
 import {
   offerWebUpdate,
   takeWebUpdate,
@@ -16,10 +17,17 @@ const { updates: messages } = useI18n()
 
 afterEach(() => {
   for (const entry of toast.toasts.value) toast.remove(entry.id)
+  webUpdate.value = null
 })
 
 function offered(
-  options: { agrees?: boolean; dirty?: boolean; hidden?: boolean; overlay?: boolean } = {}
+  options: {
+    agrees?: boolean
+    dirty?: boolean
+    hidden?: boolean
+    overlay?: boolean
+    version?: string
+  } = {}
 ) {
   const hidden = ref(options.hidden ?? false)
   const dirty = ref(options.dirty ?? false)
@@ -36,7 +44,8 @@ function offered(
     },
     hasUnkeptEdits: () => dirty.value,
     overlayOpen: () => overlay.value,
-    hidden: () => hidden.value
+    hidden: () => hidden.value,
+    version: async () => options.version ?? null
   })
   const offer = toast.toasts.value.find((entry) => entry.message === messages.value.webUpdateReady)
   return { offer, hidden, dirty, overlay, reloads: () => reloads, asked: () => asked }
@@ -47,6 +56,18 @@ describe('web updates', () => {
     const { offer, reloads } = offered()
     expect(offer?.action?.label).toBe(messages.value.reload)
     expect(reloads()).toBe(0)
+  })
+
+  test('stay on the button beside the tabs, which names the version once known', async () => {
+    const { offer, asked, reloads } = offered({ version: '0.1.18 (abc1234)' })
+    expect(webUpdate.value?.version).toBeNull()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(webUpdate.value?.version).toBe('0.1.18 (abc1234)')
+    if (offer) toast.remove(offer.id)
+    webUpdate.value?.take()
+    await Promise.resolve()
+    expect([asked(), reloads()]).toEqual([1, 1])
   })
 
   test('reload once unsaved documents are settled, as the desktop restart asks', async () => {

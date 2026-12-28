@@ -9,6 +9,12 @@ import type { SupportNotice } from './guidance'
 const APP_ROOT_SELECTOR = '#app'
 export const BOOT_NOTICE_ID = 'boot-notice'
 
+/** Something the person can press on the notice; it is spent once pressed. */
+export interface SupportAction {
+  readonly label: string
+  readonly run: () => void
+}
+
 function openExternally(event: MouseEvent, href: string): void {
   // The desktop WebView must not navigate away from the app; hand links to the OS.
   if (!IS_TAURI) return
@@ -26,12 +32,27 @@ function createLink(doc: Document, label: string, href: string): HTMLAnchorEleme
   return anchor
 }
 
+function createAction(doc: Document, action: SupportAction): HTMLButtonElement {
+  const button = doc.createElement('button')
+  button.type = 'button'
+  button.textContent = action.label
+  button.addEventListener('click', () => {
+    button.disabled = true
+    action.run()
+  })
+  return button
+}
+
 /**
  * Render a support notice with plain DOM into the app root. Runs before Vue,
  * Tailwind, and the i18n catalogs load, so it relies only on the inline
  * `#boot-notice` styles in `index.html`.
  */
-export function renderSupportNotice(notice: SupportNotice, doc: Document = document): void {
+export function renderSupportNotice(
+  notice: SupportNotice,
+  action?: SupportAction,
+  doc: Document = document
+): void {
   const root = doc.querySelector(APP_ROOT_SELECTOR) ?? doc.body
   root.replaceChildren()
 
@@ -55,6 +76,8 @@ export function renderSupportNotice(notice: SupportNotice, doc: Document = docum
     paragraph.textContent = text
     container.append(paragraph)
   }
+
+  if (action) container.append(createAction(doc, action))
 
   const links = doc.createElement('nav')
   notice.links.forEach((link, index) => {

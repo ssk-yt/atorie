@@ -15,6 +15,7 @@
   "webUpdateReady": "OpenPencil 新版本已就绪",
   "reload": "重新加载",
   "settingsSection": "更新",
+  "version": "版本",
   "checkOnStartup": "启动时检查更新",
   "checkOnStartupDescription": "桌面应用打开几秒后查找新版本。关闭此项后，菜单中的「检查更新」仍然可用。",
   "channel": "更新通道",

@@ -5,7 +5,9 @@ import { updatesMessages } from '@open-pencil/vue/i18n'
 import { useOpenOverlays } from '@open-pencil/vue/lifecycle/overlays'
 
 import { confirmAppExit } from '@/app/document/close/exit'
+import { latestBuildLabel } from '@/app/runtime/build'
 import { toast } from '@/app/shell/ui'
+import { webUpdate } from '@/app/shell/updater/offer'
 import { allTabs } from '@/app/tabs'
 import { IS_TAURI } from '@/constants'
 
@@ -29,6 +31,8 @@ export type WebUpdateOptions = {
   overlayOpen?: () => boolean
   /** Whether nobody is looking at the page. */
   hidden?: () => boolean
+  /** The version on offer, for the button beside the tabs. */
+  version?: () => Promise<string | null>
 }
 
 /**
@@ -36,6 +40,7 @@ export type WebUpdateOptions = {
  * editor under the person using it. Reload asks about unsaved documents first, and the offer comes
  * back each time the page is shown again. A page in the background with nothing unsaved and nothing
  * open reloads on its own, so it is current when it comes back.
+ * Fork: the button beside the tabs offers it as well, as the desktop app's does, and stays.
  */
 export function offerWebUpdate(options: WebUpdateOptions = {}): void {
   const reload = options.reload ?? (() => window.location.reload())
@@ -43,6 +48,7 @@ export function offerWebUpdate(options: WebUpdateOptions = {}): void {
   const hasUnkeptEdits = options.hasUnkeptEdits ?? (() => allTabs.value.some((tab) => tab.isDirty))
   const overlayOpen = options.overlayOpen ?? (() => false)
   const hidden = options.hidden ?? useDocumentHidden()
+  const latestVersion = options.version ?? latestBuildLabel
   let reloading = false
   const reloadOnce = () => {
     if (reloading) return
@@ -50,21 +56,26 @@ export function offerWebUpdate(options: WebUpdateOptions = {}): void {
     reload()
   }
 
-  function offer() {
-    const messages = updatesMessages.get()
-    toast.info(messages.webUpdateReady, {
-      label: messages.reload,
-      run: () => {
-        // A dialog's draft is no document, so nothing would ask about it: it is closed first.
-        if (overlayOpen()) return
-        void confirm().then((agreed) => {
-          if (agreed) reloadOnce()
-          return undefined
-        })
-      }
+  const take = () => {
+    // A dialog's draft is no document, so nothing would ask about it: it is closed first.
+    if (overlayOpen()) return
+    void confirm().then((agreed) => {
+      if (agreed) reloadOnce()
+      return undefined
     })
   }
 
+  function offer() {
+    const messages = updatesMessages.get()
+    toast.info(messages.webUpdateReady, { label: messages.reload, run: take })
+    // Asked again with each offer: a page can stay open through several versions.
+    void latestVersion().then((version) => {
+      if (version) webUpdate.value = { version, take }
+      return undefined
+    })
+  }
+
+  webUpdate.value = { version: null, take }
   offer()
   // A toast someone missed, or that newer ones pushed out, is offered again on their return.
   watch(hidden, (isHidden, wasHidden) => {

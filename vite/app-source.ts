@@ -64,6 +64,7 @@ export function appSourceConfig(): AppSourceConfig {
     alias: [...createOpenPencilAliases(REPO_ROOT)],
     define: {
       __OPENPENCIL_APP_VERSION__: JSON.stringify(rootManifest.version),
+      __ATORIE_BUILD__: JSON.stringify(''),
       ...donationDefine(REPO_ROOT),
       __OPENPENCIL_LOCAL_AUTOMATION_TOKEN__: JSON.stringify(''),
       __OPENPENCIL_LOCAL_AUTOMATION_URL__: JSON.stringify(''),

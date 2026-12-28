@@ -22,6 +22,7 @@
   "couldNotDownload": "ダウンロードできませんでした。接続を確認してください。",
   "reload": "再読み込み",
   "settingsSection": "アップデート",
+  "version": "バージョン",
   "checkOnStartup": "起動時にアップデートを確認",
   "checkOnStartupDescription": "デスクトップアプリを開いて少ししてから、新しいバージョンを探します。これを切っても、メニューの「アップデートを確認」は使えます。",
   "channel": "アップデートチャンネル",

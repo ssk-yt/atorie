@@ -15,6 +15,7 @@
   "webUpdateReady": "Uma nova versão do OpenPencil está pronta",
   "reload": "Recarregar",
   "settingsSection": "Atualizações",
+  "version": "Versão",
   "checkOnStartup": "Verificar atualizações ao iniciar",
   "checkOnStartupDescription": "Procura uma nova versão logo após o app para desktop abrir. “Verificar atualizações…” no menu continua funcionando quando esta opção está desativada.",
   "channel": "Canal de atualização",

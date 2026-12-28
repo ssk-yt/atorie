@@ -40,3 +40,9 @@
 # Its animations run their own inline scripts, so in an opaque origin, and only inside it.
 /download/layers/*
   Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'
+
+# The version an open page is offered (vite/build-label.ts), new with every deploy.
+/version.json
+  Cache-Control: no-store
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow, noarchive

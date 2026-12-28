@@ -20,6 +20,7 @@ import {
   openPencilAutomationPlugin
 } from './vite/automation'
 import { bootSplashPlugin } from './vite/boot-splash'
+import { buildLabel, buildLabelPlugin } from './vite/build-label'
 import { cloudSitePlugin } from './vite/cloud-site'
 import { donationDefine } from './vite/funding'
 import { aiIconCollection } from './vite/icons'
@@ -47,6 +48,7 @@ export default defineConfig(async ({ command, mode }) => {
   // Agents automate the editor's own development server; a Cloud site, built or served, has none.
   const automation = !metrics && !cloudSite
   await ensureBrandAssets(['web'])
+  const label = buildLabel(__dirname)
   const outDir = metrics ? 'dist-metrics/admin' : cloudSite ? 'dist-cloud' : 'dist'
   return {
     resolve: {
@@ -54,6 +56,7 @@ export default defineConfig(async ({ command, mode }) => {
     },
     define: {
       __OPENPENCIL_APP_VERSION__: JSON.stringify(packageJson.version),
+      __ATORIE_BUILD__: JSON.stringify(label),
       __OPENPENCIL_CLOUD_SITE__: JSON.stringify(cloudSite),
       ...donationDefine(__dirname),
       __OPENPENCIL_OFFICIAL_CLOUD_URL__: JSON.stringify(
@@ -89,6 +92,7 @@ export default defineConfig(async ({ command, mode }) => {
       vue(),
       metrics ? metricsBrandPlugin((outDir) => resolve(outDir, '..')) : openPencilPwaPlugin(),
       cloudSite ? cloudSitePlugin() : undefined,
+      metrics ? undefined : buildLabelPlugin(label),
       thirdPartyNoticesPlugin(__dirname, resolve(__dirname, outDir))
     ],
     clearScreen: false,

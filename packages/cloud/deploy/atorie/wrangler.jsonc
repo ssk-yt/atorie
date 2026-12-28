@@ -26,7 +26,8 @@
       "!/brand/*",
       "!/favicon.ico",
       "!/apple-touch-icon.png",
-      "!/manifest.webmanifest"
+      "!/manifest.webmanifest",
+      "!/version.json"
     ]
   },
   "routes": [{ "pattern": "atorie.ssk.yt", "custom_domain": true }],

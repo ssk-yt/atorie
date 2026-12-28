@@ -3,6 +3,7 @@ import { IS_TAURI } from '@open-pencil/core/constants'
 import { missingSupportSentinels } from './baseline'
 import { describeEnvironment, type DesktopFacts, type SupportEnvironment } from './detect'
 import { bootFailureNotice, unsupportedNotice } from './guidance'
+import { loadFromServer, moveToNewerVersion } from './recover'
 import { renderSupportNotice } from './render'
 
 async function desktopFacts(): Promise<DesktopFacts> {
@@ -42,8 +43,21 @@ export async function runSupportGate(): Promise<boolean> {
   return false
 }
 
-/** Replace a blank window with an explanation after the app failed to load. */
+/**
+ * Replace a blank window with an explanation after the app failed to load. In a browser the notice
+ * also loads the app from the server again, and a newer version than the one that failed is taken
+ * at once: only a running app offers it otherwise.
+ */
 export async function reportBootFailure(error: unknown): Promise<void> {
   console.error('[support] boot failed', error)
-  renderSupportNotice(bootFailureNotice(await detectEnvironment(), error))
+  const notice = bootFailureNotice(await detectEnvironment(), error)
+  if (IS_TAURI) {
+    renderSupportNotice(notice)
+    return
+  }
+  renderSupportNotice(notice, {
+    label: 'Reload the latest version',
+    run: () => void loadFromServer()
+  })
+  await moveToNewerVersion()
 }

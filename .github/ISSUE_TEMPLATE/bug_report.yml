@@ -23,7 +23,7 @@ body:
     attributes:
       label: Platform
       options:
-        - Web (app.openpencil.dev)
+        - Web (atorie.ssk.yt)
         - Web (self-hosted or other address)
         - macOS (Tauri)
         - Windows (Tauri)

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 
 import { useUpdateMessages } from '@open-pencil/vue/i18n'
 
+import { BUILD_LABEL } from '@/app/runtime/build'
 import {
   appPreferences,
   DEFAULT_APP_PREFERENCES,
@@ -39,10 +40,16 @@ const channelOptions = computed(() => [
 </script>
 
 <template>
-  <SettingsSection v-if="offered" data-test-id="settings-updates">
+  <SettingsSection v-if="offered || BUILD_LABEL" data-test-id="settings-updates">
     <template #title>{{ updates.settingsSection }}</template>
     <SettingsGroup>
+      <SettingsRow v-if="BUILD_LABEL" :label="updates.version">
+        <span class="select-text text-xs text-muted" data-test-id="settings-version">{{
+          BUILD_LABEL
+        }}</span>
+      </SettingsRow>
       <SettingsRow
+        v-if="offered"
         as="label"
         :label="updates.checkOnStartup"
         :description="updates.checkOnStartupDescription"
@@ -56,6 +63,7 @@ const channelOptions = computed(() => [
         />
       </SettingsRow>
       <SettingsRow
+        v-if="offered"
         :label="updates.channel"
         :description="updates.channelDescription"
         :modified="appPreferences.updates.channel !== 'build'"
