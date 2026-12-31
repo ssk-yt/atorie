@@ -20,7 +20,7 @@ import { companionFrameBytes, linesToCarry } from './carry'
 import { threadsDocumentStore } from './documents'
 import { silentFor } from './liveness'
 import { openThreadsRoom } from './room'
-import { requireInStep } from './step'
+import { isInStep, requireInStep } from './step'
 
 /** The longest edge of the anchor picture the first message carries (02 §2.11). */
 const SNAPSHOT_MAX_EDGE = 1536
@@ -112,7 +112,8 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   /** How long a page has been silent in the document's threads room (03 §2.7, takeover). */
   async 'data.peer.silence'(params) {
     const { documentId, peer } = v.parse(peerSchema, params)
-    return { silentMs: silentFor(peer, documentId) }
+    // Out of reach of the room, everyone looks silent: none of them may lose a thread for it.
+    return { silentMs: isInStep(documentId) ? silentFor(peer, documentId) : 0 }
   },
   async 'data.lines.load'(params) {
     const { threadId } = v.parse(threadLinesSchema, params)

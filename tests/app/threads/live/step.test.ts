@@ -1,6 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 
-import { awaitStep, forgetStep, stepLost, THREADS_FULL, whenInStep } from '@/app/threads/live/step'
+import { asDouble } from '@open-pencil/test-support/doubles'
+
+import { DATA_HANDLERS } from '@/app/threads/live/data-handlers'
+import {
+  awaitStep,
+  followStep,
+  forgetStep,
+  isInStep,
+  requireInStep,
+  stepLost,
+  THREADS_FULL,
+  whenInStep
+} from '@/app/threads/live/step'
 
 describe('a message waiting for the threads to be in step', () => {
   test('goes at once when they are, and as soon as they are again', async () => {
@@ -22,6 +34,41 @@ describe('a message waiting for the threads to be in step', () => {
     awaitStep('step-lost')
     await expect(whenInStep('step-lost', 5)).rejects.toThrow('Cloud と同期できていません')
     forgetStep('step-lost')
+  })
+
+  test('goes on alone when the room stays out of reach', async () => {
+    awaitStep('step-alone', 20)
+    expect(() => requireInStep('step-alone')).toThrow()
+    await whenInStep('step-alone', 1_000)
+    requireInStep('step-alone')
+    // Alone is not in step: nobody's silence counts, so no thread is taken over.
+    expect(isInStep('step-alone')).toBe(false)
+    expect(
+      await DATA_HANDLERS['data.peer.silence']({ documentId: 'step-alone', peer: 'p_other' })
+    ).toEqual({ silentMs: 0 })
+    forgetStep('step-alone')
+    expect(isInStep('step-alone')).toBe(true)
+  })
+
+  test('tells the Companion when the page goes on alone, and again once in step', async () => {
+    let hear: (inStep: boolean) => void = () => undefined
+    let told = 0
+    awaitStep('step-back', 20)
+    const link = {
+      onStep(listener: typeof hear) {
+        hear = listener
+        return () => undefined
+      }
+    }
+    const stop = followStep('step-back', asDouble(link), () => {
+      told += 1
+    })
+    await whenInStep('step-back', 1_000)
+    expect(told).toBe(1)
+    hear(true)
+    expect(told).toBe(2)
+    expect(isInStep('step-back')).toBe(true)
+    stop()
   })
 
   test('is given back at once, with the reason, when the room is full', async () => {

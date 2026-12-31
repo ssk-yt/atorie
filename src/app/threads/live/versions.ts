@@ -1,4 +1,6 @@
-import { MINUTE_MS } from '@open-pencil/std/timing'
+import { withTimeout } from 'es-toolkit'
+
+import { MINUTE_MS, SECOND_MS } from '@open-pencil/std/timing'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
 import { useCollabIdentity } from '@/app/collab/identity'
@@ -10,6 +12,7 @@ import { isCloudDocument, saveVersionBeforeRun, threadsRunIn } from './access'
 import { threadsDocumentId } from './identity'
 import { roomAccountName } from './notices'
 import { openThreadsRoom, type ThreadsRoom } from './room'
+import { isInStep } from './step'
 
 /*
  * Threads and the design's version history in Cloud (06 §2.4, 03 §2.9): a version restored shows
@@ -20,6 +23,8 @@ import { openThreadsRoom, type ThreadsRoom } from './room'
 const LARGE_RUN_ANCHORS = 5
 /** A thread run again this soon after its last version needs no new one. */
 const SAVE_AGAIN_AFTER_MS = 10 * MINUTE_MS
+/** How long a run waits for its version: on a slow line the document may take minutes to go up. */
+const VERSION_WAIT_MS = 20 * SECOND_MS
 /** Cloud's longest version name. */
 const VERSION_NAME_MAX = 100
 
@@ -58,8 +63,8 @@ export function recordThreadsRestore(
 
 /**
  * Saves a version of a Cloud document before a large run starts (03 §2.9, FR-H07): one on many
- * layers, or the orchestrator's. Named "{agent}: {thread} の前". A version that could not be saved
- * holds nothing back; the run goes on, and says so.
+ * layers, or the orchestrator's. Named "{agent}: {thread} の前". A version that could not be saved,
+ * or not soon, holds nothing back; the run goes on, and says so.
  */
 export async function versionBeforeLargeRun(
   store: EditorStore,
@@ -80,7 +85,8 @@ export async function versionBeforeLargeRun(
   const name = `${run.agent.name}: ${title} の前`
   const kept = name.length > VERSION_NAME_MAX ? `${name.slice(0, VERSION_NAME_MAX - 3)}の前` : name
   try {
-    await saveVersionBeforeRun(store, kept)
+    if (!isInStep(room.documentId)) throw new Error('Cloud is out of reach')
+    await withTimeout(() => saveVersionBeforeRun(store, kept), VERSION_WAIT_MS)
   } catch (error) {
     console.warn('[threads] could not save a version before the run:', error)
     toast.warning('実行の前に版を保存できませんでした。このまま実行します')
