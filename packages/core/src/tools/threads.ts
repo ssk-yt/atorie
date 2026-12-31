@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 
-import { defineTool, toolFailure } from '#core/tools/schema'
+import { defineTool, layoutLength, toolFailure } from '#core/tools/schema'
 
 /**
  * Tools an Atorie thread's agent uses on its own thread (fork, 03 §1.2). The app answers them
@@ -30,6 +30,38 @@ export const setThreadSummary = defineTool({
       v.pipe(
         v.picklist(['complete', 'awaitingInput']),
         v.description('complete when done; awaitingInput when the person must answer first')
+      )
+    )
+  }),
+  execute: () => toolFailure(NOT_IN_A_THREAD)
+})
+
+export const placeThread = defineTool({
+  name: 'place_thread',
+  description:
+    'Find free canvas for something new and move your thread’s window beside it, so the person ' +
+    'finds the work by the thread. Call it before you make new top-level layers, with the width ' +
+    'and height of all you will make together, gaps included, then make it at the x and y it ' +
+    'answers, inside the parent_id it answers. It looks near the thread, or near near_id. With ' +
+    'near_id alone, only the window moves, beside that layer: for work that came out another ' +
+    'size, or that was there already.',
+  execution: { kind: 'sync', mutation: 'none' },
+  exposure: { ai: false, webmcp: false },
+  input: v.strictObject({
+    width: v.optional(layoutLength('Width of all the new work', 1)),
+    height: v.optional(layoutLength('Height of all the new work', 1)),
+    near_id: v.optional(
+      v.pipe(
+        v.string(),
+        v.description('A layer to stand near, such as the screen this is a variation of')
+      )
+    ),
+    parent_id: v.optional(
+      v.pipe(
+        v.string(),
+        v.description(
+          'The island or section to make it in; by default the open island, else the page'
+        )
       )
     )
   }),

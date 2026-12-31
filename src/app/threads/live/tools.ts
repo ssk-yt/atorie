@@ -4,10 +4,15 @@ import type { ToolDef } from '@open-pencil/core/tools'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
 import { chatThread, threadAgentIdentity } from './documents'
+import { placeThread } from './placing'
 import { answerRelayTool, RELAY_TOOLS } from './relay'
 
 /** The tools a thread's agent uses on threads (03 §1.2), answered here, not by Core. */
-export const THREAD_TOOLS: ReadonlySet<string> = new Set(['set_thread_summary', ...RELAY_TOOLS])
+export const THREAD_TOOLS: ReadonlySet<string> = new Set([
+  'set_thread_summary',
+  'place_thread',
+  ...RELAY_TOOLS
+])
 
 const summarySchema = v.object({
   summary: v.string(),
@@ -28,10 +33,11 @@ export async function answerThreadTool(
   const found = chatThread(chat)
   const room = found?.room
   const record = room?.thread(`t_${chat}`)
-  if (!room || !record) return { error: 'This thread is not open in OpenPencil.' }
+  if (!found || !room || !record) return { error: 'This thread is not open in OpenPencil.' }
   const parsed = v.safeParse(def.input, args)
   if (!parsed.success) return { error: v.summarize(parsed.issues) }
   if (RELAY_TOOLS.has(def.name)) return answerRelayTool(room, record, def.name, parsed.output)
+  if (def.name === 'place_thread') return placeThread(room, found.store, record, parsed.output)
   const input = v.parse(summarySchema, parsed.output)
   const next: ThreadRecord = {
     ...record,

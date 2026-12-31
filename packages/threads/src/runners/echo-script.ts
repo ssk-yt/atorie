@@ -107,6 +107,12 @@ export const echoScript: Script = (prompt, history, instructions) => {
       },
       { say: '四角を作りました。' }
     ]
+  // Room for a wide screen, which its window moves beside.
+  if (prompt.includes('場所を取って'))
+    return [
+      { tool: 'mcp__openpencil__place_thread', input: { width: 1440, height: 900 }, live: true },
+      { say: '場所を取りました。' }
+    ]
   // A screen written over a few seconds, which the canvas draws meanwhile, then made.
   if (prompt.includes('画面を作って'))
     return [

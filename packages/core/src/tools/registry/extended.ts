@@ -87,6 +87,7 @@ import {
 import {
   getThread,
   listThreads,
+  placeThread,
   postToThread,
   setThreadSummary,
   startThread
@@ -138,6 +139,7 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   replyToComment,
   resolveComment,
   setThreadSummary,
+  placeThread,
   startThread,
   postToThread,
   listThreads,

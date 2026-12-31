@@ -180,6 +180,7 @@ export function instructionsFor(
       : []),
     '- Edit the document only through the openpencil MCP tools. Never use subagents.',
     '- Answer in the language the person writes in.',
+    "- The person finds your work by where this thread's window stands. Before you make something new at the top level (a screen, a set of variations, a board), call place_thread with the size of all of it, and start at the x and y it answers instead of choosing a place yourself. Give near_id when it belongs beside a layer that is there. If the person said where to put it, put it there, then call place_thread with near_id alone; do the same if the work came out larger than you said.",
     '- When you finish, call set_thread_summary with what you did; set state to awaitingInput if the person must answer before you can go on.',
     "- `@name` in a message names an agent only when it is exactly one of the agents' names as written; otherwise it names a person in the document, whom OpenPencil tells. Never start a thread for a person.",
     '- A person who names another agent with `@` wants it to work with you on this: ask it through start_thread, or post_to_thread on its thread for this work, wait for its answer, and build on it. This thread stays yours; do not hand it over.',
