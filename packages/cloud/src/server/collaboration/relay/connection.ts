@@ -2,6 +2,7 @@ import {
   createRelayClientAssembler,
   decodeRelayClientFrame,
   RELAY_CLOSE,
+  RELAY_TICKET_MISSING,
   type RelayClientFrame
 } from '#cloud/contract'
 
@@ -82,7 +83,7 @@ export function openRelayConnection(
   const authTimer = resumed
     ? undefined
     : setTimeout(
-        () => socket.close(RELAY_CLOSE.unauthorized, 'Expected a collaboration ticket'),
+        () => socket.close(RELAY_CLOSE.unauthorized, RELAY_TICKET_MISSING),
         relay.authTimeoutMs
       )
 
@@ -153,7 +154,7 @@ export function openRelayConnection(
       return
     }
     if (!peer) {
-      socket.close(RELAY_CLOSE.unauthorized, 'Expected a collaboration ticket')
+      socket.close(RELAY_CLOSE.unauthorized, RELAY_TICKET_MISSING)
       return
     }
     const delivered = relay.deliver(peer, frame)

@@ -7,6 +7,7 @@ import {
   RELAY_CLOSE,
   RELAY_FORWARDING_BYTES,
   RELAY_HEARTBEAT,
+  RELAY_TICKET_MISSING,
   relayClientMessages,
   type RelayClientFrame
 } from '@open-pencil/cloud/contract'
@@ -22,9 +23,12 @@ const TICKET_REFRESH_LEAD_MS = 60_000
 const MINIMUM_REFRESH_MS = 5_000
 /**
  * How often the transport asks the relay whether it still hears this peer. A socket can lose its
- * way without closing; one that stays silent for an interval after being asked is given up.
+ * way without closing; one that stays silent for `HEARTBEAT_MISSES` intervals after being asked is
+ * given up. On a poor line an answer takes long, behind what else is sent, and connecting again
+ * would send all of it once more, so a socket whose waiting bytes still go out is kept.
  */
 const HEARTBEAT_INTERVAL_MS = 20_000
+const HEARTBEAT_MISSES = 3
 
 /** A collaboration ticket the relay accepts, as the Cloud API issues it. */
 export type CloudRelayTicket = { token: string; expiresAt: string }
@@ -219,17 +223,28 @@ function joinCloudRelayRoom(roomId: string, options: CloudRelayOptions): CollabR
     // socket that stopped speaking for this room stops asking, and one still connecting was asked
     // nothing, so it owes no answer yet.
     let answered = true
+    let missed = 0
+    let waitingBytes = 0
     const heartbeat = useIntervalFn(
       () => {
         if (socket !== next) {
           heartbeat.pause()
-        } else if (next.readyState === WebSocket.OPEN && !answered) {
+          return
+        }
+        if (next.readyState !== WebSocket.OPEN) return
+        const goesOut = next.bufferedAmount < waitingBytes
+        waitingBytes = next.bufferedAmount
+        if (answered || goesOut) missed = 0
+        else missed += 1
+        if (missed >= HEARTBEAT_MISSES) {
           heartbeat.pause()
           giveUp(next)
-        } else if (next.readyState === WebSocket.OPEN) {
-          answered = false
-          next.send(RELAY_HEARTBEAT.ping)
+          return
         }
+        // One question at a time: the answer to it says all a second one would.
+        if (!answered) return
+        answered = false
+        next.send(RELAY_HEARTBEAT.ping)
       },
       HEARTBEAT_INTERVAL_MS,
       { immediate: false }
@@ -271,7 +286,7 @@ function joinCloudRelayRoom(roomId: string, options: CloudRelayOptions): CollabR
         restored()
         return
       }
-      if (FINAL_CLOSE_CODES.has(event.code)) {
+      if (FINAL_CLOSE_CODES.has(event.code) && event.reason !== RELAY_TICKET_MISSING) {
         report('The collaboration relay refused this peer:', event.reason || event.code)
         options.onRefused?.({ tooLarge: event.code === RELAY_CLOSE.messageTooLarge })
         return

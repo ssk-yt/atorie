@@ -20,7 +20,7 @@ const WHOLE_BODY_BYTES: usize = 256 * 1024;
 /// What the system may still hold of a body after taking it from the app.
 const MAX_BUFFERED_BYTES: usize = 4 * 1024 * 1024;
 /// The slowest line whose buffered bytes are waited for.
-const SLOWEST_BYTES_PER_SECOND: usize = 32 * 1024;
+const SLOWEST_BYTES_PER_SECOND: usize = 8 * 1024;
 
 /// How much of a request's body the connection has taken.
 #[derive(Default)]

@@ -5,6 +5,7 @@ import {
   decodeRelayClientFrame,
   RELAY_CLOSE,
   RELAY_FRAGMENT_BYTES,
+  RELAY_TICKET_MISSING,
   relayServerMessages,
   type RelayClientFrame,
   type RelayServerFrame
@@ -23,6 +24,8 @@ class FakeSocket extends EventTarget {
   readonly texts: string[] = []
   /** Whether a relay answers the heartbeat, as a live one does. */
   answersHeartbeat = true
+  /** Bytes the browser still has to send. */
+  bufferedAmount = 0
   /** Socket messages sent, which outnumber frames once a frame travels in fragments. */
   messages = 0
   private readonly assembler = createRelayClientAssembler(() => Infinity)
@@ -254,6 +257,20 @@ describe('Cloud relay transport', () => {
     }
   })
 
+  test('connects again when its ticket reached the relay too late', async () => {
+    const { transport, sockets, refusals } = room()
+    await settle()
+    sockets[0]?.open()
+    sockets[0]?.close(RELAY_CLOSE.unauthorized, RELAY_TICKET_MISSING)
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0)
+    })
+    await settle()
+    expect(sockets).toHaveLength(2)
+    expect(refusals).toEqual([])
+    await transport.leave()
+  })
+
   test('moves on, without reconnecting, once the relay says the document was restored', async () => {
     const { sockets, restored, errors } = room()
     await settle()
@@ -470,13 +487,40 @@ describe('Cloud relay transport', () => {
       socket.receive({ type: 'welcome', peerId: 'me', peers: ['server'] })
       // The network went away without the socket closing: nothing answers the heartbeat.
       socket.answersHeartbeat = false
-      jest.advanceTimersByTime(40_000)
+      jest.advanceTimersByTime(60_000)
+      expect(socket.readyState).toBe(WebSocket.OPEN)
+      jest.advanceTimersByTime(20_000)
       expect(socket.readyState).toBe(WebSocket.CLOSED)
       expect(left).toEqual(['server'])
       expect(transport.signalingConnected()).toBe(false)
       jest.advanceTimersByTime(0)
       await settle()
       expect(sockets).toHaveLength(2)
+      await transport.leave()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test('keeps a socket on a slow line while what it sent still goes out', async () => {
+    jest.useFakeTimers()
+    try {
+      const { transport, sockets } = room({ heartbeat: true })
+      await settle()
+      const socket = sockets[0]
+      if (!socket) throw new Error('Expected a socket')
+      socket.open()
+      socket.receive({ type: 'welcome', peerId: 'me', peers: ['server'] })
+      socket.answersHeartbeat = false
+      for (let left = 10; left > 0; left--) {
+        socket.bufferedAmount = left * 100_000
+        jest.advanceTimersByTime(20_000)
+      }
+      expect(socket.readyState).toBe(WebSocket.OPEN)
+      expect(socket.texts).toEqual(['ping'])
+      // Nothing goes out any more, and no answer comes.
+      jest.advanceTimersByTime(60_000)
+      expect(socket.readyState).toBe(WebSocket.CLOSED)
       await transport.leave()
     } finally {
       jest.useRealTimers()
@@ -526,7 +570,7 @@ describe('Cloud relay transport', () => {
       socket.receive({ type: 'welcome', peerId: 'me', peers: ['server', 'ada'] })
       // Ada's edits keep arriving, but the pings never reach the relay.
       socket.answersHeartbeat = false
-      for (let tick = 0; tick < 4; tick++) {
+      for (let tick = 0; tick < 8; tick++) {
         socket.receive({ type: 'join', peerId: `peer-${tick}` })
         jest.advanceTimersByTime(10_000)
       }

@@ -1,4 +1,4 @@
-import { RELAY_CLOSE } from '#cloud/contract'
+import { RELAY_CLOSE, RELAY_TICKET_MISSING } from '#cloud/contract'
 import {
   readRelayPeerState,
   type CollaborationRelay,
@@ -58,7 +58,7 @@ export function createRelaySockets(host: RelaySocketHost) {
         const state = readRelayPeerState(socket.deserializeAttachment())
         // A socket the relay never admitted has no peer to resume, and its ticket is long due.
         if (state) connections.set(socket, created.resume(relaySocket(socket), state))
-        else socket.close(RELAY_CLOSE.unauthorized, 'Expected a collaboration ticket')
+        else socket.close(RELAY_CLOSE.unauthorized, RELAY_TICKET_MISSING)
       }
       return created
     }))
@@ -99,7 +99,7 @@ export function createRelaySockets(host: RelaySocketHost) {
     async message(socket: WebSocket, message: string | ArrayBuffer) {
       const connection = await connectionOf(socket)
       if (connection) connection.receive(bytes(message))
-      else socket.close(RELAY_CLOSE.unauthorized, 'Expected a collaboration ticket')
+      else socket.close(RELAY_CLOSE.unauthorized, RELAY_TICKET_MISSING)
     },
 
     /** Lets the socket's peer leave its room, so the room closes once it empties. */

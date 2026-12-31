@@ -3,6 +3,7 @@ import {
   MAX_COLLAB_MESSAGE_BYTES,
   RELAY_CLOSE,
   RELAY_SERVER_PEER,
+  RELAY_TICKET_MISSING,
   type CollaborationChannel,
   type RelayServerFrame
 } from '#cloud/contract'
@@ -39,8 +40,8 @@ import {
 const PERSIST_DELAY_MS = 2 * SECOND_MS
 /** How long a room waits to save again after a save failed. */
 const PERSIST_RETRY_MS = 30 * SECOND_MS
-/** How long a new socket has to present its ticket before the room closes it. */
-const AUTH_TIMEOUT_MS = DEADLINE_MS.request
+/** How long a new socket has to present its ticket before the room closes it; a poor line is slow. */
+const AUTH_TIMEOUT_MS = DEADLINE_MS.transfer
 
 export type { RelayConnection, RelaySocket } from './connection'
 
@@ -321,7 +322,7 @@ export function createCollaborationRelay(options: CollaborationRelayOptions) {
   function deliver(peer: RelayPeer, frame: RelayRoomFrame): Promise<void> | undefined {
     const room = rooms.get(peer.authorization.roomId)
     if (!room) {
-      peer.socket.close(RELAY_CLOSE.unauthorized, 'Expected a collaboration ticket')
+      peer.socket.close(RELAY_CLOSE.unauthorized, RELAY_TICKET_MISSING)
       return undefined
     }
     if (!current(peer)) return undefined

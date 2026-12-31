@@ -124,6 +124,12 @@ export const RELAY_CLOSE = {
 } as const
 
 /**
+ * Why the relay closes a socket, as `unauthorized`, that has presented no ticket: on a slow line it
+ * may only be on its way, so a peer closed for this connects again.
+ */
+export const RELAY_TICKET_MISSING = 'Expected a collaboration ticket'
+
+/**
  * The text a peer sends to learn whether the relay still hears it, and the relay's answer. Relay
  * frames are binary, so neither is taken for one, and a Durable Object answers without waking.
  */
