@@ -13,6 +13,7 @@ import {
 } from '@open-pencil/kiwi/schema-runtime'
 
 import { readFigArchiveParts, streamFigArchive, type FigImageEntry } from '../archive'
+import { dropUnnamedBlobs } from './blobs'
 import { guidKey } from './entry'
 import { mergeRecords, type FigRecordPatch } from './merge'
 import { archiveCodec, scanMessage } from './scan'
@@ -122,7 +123,7 @@ function concat(chunks: readonly Uint8Array[]): Uint8Array {
 
 /**
  * The archive's message with the patch applied. Untouched records and blobs are copied as the
- * bytes they are and only written records are encoded, so the cost follows the edit.
+ * bytes they are, but for blobs nothing names any more, and only written records are encoded.
  */
 export function patchFigMessage(
   schemaDeflated: Uint8Array,
@@ -139,10 +140,16 @@ export function patchFigMessage(
     return schema.decode(schema.definition(recordsPart.type), new ByteBuffer(bytes))
   }
   const merged = mergeRecords(scanned.records, patch, decode)
-  const blobs = (type: string) => [
-    ...scanned.blobs,
-    ...patch.blobs.map((bytes) => encoded(codec, type, { bytes }))
-  ]
+  function* mergedRecords() {
+    for (const { value } of merged) yield value instanceof Uint8Array ? decode(value) : value
+  }
+  const blobs = (type: string) =>
+    dropUnnamedBlobs(
+      [...scanned.blobs, ...patch.blobs.map((bytes) => encoded(codec, type, { bytes }))],
+      schemaDeflated,
+      mergedRecords,
+      () => encoded(codec, type, { bytes: new Uint8Array(0) })
+    )
   // Appended one by one: a document's records are far more than a call can take as arguments.
   const chunks: Uint8Array[] = []
   const appendField = (fieldId: number, values: readonly Uint8Array[]) => {

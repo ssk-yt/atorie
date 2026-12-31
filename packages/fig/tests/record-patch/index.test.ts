@@ -30,6 +30,60 @@ const record = (localID: number, parent: number | null, extra: Partial<NodeChang
 
 const ids = (records: readonly NodeChange[]) => records.map((change) => change.guid?.localID)
 
+describe('blobs of a patched archive', () => {
+  beforeAll(() => initCodec())
+
+  const outline = (fill: number) => new Uint8Array(600 * 1024).fill(fill)
+  const text = (localID: number, commandsBlob: number) =>
+    record(localID, 1, { type: 'TEXT', derivedTextData: { glyphs: [{ commandsBlob }] } })
+  const patched = (schema: Uint8Array) => {
+    const codec = getCompiledSchema()
+    const data = codec.encodeMessage({
+      type: 'NODE_CHANGES',
+      sessionID: 0,
+      ackID: 0,
+      nodeChanges: [
+        record(0, null, { type: 'DOCUMENT' }),
+        record(1, 0, { type: 'CANVAS' }),
+        text(2, 0),
+        text(3, 1)
+      ],
+      blobs: [{ bytes: outline(1) }, { bytes: outline(2) }]
+    })
+    const message = patchFigMessage(deflateSync(schema), data, {
+      records: [],
+      fields: [
+        { guid: guid(2), set: { derivedTextData: { glyphs: [{ commandsBlob: 2 }] } }, unset: [] }
+      ],
+      blobs: [outline(3)],
+      removed: [],
+      replaceVariables: false
+    })
+    return codec.decodeMessage(message) as {
+      nodeChanges: NodeChange[]
+      blobs: { bytes: Uint8Array }[]
+    }
+  }
+  const sizes = (blobs: { bytes: Uint8Array }[]) => blobs.map(({ bytes }) => bytes.length)
+
+  test('empties the ones an edit replaced, keeping the rest under their indices', () => {
+    const { blobs, nodeChanges } = patched(getSchemaBytes())
+    expect(sizes(blobs)).toEqual([0, 600 * 1024, 600 * 1024])
+    expect(blobs.map(({ bytes }) => bytes[0])).toEqual([undefined, 2, 3])
+    expect(nodeChanges.map((change) => change.derivedTextData?.glyphs?.[0]?.commandsBlob)).toEqual([
+      undefined,
+      undefined,
+      2,
+      1
+    ])
+  })
+
+  test('stay as they are in another schema, whose fields may name them otherwise', () => {
+    const { blobs } = patched(new Uint8Array([...getSchemaBytes(), 0]))
+    expect(sizes(blobs)).toEqual([600 * 1024, 600 * 1024, 600 * 1024])
+  })
+})
+
 describe('patching archive records', () => {
   const archive = [
     record(0, null, { type: 'DOCUMENT' }),
