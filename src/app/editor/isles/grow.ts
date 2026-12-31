@@ -49,7 +49,7 @@ export function growIsle(store: EditorStore, isleId: string) {
   }
   place(after)
   store.undo.extendLastStep({
-    label: '島を広げる',
+    label: 'エリアを広げる',
     forward: () => place(after),
     inverse: () => place(before)
   })

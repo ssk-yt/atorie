@@ -111,10 +111,10 @@ const interfaceScaleOptions = computed(() => {
       <SettingsGroup>
         <SettingsRow
           as="label"
-          label="島"
-          description="ページのセクションを、1 つずつ島として開いて編集します。文書は変わりません。"
+          label="Islands view"
+          description="ページのセクションを、1 つずつエリアとして開いて編集します。文書は変わりません。"
         >
-          <AppSwitch v-model="isles" label="島" data-test-id="settings-isles" />
+          <AppSwitch v-model="isles" label="Islands view" data-test-id="settings-isles" />
         </SettingsRow>
       </SettingsGroup>
     </SettingsSection>

@@ -43,7 +43,7 @@ const lines = computed(() => {
 <template>
   <section v-if="store.state.isles" class="shrink-0 border-b border-border" data-test-id="isle-map">
     <header class="flex h-8 items-center justify-between ps-3 pe-1.5">
-      <span class="text-2xs font-semibold text-surface">島</span>
+      <span class="text-2xs font-semibold text-surface">エリア</span>
       <IconButton v-if="current" label="地図に戻る (Esc)" @click="enterIsle(store, null)">
         <icon-lucide-map class="size-3.5" />
       </IconButton>

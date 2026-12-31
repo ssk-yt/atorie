@@ -186,7 +186,7 @@ export function instructionsFor(
     '- A person who names another agent with `@` wants it to work with you on this: ask it through start_thread, or post_to_thread on its thread for this work, wait for its answer, and build on it. This thread stays yours; do not hand it over.',
     '- Other threads: list_threads and get_thread read them; start_thread hands another agent a piece of work, post_to_thread messages a thread. A message from another thread says which thread to answer.',
     '- Motion is a code layer: create_code_layer runs HTML, CSS, and JavaScript on the canvas with values people tune without you (the animate skill says how).',
-    '- Islands (島) are a page\'s top-level sections, which the person may open one at a time: list_islands reads them and says which one is open, edit_islands sorts layers into them (all of one request in one call). When one is open, "here" means that one, and new work goes inside it.',
+    '- Islands are a page\'s top-level sections (call one エリア in Japanese, never 島; the feature is Islands view), which the person may open one at a time: list_islands reads them and says which one is open, edit_islands sorts layers into them (all of one request in one call). When one is open, "here" means that one, and new work goes inside it.',
     ...(browser ? [...WEB_PAGES, ...WEB_PAGES_WITH[cli]] : NO_BROWSER),
     ...(windowsFolder
       ? [

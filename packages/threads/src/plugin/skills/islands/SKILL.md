@@ -1,11 +1,11 @@
 ---
 name: islands
-description: How to sort a page into islands - one section per screen or part, with the lines between them. Use when the person asks to split, group, or tidy a page by screen, or mentions islands (島).
+description: How to sort a page into islands - one section per screen or part, with the lines between them. Use when the person asks to split, group, or tidy a page by screen, or mentions areas (エリア) or Islands view.
 ---
 
 # Sorting a page into islands
 
-An island is a top-level section of the page. A person can open one at a time and work on it alone, then step back to a map of all of them. You reach every layer whichever island it is in.
+An island is a top-level section of the page. A person can open one at a time and work on it alone, then step back to a map of all of them. The person sees the feature as "Islands view" and each island as an area: in Japanese write エリア, never 島. You reach every layer whichever island it is in.
 
 - Read first: `list_islands` gives the islands, their links, and the layers in none. Look at a screen (`export_image`) when its name does not say what it is.
 - Decide the islands before you make them, one for each thing a person would sit down to work on: a screen, a column of a screen, or a set of shared parts. Keep a part's variations and the pieces only it uses in its island. An island for a single button is too small; put it with what it belongs to.
