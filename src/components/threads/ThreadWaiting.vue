@@ -8,7 +8,7 @@ import {
   waitingLines,
   type WaitingMessage
 } from '@/app/threads/live/waiting'
-import { mustWait, sendWaitingNow } from '@/app/threads/live/waiting-send'
+import { mustWait, runsElsewhere, sendWaitingNow } from '@/app/threads/live/waiting-send'
 import { reselect, returnDraft } from '@/app/threads/mock/rewind'
 import { mockUI, type MockThread } from '@/app/threads/mock/store'
 import Tip from '@/components/ui/overlay/Tip.vue'
@@ -36,9 +36,15 @@ watch(
   },
   { immediate: true }
 )
-const sendLabel = computed(() =>
-  line.value?.held && !mustWait(thread) ? '送る' : '今の作業を止めて、すぐ送る'
-)
+const elsewhere = computed(() => runsElsewhere(thread))
+const sendLabel = computed(() => {
+  if (elsewhere.value) return '実行が終わったら最初に送る'
+  return line.value?.held && !mustWait(thread) ? '送る' : '今の作業を止めて、すぐ送る'
+})
+const heading = computed(() => {
+  if (line.value?.held) return '保留中の指示(自動では送りません)'
+  return elsewhere.value ? '別のマシンでの実行が終わったら送る指示' : '実行が終わったら送る指示'
+})
 
 /** A message's words, or how many files it is when it has none. */
 function wordsOf({ draft }: WaitingMessage): string {
@@ -56,7 +62,7 @@ function writeAgain(id: number) {
 <template>
   <div v-if="line" class="mb-1.5 text-2xs" data-test-id="thread-waiting">
     <div class="px-1 pb-0.5 text-muted">
-      {{ line.held ? '保留中の指示(自動では送りません)' : '実行が終わったら送る指示' }}
+      {{ heading }}
     </div>
     <ul class="flex max-h-28 flex-col gap-0.5 overflow-auto">
       <li

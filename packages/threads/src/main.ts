@@ -7,6 +7,7 @@ import { createBrowsers } from '#threads/browser/browsers'
 import { agentBrowserPath } from '#threads/browser/install'
 import { createWSL } from '#threads/clis/wsl'
 import { COMPANION_BUILD, createCompanion } from '#threads/companion'
+import { APP_GONE_MS } from '#threads/protocol/locks'
 import { agyRunner } from '#threads/runners/agy'
 import { claudeRunner } from '#threads/runners/claude'
 import { codexRunner } from '#threads/runners/codex'
@@ -84,7 +85,8 @@ const served =
         editorOrigin: new URL(editorURL).origin,
         dataRoot,
         root: workRoot,
-        awayMs: remote ? REMOTE_AWAY_MS : undefined
+        // As long as the run itself waits for the app, which may be reloading.
+        awayMs: remote ? REMOTE_AWAY_MS : APP_GONE_MS
       })
     : null
 await preparePlugin(dataRoot)

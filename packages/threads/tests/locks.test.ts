@@ -4,6 +4,7 @@ import { AppClosedError } from '#threads/protocol/errors'
 import { RUNNER_LOST } from '#threads/protocol/locks'
 import type { ThreadNotification } from '#threads/protocol/schema'
 import { scriptedRunner, type Script } from '#threads/runners/scripted'
+import { openStore } from '#threads/store/db'
 import {
   createThreadService,
   type DocumentChannel,
@@ -272,6 +273,56 @@ describe('a run whose tab goes away (03 §2.1)', () => {
     expect(app.threads.get(ID)?.runner).toBeUndefined()
     expect(app.threads.get(ID)?.state).toBe('error')
     expect(app.threads.get(ID)?.stateReason).toBe(RUNNER_LOST)
+  })
+})
+
+describe('a run whose Companion stopped with it, as the app closes or updates', () => {
+  const long: Script = () => [{ say: 'one two three four five six seven eight nine ten' }]
+
+  /** A run left at work by a Companion that is gone, its lock in the thread, its note in `store`. */
+  async function leftBehind() {
+    const app = fakeApp()
+    const store = openStore(':memory:')
+    const dead = Promise.withResolvers<DocumentChannel>()
+    let tab: DocumentChannel | null = app.channel
+    const a = machine(app, A, long, {
+      store,
+      channel: () => tab,
+      awaitChannel: () => dead.promise
+    })
+    await start(a.service)
+    await until(() => !!app.threads.get(ID)?.runner && !!app.lines.get(ID)?.length)
+    tab = null
+    return { app, store }
+  }
+
+  test('lets its lock go as soon as the next one has the document, for the thread to go on', async () => {
+    const { app, store } = await leftBehind()
+    // The app opened again: another page, and a Companion that remembers only what is on disk.
+    const reopened = { peer: 'pa-again', user: 'sskyt' }
+    const next = machine(app, reopened, () => [{ say: 'going on' }], { store })
+    expect(send(next.service, 'sskyt', 'go on')).rejects.toMatchObject({ code: -32006 })
+    await next.service.tabReturned(DOC)
+    expect(app.threads.get(ID)?.runner).toBeUndefined()
+    expect(app.threads.get(ID)?.stateReason).toBe(RUNNER_LOST)
+    expect(store.unsettled.list()).toEqual([])
+    await send(next.service, 'sskyt', 'go on')
+    await until(() => ended(next.notifications) && app.threads.get(ID)?.state === 'complete')
+    expect(store.unsettled.list()).toEqual([])
+  })
+
+  test('leaves the lock another machine took since, and what a run that ended wrote', async () => {
+    const { app, store } = await leftBehind()
+    const record = app.threads.get(ID)
+    if (!record) throw new Error('no record')
+    const { runner: _gone, ...rest } = record
+    const taken = { ...B, run: 'r_99999999', since: '2026-12-31T00:00:00.000Z' }
+    app.threads.set(ID, { ...rest, runner: taken })
+    const wrote = app.lines.get(ID)?.length
+    await machine(app, A, long, { store }).service.tabReturned(DOC)
+    expect(app.threads.get(ID)?.runner).toEqual(taken)
+    expect(app.lines.get(ID)?.length).toBe(wrote)
+    expect(store.unsettled.list()).toEqual([])
   })
 })
 

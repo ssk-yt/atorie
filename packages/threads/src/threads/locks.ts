@@ -11,6 +11,7 @@ import {
   peerSilenceResultSchema,
   type ThreadsTakeoverParams
 } from '#threads/protocol/takeover/schema'
+import type { ThreadsStore } from '#threads/store/db'
 import * as v from 'valibot'
 
 import { sleep } from '@open-pencil/std/timing'
@@ -24,9 +25,23 @@ import type { Records } from './records'
 export type Peer = { peer: string; user: string; account?: string }
 
 /** A run that stopped while no tab could write, and its person's message if it was not shared. */
-type StaleRun = { threadId: string; runId: string; person: TranscriptLine | null }
+type StaleRun = {
+  threadId: string
+  runId: string
+  person: TranscriptLine | null
+  /** An earlier Companion's on this machine, which stopped with the run going. */
+  earlier?: true
+}
 
 const loadedSchema = v.object({ lines: v.array(transcriptLineSchema) })
+
+const lockedDataSchema = v.object({ runner: v.object({ peer: v.string(), user: v.string() }) })
+
+/** Who holds the lock, as a write refused for it says (`-32006`), or null when no one does. */
+export function holderIn(refused: RPCError): Peer | null {
+  const held = v.safeParse(lockedDataSchema, refused.data)
+  return held.success ? held.output.runner : null
+}
 
 function refuse(reason: TakeoverRefusal, message: string): never {
   throw new RPCError(RPC_ERROR.takeoverRefused, message, { reason })
@@ -52,10 +67,17 @@ export function createLocks(options: {
   stopRun(threadId: string): void
   takeoverAfterMs: number
   lockSettleMs: number
+  /** Where the runs an earlier Companion left are kept, and this one's until they are settled. */
+  unsettled?: ThreadsStore['unsettled']
 }) {
   const { readThread, patch, setState } = options.records
   /** Runs that stopped with no tab to clear their lock, by document. */
   const stale = new Map<string, StaleRun[]>()
+  for (const { documentId, threadId, runId } of options.unsettled?.list() ?? [])
+    stale.set(documentId, [
+      ...(stale.get(documentId) ?? []),
+      { threadId, runId, person: null, earlier: true }
+    ])
 
   /** No one holds it, or this machine does. */
   const mine = (runner: ThreadRunner | undefined) => !runner || options.ownsPeer(runner.peer)
@@ -109,6 +131,7 @@ export function createLocks(options: {
       stale.set(documentId, runs)
       return
     }
+    options.unsettled?.settled(turn.runId)
     void yieldRun(warm, turn).catch((error: unknown) =>
       log(threadId, `could not drop what the run wrote unseen: ${String(error)}`)
     )
@@ -191,8 +214,11 @@ export function createLocks(options: {
       if (!runs) return
       stale.delete(documentId)
       for (const run of runs) {
-        if (running(run.threadId)) continue
         const { threadId, runId } = run
+        if (running(threadId)) {
+          options.unsettled?.settled(runId)
+          continue
+        }
         const record = await readThread(channel, documentId, threadId).catch(() => null)
         if (!record) continue
         if (record.runner?.run === runId) {
@@ -206,9 +232,13 @@ export function createLocks(options: {
             clear: ['runner'],
             run: runId
           })
+          options.unsettled?.settled(runId)
           continue
         }
         const taken = record.takenOver?.run === runId ? record.takenOver : undefined
+        options.unsettled?.settled(runId)
+        // It ended, and only the note of it was left: what it wrote stays.
+        if (run.earlier && !taken) continue
         await channel.request('data.lines.lost', {
           documentId,
           threadId,

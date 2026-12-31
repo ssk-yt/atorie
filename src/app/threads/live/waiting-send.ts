@@ -1,10 +1,11 @@
 import { useIntervalFn } from '@vueuse/core'
 
 import { errorMessage } from '@open-pencil/std/errors'
+import { RUNNER_LOST } from '@open-pencil/threads/protocol'
 
 import type { EditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
-import { refuseAsLocked, send } from '@/app/threads/mock/rewind'
+import { send } from '@/app/threads/mock/rewind'
 import { mockUI, type MockLayerRef, type MockThread } from '@/app/threads/mock/store'
 
 import { threadsDocumentStore } from './documents'
@@ -70,6 +71,15 @@ export function mustWait(thread: MockThread): boolean {
   )
 }
 
+/** Whether another machine runs the thread: what waits goes once that run ends, never sooner. */
+export function runsElsewhere(thread: MockThread): boolean {
+  return (
+    !!thread.runner &&
+    !thread.runner.mine &&
+    (thread.state === 'active' || thread.state === 'awaitingInput')
+  )
+}
+
 /** Whether the thread's last message from here is still on its way to a run. */
 function onItsWay(threadId: string): boolean {
   if (takeBacks.has(threadId)) return true
@@ -110,13 +120,13 @@ function putBack(threadId: string, message: WaitingMessage, error: unknown): voi
   const { author, draft, layers } = message
   addWaiting(threadId, { author, draft, layers }, 0)
   const source = sources.get(threadId)
-  if (refusedAsBusy(error)) {
+  // It runs after all, here or on another machine that took it first: still in line.
+  if (refusedAsBusy(error) || refusedAsLocked(error)) {
     if (source) source.notBefore = Date.now() + BUSY_MS
     return
   }
   holdWaiting(threadId)
-  if (refusedAsLocked(error)) refuseAsLocked(threadId)
-  else toast.error(`待っていた指示を送れませんでした: ${errorMessage(error)}`)
+  toast.error(`待っていた指示を送れませんでした: ${errorMessage(error)}`)
 }
 
 function sendFirst(threadId: string, source: Source, id: number): void {
@@ -162,7 +172,9 @@ function lookAt(threadId: string, source: Source): void {
   }
   source.rested += 1
   if (source.rested < RESTING_LOOKS) return
-  const failed = documentId && openedThreadsRoom(documentId)?.thread(threadId)?.state === 'error'
+  const record = documentId ? openedThreadsRoom(documentId)?.thread(threadId) : null
+  // One cut off as its machine went away did not fail: what waits goes on with it.
+  const failed = record?.state === 'error' && record.stateReason !== RUNNER_LOST
   // A run that failed, as at a usage limit, would fail each message after it too.
   if (failed && !first.now) holdWaiting(threadId)
   else sendFirst(threadId, source, first.id)
@@ -194,7 +206,8 @@ export function sendOrWait(
   thread: MockThread,
   message: { author: string; layers: MockLayerRef[]; now?: boolean }
 ): void {
-  const { author, layers, now = false } = message
+  const { author, layers } = message
+  const now = !!message.now && !runsElsewhere(thread)
   const draft = mockUI.drafts.get(thread.id)
   if (!draft || (!draft.text.trim() && draft.attachments.length === 0)) return
   if (mustWait(thread)) {
@@ -215,8 +228,8 @@ export function sendOrWait(
   if (waitingLines.has(thread.id)) follow(store, thread)
   send(thread, author, layers, {
     refused(error) {
-      // The Companion still runs the thread, which this page had not heard: it waits after all.
-      if (!refusedAsBusy(error)) return false
+      // It runs, here or on another machine, which this page had not heard: it waits after all.
+      if (!refusedAsBusy(error) && !refusedAsLocked(error)) return false
       addWaiting(thread.id, { author, draft, layers }, 0)
       follow(store, thread)
       return true
@@ -224,12 +237,16 @@ export function sendOrWait(
   })
 }
 
-/** Sends a message in line at once, before the others, stopping the run going now. */
+/**
+ * Sends a message in line at once, before the others, stopping the run going now; another
+ * machine's is not stopped, and the message goes first once it ends.
+ */
 export function sendWaitingNow(store: EditorStore, thread: MockThread, id: number): void {
   const message = takeWaiting(thread.id, id)
   if (!message) return
   const { author, draft, layers } = message
-  addAtOnce(thread.id, { author, draft, layers })
+  if (runsElsewhere(thread)) addWaiting(thread.id, { author, draft, layers }, 0)
+  else addAtOnce(thread.id, { author, draft, layers })
   releaseWaiting(thread.id)
   follow(store, thread)
 }

@@ -215,7 +215,8 @@ function sendAfterTakeover() {
 }
 
 /** Sent now, a message waits in line behind the run (`waiting-send.ts`). */
-const waits = computed(() => threadsLive && !locked && mustWait(thread))
+const waits = computed(() => threadsLive && mustWait(thread))
+const SEND_WAITING_ELSEWHERE = '別のマシンでの実行が終わったら送る'
 const SEND_WAITING = `実行が終わったら送る(${detectPlatform() === 'mac' ? '⌘' : 'Ctrl'}+Enter で今の作業を止めてすぐ送る)`
 
 /** `now`: a run going is stopped for it, rather than waited for. */
@@ -223,7 +224,7 @@ function submit(now = false) {
   if (!text.value.trim() && !draft.value.attachments.length) return
   // The message stays in the composer until it can go.
   if (blocked.value) return
-  if (locked) {
+  if (locked && !threadsLive) {
     // Nothing is lost: the message stays in the composer, to send once the run ends.
     refuseAsLocked(thread.id)
     return
@@ -610,7 +611,9 @@ function shortCount(n: number) {
       ></Tip>
       <!-- Send -->
       <!-- Dimmed when this machine cannot run it now; the hover says why (03 §2.1) -->
-      <Tip v-else :label="blocked ?? (waits ? SEND_WAITING : '送信')"
+      <Tip
+        v-else
+        :label="blocked ?? (waits ? (locked ? SEND_WAITING_ELSEWHERE : SEND_WAITING) : '送信')"
         ><button
           aria-label="送信"
           type="button"

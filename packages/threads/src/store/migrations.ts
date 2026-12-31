@@ -90,5 +90,14 @@ export const MIGRATIONS: readonly string[] = [
     FROM sessions;
   DROP TABLE sessions;
   ALTER TABLE sessions_2 RENAME TO sessions;
+  `,
+  // 3: the runs whose end is not in their threads yet, for the next start to settle.
+  `
+  CREATE TABLE unsettled_runs (
+    run_id      TEXT PRIMARY KEY,
+    thread_id   TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    started_at  TEXT NOT NULL
+  );
   `
 ]

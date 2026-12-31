@@ -13,6 +13,7 @@ import { MIGRATIONS } from './migrations'
 const EVENTS_PER_DOCUMENT = 10_000
 const EVENTS_DAYS = 7
 const PERMISSIONS_DAYS = 30
+const UNSETTLED_DAYS = 90
 const INBOX_READ_DAYS = 30
 const INBOX_UNREAD_DAYS = 90
 
@@ -29,6 +30,11 @@ const seqRowSchema = v.object({ seq: v.number() })
 const eventRowSchema = v.object({ seq: v.number(), method: v.string(), params: v.string() })
 const valueRowSchema = v.object({ value: v.string() })
 const toolRowSchema = v.object({ tool_name: v.string() })
+const runRowSchema = v.object({
+  run_id: v.string(),
+  thread_id: v.string(),
+  document_id: v.string()
+})
 const versionRowSchema = v.object({ user_version: v.number() })
 
 const ago = (days: number, now: number) => new Date(now - days * DAY_MS).toISOString()
@@ -153,6 +159,29 @@ export function openStore(path: string) {
       }
     },
 
+    /**
+     * The runs that hold their threads' locks, until the threads say they ended: those of a
+     * Companion that stopped with the app are still here when the next one starts.
+     */
+    unsettled: {
+      add(run: { runId: string; threadId: string; documentId: string }) {
+        db.query(
+          'INSERT OR REPLACE INTO unsettled_runs (run_id, thread_id, document_id, started_at) VALUES (?, ?, ?, ?)'
+        ).run(run.runId, run.threadId, run.documentId, now())
+      },
+      settled(runId: string) {
+        db.query('DELETE FROM unsettled_runs WHERE run_id = ?').run(runId)
+      },
+      list() {
+        const found = db.query('SELECT run_id, thread_id, document_id FROM unsettled_runs').all()
+        return rows(runRowSchema, found).map((row) => ({
+          runId: row.run_id,
+          threadId: row.thread_id,
+          documentId: row.document_id
+        }))
+      }
+    },
+
     events: {
       add(
         documentId: string,
@@ -197,6 +226,7 @@ export function openStore(path: string) {
                SELECT seq, ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY seq DESC) AS n FROM events
              ) WHERE n > ?)`
         ).run(EVENTS_PER_DOCUMENT)
+        db.query('DELETE FROM unsettled_runs WHERE started_at < ?').run(ago(UNSETTLED_DAYS, at))
         db.query('DELETE FROM permissions WHERE requested_at < ?').run(ago(PERMISSIONS_DAYS, at))
         db.query('DELETE FROM local_inbox WHERE read_at IS NOT NULL AND created_at < ?').run(
           ago(INBOX_READ_DAYS, at)

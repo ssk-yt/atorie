@@ -16,14 +16,13 @@ import {
 import { runSettingsOf } from '#threads/protocol/settings'
 import type { ThreadsTakeoverParams } from '#threads/protocol/takeover/schema'
 import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
-import * as v from 'valibot'
 
 import { composeMessage } from './attachments'
 import { createCompaction } from './compaction'
 import { startedPatch } from './context'
 import { keep, rateLimitParams } from './events'
 import { newRunId } from './ids'
-import { createLocks, type Peer } from './locks'
+import { createLocks, holderIn, type Peer } from './locks'
 import { createModels } from './models'
 import { permissionRequests, rememberedTools, type PermissionAnswer } from './permissions'
 import { createProcessIO, log, type Turn, type Warm } from './process-io'
@@ -53,8 +52,6 @@ type ActiveRun = {
   stopped: boolean
   cancel(): void
 }
-
-const lockedDataSchema = v.object({ runner: v.object({ peer: v.string(), user: v.string() }) })
 
 /**
  * Threads on this machine (03 §2.4): starts a run for a message when the scheduler lets it,
@@ -97,7 +94,8 @@ export function createThreadService(options: ThreadServiceOptions) {
       void runs.get(threadId)?.handle?.interrupt()
     },
     takeoverAfterMs: options.takeoverAfterMs ?? TAKEOVER_AFTER_MS,
-    lockSettleMs: options.lockSettleMs ?? LOCK_SETTLE_MS
+    lockSettleMs: options.lockSettleMs ?? LOCK_SETTLE_MS,
+    unsettled: store?.unsettled
   })
 
   /** A usage limit changed: the panel shows it, and a spent one holds new runs (02 §2.2). */
@@ -174,6 +172,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     const preface = restorePreface(restoresAnswered(restored))
     const prompt = preface ? `${preface}\n\n${composed.prompt}` : composed.prompt
     const started = startedPatch(at, settings, { runId, who: how.who, ...warm })
+    // Noted before the lock is written, so no lock is left that the next start does not know.
+    store?.unsettled.add({ runId, threadId: record.id, documentId })
     await patch(channel, documentId, record.id, started)
     await setState(channel, documentId, record.id, 'active', undefined, { run: runId })
     if (fallbackFrom) await noteFallback(warm, runId, fallbackFrom)
@@ -279,10 +279,10 @@ export function createThreadService(options: ThreadServiceOptions) {
         clear: ['runner', 'endState'],
         run: runId
       })
+      store?.unsettled.settled(runId)
     } catch (error) {
       if (error instanceof RPCError && error.code === RPC_ERROR.locked) {
-        const held = v.safeParse(lockedDataSchema, error.data)
-        yieldTo(held.success ? held.output.runner : null)
+        yieldTo(holderIn(error))
         return
       }
       // No tab came back to write the end: settled when one does, as for a run stopped meanwhile.
@@ -300,10 +300,9 @@ export function createThreadService(options: ThreadServiceOptions) {
       // Taken while it waited: nothing of the thread is this run's to write.
       runs.delete(threadId)
       scheduler.release(threadId)
-      const held = v.safeParse(lockedDataSchema, error.data)
       broadcast({
         method: 'thread.lockLost',
-        params: { documentId, threadId, runId, by: held.success ? held.output.runner : null }
+        params: { documentId, threadId, runId, by: holderIn(error) }
       })
       const warm = warms.get(threadId)
       if (warm) scheduleGrace(warm)

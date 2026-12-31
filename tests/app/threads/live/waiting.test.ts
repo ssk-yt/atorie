@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 
+import { createEditorStore } from '@/app/editor/session/create'
 import {
   addWaiting,
   holdWaiting,
@@ -9,6 +10,8 @@ import {
   takeWaiting,
   waitingLines
 } from '@/app/threads/live/waiting'
+import { mustWait, sendOrWait, sendWaitingNow } from '@/app/threads/live/waiting-send'
+import { mockUI, newThread } from '@/app/threads/mock/store'
 
 const THREAD = 't_0123456789abcdef'
 const message = (text: string, now = false) => ({
@@ -68,4 +71,26 @@ describe('messages waiting behind a run (05 §5.6)', () => {
     restoreWaiting(THREAD)
     expect(waitingLines.has(THREAD)).toBe(false)
   })
+})
+
+test('a message to a thread another machine runs waits in line, and never stops that run', () => {
+  const editor = createEditorStore()
+  const thread = newThread(null, null)
+  thread.state = 'active'
+  thread.runner = { user: 'mika', mine: false }
+  const line = () => waitingLines.get(thread.id)?.messages ?? []
+  const write = (text: string, now: boolean) => {
+    mockUI.drafts.set(thread.id, message(text).draft)
+    sendOrWait(editor, thread, { author: 'you', layers: [], now })
+  }
+  expect(mustWait(thread)).toBe(true)
+  write('go on', false)
+  write('hurry', true)
+  expect(mockUI.drafts.has(thread.id)).toBe(false)
+  expect(line().map(({ draft }) => draft.text)).toEqual(['go on', 'hurry'])
+  sendWaitingNow(editor, thread, line()[1].id)
+  expect(line().map(({ draft }) => draft.text)).toEqual(['hurry', 'go on'])
+  expect(line().some(({ now }) => now)).toBe(false)
+  for (const { id } of line()) takeWaiting(thread.id, id)
+  editor.dispose()
 })
