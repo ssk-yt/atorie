@@ -8,6 +8,7 @@ import { toast } from '@/app/shell/ui'
 import { send } from '@/app/threads/mock/rewind'
 import { mockUI, type MockLayerRef, type MockThread } from '@/app/threads/mock/store'
 
+import { lastRunOnItsWay, waitForDesign, type ArrivalWait } from './design-arrival'
 import { threadsDocumentStore } from './documents'
 import { threadsDocumentId } from './identity'
 import { PEER_ID } from './peer'
@@ -50,6 +51,10 @@ interface Source {
   rested: number
   notBefore: number
   stopping?: { runId: string | null; at: number }
+  /** The run last seen on another machine, whose changes come here apart from its end. */
+  elsewhere?: string | null
+  /** The wait for those changes, once the thread rests. */
+  arrival?: ArrivalWait
 }
 const sources = new Map<string, Source>()
 const looking = useIntervalFn(look, LOOK_MS, { immediate: false })
@@ -129,11 +134,47 @@ function putBack(threadId: string, message: WaitingMessage, error: unknown): voi
   toast.error(`待っていた指示を送れませんでした: ${errorMessage(error)}`)
 }
 
+/** Forgets a source with nothing left to do, and what it waited for. */
+function unfollow(threadId: string): void {
+  sources.get(threadId)?.arrival?.stop()
+  sources.delete(threadId)
+}
+
+/** Notes the run another machine has the thread with now, if one does. */
+function noteElsewhere(source: Source, documentId: string | null, threadId: string): void {
+  const runner = documentId ? openedThreadsRoom(documentId)?.thread(threadId)?.runner : null
+  if (!runner) return
+  source.elsewhere = runner.peer === PEER_ID ? null : (runner.run ?? null)
+  source.arrival?.stop()
+  source.arrival = undefined
+}
+
+/** Whether the line waits on for what a run elsewhere changed; one that takes too long is held. */
+function waitsForDesign(source: Source, documentId: string | null, threadId: string): boolean {
+  const room = documentId ? openedThreadsRoom(documentId) : undefined
+  const line = waitingLines.get(threadId)
+  if (!room || !line) return false
+  source.arrival ??= waitForDesign(source.store, room, threadId, source.elsewhere ?? null)
+  const behind = !source.arrival.arrived()
+  line.behind = behind
+  if (!behind || !source.arrival.overdue()) return behind
+  // The person knows now: what they send next goes without it.
+  source.arrival.waive()
+  holdWaiting(threadId)
+  toast.warning(
+    '別のマシンでの変更がまだ届かないため、指示を保留しました。届いた分だけで進めるときは、待っている指示の「送る」を押してください'
+  )
+  return true
+}
+
 function sendFirst(threadId: string, source: Source, id: number): void {
   const message = takeWaiting(threadId, id)
   if (!message) return
   source.rested = 0
   source.stopping = undefined
+  source.elsewhere = null
+  source.arrival?.stop()
+  source.arrival = undefined
   send(source.thread, message.author, message.layers, {
     draft: message.draft,
     store: source.store,
@@ -152,14 +193,15 @@ function lookAt(threadId: string, source: Source): void {
   // Nothing waits any more, or no tab has the document: the line shows, held, where it opens next.
   if (!line || !first || (documentId && !threadsDocumentStore(documentId))) {
     holdWaiting(threadId)
-    sources.delete(threadId)
+    unfollow(threadId)
     return
   }
   // Until something is sent there again.
   if (line.held) {
-    sources.delete(threadId)
+    unfollow(threadId)
     return
   }
+  noteElsewhere(source, documentId, threadId)
   if (Date.now() < source.notBefore) return
   if (!atRest(documentId, threadId)) {
     source.rested = 0
@@ -177,7 +219,7 @@ function lookAt(threadId: string, source: Source): void {
   const failed = record?.state === 'error' && record.stateReason !== RUNNER_LOST
   // A run that failed, as at a usage limit, would fail each message after it too.
   if (failed && !first.now) holdWaiting(threadId)
-  else sendFirst(threadId, source, first.id)
+  else if (!waitsForDesign(source, documentId, threadId)) sendFirst(threadId, source, first.id)
 }
 
 function look(): void {
@@ -207,10 +249,13 @@ export function sendOrWait(
   message: { author: string; layers: MockLayerRef[]; now?: boolean }
 ): void {
   const { author, layers } = message
-  const now = !!message.now && !runsElsewhere(thread)
+  const documentId = threadsDocumentId(store)
+  const room = documentId ? openedThreadsRoom(documentId) : undefined
+  const behind = !!room && lastRunOnItsWay(store, room, thread.id)
+  const now = !!message.now && !runsElsewhere(thread) && !behind
   const draft = mockUI.drafts.get(thread.id)
   if (!draft || (!draft.text.trim() && draft.attachments.length === 0)) return
-  if (mustWait(thread)) {
+  if (mustWait(thread) || behind) {
     mockUI.drafts.delete(thread.id)
     if (now) addAtOnce(thread.id, { author, draft, layers })
     // Written after a stop, it goes before what the stop held, and lets the rest follow.
@@ -239,14 +284,17 @@ export function sendOrWait(
 
 /**
  * Sends a message in line at once, before the others, stopping the run going now; another
- * machine's is not stopped, and the message goes first once it ends.
+ * machine's is not stopped, and the message goes first once it ends. One that waits for that run's
+ * changes goes without them.
  */
 export function sendWaitingNow(store: EditorStore, thread: MockThread, id: number): void {
   const message = takeWaiting(thread.id, id)
   if (!message) return
   const { author, draft, layers } = message
-  if (runsElsewhere(thread)) addWaiting(thread.id, { author, draft, layers }, 0)
+  const arrival = sources.get(thread.id)?.arrival
+  if (runsElsewhere(thread) || arrival) addWaiting(thread.id, { author, draft, layers }, 0)
   else addAtOnce(thread.id, { author, draft, layers })
+  arrival?.waive()
   releaseWaiting(thread.id)
   follow(store, thread)
 }

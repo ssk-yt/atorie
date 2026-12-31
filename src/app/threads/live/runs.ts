@@ -16,6 +16,7 @@ import { APP_DATABASE_NAMES, connectAppDatabase, defineAppDatabase } from '@/app
 import { MOCK_THREADS } from '@/app/threads/mock/store'
 
 import { followLayerChanges, noteAgentChange } from './changed'
+import { designMark } from './design-arrival'
 import type { ThreadsRoom } from './room'
 
 interface ThreadRunDatabase extends DBSchema {
@@ -132,6 +133,8 @@ export async function endRun(
     endedAt: new Date().toISOString(),
     result: ended.result,
     changes: { count: runChangeCount(changes), steps: changes.stepCount, keptBy: ended.keptBy },
+    // Read this late, it counts the last edits too, which reach the room a moment after they are made.
+    design: log.store ? designMark(log.store) : undefined,
     outbound: [...log.outbound],
     threadBefore: log.threadBefore
   })

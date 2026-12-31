@@ -269,6 +269,11 @@ export const runRecordSchema = v.object({
     /** The peer whose machine keeps them. */
     keptBy: shortText(128)
   }),
+  /**
+   * In Cloud, how far the design's room must have come to hold what it changed: that many edits by
+   * that client. The threads' room may tell of the run's end first.
+   */
+  design: v.optional(v.object({ room: shortText(200), client: shortText(32), edits: v.number() })),
   /** Tools it called that reach outside the thread; a run with any cannot be taken back. */
   outbound: v.array(shortText(64)),
   /** The thread's title and summary as the run found them, which taking it back restores. */

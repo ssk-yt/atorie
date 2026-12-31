@@ -39,10 +39,12 @@ watch(
 const elsewhere = computed(() => runsElsewhere(thread))
 const sendLabel = computed(() => {
   if (elsewhere.value) return '実行が終わったら最初に送る'
+  if (line.value?.behind) return '届くのを待たずに送る'
   return line.value?.held && !mustWait(thread) ? '送る' : '今の作業を止めて、すぐ送る'
 })
 const heading = computed(() => {
   if (line.value?.held) return '保留中の指示(自動では送りません)'
+  if (line.value?.behind) return '別のマシンでの変更が届いたら送る指示'
   return elsewhere.value ? '別のマシンでの実行が終わったら送る指示' : '実行が終わったら送る指示'
 })
 

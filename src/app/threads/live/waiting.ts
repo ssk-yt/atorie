@@ -31,6 +31,8 @@ export interface WaitingLine {
   messages: WaitingMessage[]
   /** Nothing goes on its own: the run was stopped or failed, or the page was loaded again. */
   held: boolean
+  /** The run ended on another machine, and what it changed is still on its way here. */
+  behind?: boolean
 }
 
 export const waitingLines = reactive(new Map<string, WaitingLine>())
@@ -129,6 +131,7 @@ export function holdWaiting(threadId: string): void {
   const line = waitingLines.get(threadId)
   if (!line) return
   line.held = true
+  line.behind = false
   for (const message of line.messages) message.now = message.atOnce = false
 }
 

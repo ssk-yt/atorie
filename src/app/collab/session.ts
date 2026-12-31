@@ -4,6 +4,7 @@ import { IndexeddbPersistence } from 'y-indexeddb'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
+import { RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
 import {
   bindCollabGraphEvents,
   bindDocumentSync,
@@ -68,6 +69,11 @@ export interface RoomSession {
   roomHasDocument(): boolean
   /** Follow peers answering this tab's state with theirs; returns the unsubscribe. */
   onSynced(handler: (peerId: string) => void): () => void
+  /**
+   * Asks the room's server for what this tab lacks, and calls `answered` once it has it, on this
+   * connection or the next; returns how to stop waiting.
+   */
+  askServer(answered: () => void): () => void
   /** Follow peers leaving the room, the relay included; returns the unsubscribe. */
   onPeerLeave(handler: (peerId: string) => void): () => void
   /** Follow the server saying the document's version history changed; returns the unsubscribe. */
@@ -351,6 +357,15 @@ export function openRoomSession({
     },
     roomHasDocument: () => readRoot(meta) !== undefined,
     onSynced: (handler) => connection.onSynced(handler),
+    askServer(answered) {
+      const stop = connection.onSynced((peerId) => {
+        if (peerId !== RELAY_SERVER_PEER) return
+        stop()
+        answered()
+      })
+      connection.sendSyncStep1(Y.encodeStateVector(ydoc), RELAY_SERVER_PEER)
+      return stop
+    },
     onPeerLeave: (handler) => connection.onPeerLeave(handler),
     onVersionsChanged: (handler) => connection.onVersionsChanged(handler),
     onCommentsChanged: (handler) => connection.onCommentsChanged(handler),
