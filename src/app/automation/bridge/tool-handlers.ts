@@ -20,6 +20,7 @@ import { listenToThreadDrafts, settleThreadDraft } from '@/app/automation/thread
 import { prepareCodeLayerCall, withCodeLayerNotes } from '@/app/code-layers/tools'
 import { holdAgentEdit, playAgentEdit } from '@/app/editor/edit-playback'
 import { withAgentGeoEdits } from '@/app/editor/geo-replay'
+import { withOpenIsland } from '@/app/editor/isles/tools'
 import { useLibraryService } from '@/app/libraries'
 import { moveThreadChatPage } from '@/app/threads/live/documents'
 import { noteThreadToolCall } from '@/app/threads/live/runs'
@@ -142,7 +143,8 @@ export function createAutomationToolHandler(makeFigma: FigmaFactory) {
     // `switch_page` moves a thread's agent, its later calls and its window, to that page (fork).
     if (session?.chat && figma.currentPageId !== target.pageId)
       moveThreadChatPage(session.chat, figma.currentPageId)
-    return { result: withCodeLayerNotes(result, prepared.notes), edited: def.mutates }
+    const noted = withCodeLayerNotes(result, prepared.notes)
+    return { result: withOpenIsland(store, target.pageId, toolName, noted), edited: def.mutates }
   }
 }
 

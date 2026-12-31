@@ -1,0 +1,15 @@
+---
+name: islands
+description: How to sort a page into islands - one section per screen or part, with the lines between them. Use when the person asks to split, group, or tidy a page by screen, or mentions islands (島).
+---
+
+# Sorting a page into islands
+
+An island is a top-level section of the page. A person can open one at a time and work on it alone, then step back to a map of all of them. You reach every layer whichever island it is in.
+
+- Read first: `list_islands` gives the islands, their links, and the layers in none. Look at a screen (`export_image`) when its name does not say what it is.
+- Decide the islands before you make them, one for each thing a person would sit down to work on: a screen, a column of a screen, or a set of shared parts. Keep a part's variations and the pieces only it uses in its island. An island for a single button is too small; put it with what it belongs to.
+- A screen made of several islands' parts is an island too (for example 全体レイアウト). Link it to the islands holding its parts, with a short label if it helps. Do not link islands only because one comes after the other.
+- Make them all in one `edit_islands` call, so the person can undo it in one step: `create` with `layer_ids` for each, then `link`, then `arrange` with `tree`. Use `layout: pack` when an island's layers come from different places on the page.
+- Name islands in the language of the document. Leave the layers themselves as they are: no renaming, restyling, or deleting unless asked.
+- Finish by saying which islands you made and which layers you left out, and why.

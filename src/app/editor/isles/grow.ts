@@ -1,10 +1,7 @@
-import { ISLE_PADDING, islesOf } from '@open-pencil/core'
+import { ISLE_PADDING, islesOf, makeRoom } from '@open-pencil/core'
 import { computeBounds } from '@open-pencil/scene-graph/geometry'
 
 import type { EditorStore } from '@/app/editor/session'
-
-/** Room an isle that grew leaves to its neighbours. */
-const NEIGHBOUR_GAP = 160
 
 type Place = { id: string; x: number; y: number; width?: number; height?: number }
 
@@ -15,10 +12,11 @@ type Place = { id: string; x: number; y: number; width?: number; height?: number
 export function growIsle(store: EditorStore, isleId: string) {
   const { graph } = store
   const isle = graph.getNode(isleId)
-  const children = graph.getChildren(isleId).filter((node) => node.visible)
-  if (!isle || children.length === 0) return
+  const children = graph.getChildren(isleId)
+  const shown = children.filter((node) => node.visible)
+  if (!isle || shown.length === 0) return
   const over = (value: number) => Math.max(0, Math.round(value))
-  const held = computeBounds(children)
+  const held = computeBounds(shown)
   const left = over(ISLE_PADDING - held.x)
   const top = over(ISLE_PADDING - held.y)
   const right = over(held.x + held.width + ISLE_PADDING - isle.width)
@@ -35,22 +33,10 @@ export function growIsle(store: EditorStore, isleId: string) {
     { id: isleId, ...grown },
     ...children.map((n) => ({ id: n.id, x: n.x + left, y: n.y + top }))
   ]
-  for (const { id } of islesOf(graph, store.state.currentPageId)) {
-    const other = graph.getNode(id)
-    if (!other || id === isleId) continue
-    const pushRight = grown.x + grown.width + NEIGHBOUR_GAP - other.x
-    const pushLeft = other.x + other.width + NEIGHBOUR_GAP - grown.x
-    const pushDown = grown.y + grown.height + NEIGHBOUR_GAP - other.y
-    const pushUp = other.y + other.height + NEIGHBOUR_GAP - grown.y
-    const least = Math.min(pushRight, pushLeft, pushDown, pushUp)
-    if (least <= 0) continue
-    const to = { id, x: other.x, y: other.y }
-    if (least === pushRight) to.x += least
-    else if (least === pushLeft) to.x -= least
-    else if (least === pushDown) to.y += least
-    else to.y -= least
-    after.push(to)
-  }
+  const boxes = islesOf(graph, store.state.currentPageId).map(({ id, bounds }) =>
+    id === isleId ? { id, ...grown } : { id, ...bounds }
+  )
+  for (const { id, x, y } of makeRoom(boxes, isleId)) after.push({ id, x, y })
   const before = after.flatMap(({ id }): Place[] => {
     const node = graph.getNode(id)
     if (!node) return []

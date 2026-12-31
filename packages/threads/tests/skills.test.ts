@@ -12,6 +12,7 @@ describe('bundled skills', () => {
       'atorie/create-logo',
       'atorie/delegate',
       'atorie/geometric-logo',
+      'atorie/islands',
       'atorie/review',
       'atorie/silhouette-logo'
     ])

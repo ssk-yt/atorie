@@ -46,6 +46,7 @@ import {
   geoSVG,
   geoTrace
 } from '#core/tools/geo-logo'
+import { editIslands, listIslands } from '#core/tools/islands'
 import {
   setBlend,
   setConstraints,
@@ -146,6 +147,8 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   getCodeLayer,
   setCodeLayerParams,
   captureCodeLayer,
+  listIslands,
+  editIslands,
   getStatuses,
   setStatus,
   getFontStatus,

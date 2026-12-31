@@ -8,6 +8,7 @@ import commentTriage from './skills/comment-triage/SKILL.md' with { type: 'text'
 import createLogo from './skills/create-logo/SKILL.md' with { type: 'text' }
 import delegate from './skills/delegate/SKILL.md' with { type: 'text' }
 import geometricLogo from './skills/geometric-logo/SKILL.md' with { type: 'text' }
+import islands from './skills/islands/SKILL.md' with { type: 'text' }
 import review from './skills/review/SKILL.md' with { type: 'text' }
 import silhouetteLogo from './skills/silhouette-logo/SKILL.md' with { type: 'text' }
 
@@ -26,6 +27,7 @@ export const PLUGIN_FILES: Readonly<Record<string, string>> = {
   'skills/create-logo/SKILL.md': createLogo,
   'skills/delegate/SKILL.md': delegate,
   'skills/geometric-logo/SKILL.md': geometricLogo,
+  'skills/islands/SKILL.md': islands,
   'skills/review/SKILL.md': review,
   'skills/silhouette-logo/SKILL.md': silhouetteLogo
 }

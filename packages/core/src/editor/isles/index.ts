@@ -15,6 +15,8 @@ const ISLE_KEY = 'isle.key'
 const ISLE_LINKS = 'isle.links'
 /** The digits isles without a key of their own are given, in order. */
 const ISLE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
+export { boxesOverlap, ISLE_GAP, makeRoom, type PlacedBox } from './room'
+
 /** Room kept between an isle's edge and what it holds. */
 export const ISLE_PADDING = 48
 
@@ -49,24 +51,47 @@ function stored(node: SceneNode, key: string): string {
   return node.pluginData.find((entry) => entry.key === key)?.value ?? ''
 }
 
-/** A page's isles, by their key: the one given to them, or the next free digit. */
+function store(graph: SceneGraph, node: SceneNode, key: string, value: string) {
+  const rest = node.pluginData.filter((entry) => entry.key !== key)
+  graph.updateNode(node.id, {
+    pluginData: value ? [...rest, { pluginId: '', key, value }] : rest
+  })
+}
+
+/**
+ * A page's isles, by their key: the one given to them, or the next free digit. A copy of an isle
+ * has its key too, so of two with one key the later is given another.
+ */
 export function islesOf(graph: SceneGraph, pageId: string): Isle[] {
   const nodes = isleNodes(graph, pageId)
-  const taken = new Set(nodes.map((node) => stored(node, ISLE_KEY)))
-  const free = ISLE_KEYS.filter((digit) => !taken.has(digit))
+  const holders = new Map<string, string>()
+  for (const node of nodes) {
+    const key = stored(node, ISLE_KEY)
+    if (key && !holders.has(key)) holders.set(key, node.id)
+  }
+  const free = ISLE_KEYS.filter((digit) => !holders.has(digit))
   return nodes
-    .map((node) => ({
-      id: node.id,
-      name: node.name,
-      key: stored(node, ISLE_KEY) || (free.shift() ?? null),
-      bounds: getAxisAlignedWorldBounds(node, graph)
-    }))
+    .map((node) => {
+      const key = stored(node, ISLE_KEY)
+      return {
+        id: node.id,
+        name: node.name,
+        key: key && holders.get(key) === node.id ? key : (free.shift() ?? null),
+        bounds: getAxisAlignedWorldBounds(node, graph)
+      }
+    })
     .sort((a, b) => order(a.key) - order(b.key))
 }
 
 function order(key: string | null): number {
   if (key === null) return 11
   return key === '0' ? 10 : Number(key)
+}
+
+/** Gives an isle a key of its own, or with null leaves it the next free digit. */
+export function setIsleKey(graph: SceneGraph, id: string, key: string | null) {
+  const node = graph.getNode(id)
+  if (node) store(graph, node, ISLE_KEY, key ?? '')
 }
 
 export interface IsleLink {
@@ -78,16 +103,39 @@ export interface IsleLink {
 /** The lines drawn between a page's isles; one whose end is gone is left out. */
 export function isleLinksOf(graph: SceneGraph, pageId: string): IsleLink[] {
   const nodes = isleNodes(graph, pageId)
-  const byKey = new Map(islesOf(graph, pageId).map((isle) => [isle.key, isle.id]))
+  const ends = new Map(
+    islesOf(graph, pageId).flatMap(({ id, key }) => [[id, id] as const, [key ?? id, id] as const])
+  )
   return nodes.flatMap((node) =>
     stored(node, ISLE_LINKS)
       .split('\n')
       .flatMap((line) => {
         const [key, label = ''] = line.split('\t')
-        const to = byKey.get(key)
+        const to = ends.get(key)
         return to ? [{ from: node.id, to, label }] : []
       })
   )
+}
+
+/**
+ * Writes the lines drawn between a page's isles in place of those there. A line names its end by
+ * key, so it holds when the page is copied, and by ID past the tenth isle; so each end with a digit
+ * keeps the one it has.
+ */
+export function setIsleLinks(graph: SceneGraph, pageId: string, links: readonly IsleLink[]) {
+  const isles = islesOf(graph, pageId)
+  const keys = new Map(isles.map(({ id, key }) => [id, key]))
+  for (const { from, to } of links) {
+    for (const id of [from, to]) setIsleKey(graph, id, keys.get(id) ?? null)
+  }
+  for (const { id } of isles) {
+    const node = graph.getNode(id)
+    const lines = links
+      .filter((link) => link.from === id)
+      .map(({ to, label }) => `${keys.get(to) ?? to}\t${label}`)
+      .join('\n')
+    if (node && lines !== stored(node, ISLE_LINKS)) store(graph, node, ISLE_LINKS, lines)
+  }
 }
 
 /** The isle a layer is in, itself included; null for a layer outside every isle. */
