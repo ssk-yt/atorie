@@ -3779,8 +3779,10 @@ dependencies = [
 name = "open_pencil"
 version = "0.17.0"
 dependencies = [
+ "bytes",
  "fix-path-env",
  "fontique 0.11.1",
+ "http-body",
  "httparse",
  "keyring",
  "notify",

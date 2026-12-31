@@ -4,3 +4,4 @@
 pub mod http;
 pub mod oauth;
 pub mod page;
+mod upload;

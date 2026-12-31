@@ -4,12 +4,19 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::Manager;
 use tokio::sync::oneshot;
+
+use super::upload::{unless_stalled, upload_body, UploadProgress};
+
+/// How long a server may stay silent. An idle limit, not a total one: a streamed model response can
+/// run for minutes while still delivering bytes, and a large upload on a slow line while still
+/// sending them. Callers cap the total with timeout_ms.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct ProxyHttpHeader {
@@ -58,6 +65,13 @@ impl ProxyHttpError {
         Self {
             network: true,
             message: error.to_string(),
+        }
+    }
+
+    fn stalled() -> Self {
+        Self {
+            network: true,
+            message: "The connection stopped responding".into(),
         }
     }
 }
@@ -148,17 +162,15 @@ async fn send(request: ProxyHttpRequest) -> Result<reqwest::Response, ProxyHttpE
     };
     let client = reqwest::Client::builder()
         .redirect(redirect_policy)
-        // An idle limit, not a total one: a streamed model response can run for
-        // minutes while still delivering bytes. Callers cap the total with timeout_ms.
-        .connect_timeout(Duration::from_secs(30))
-        .read_timeout(Duration::from_secs(30))
+        .connect_timeout(IDLE_TIMEOUT)
         .build()
         .map_err(|e| ProxyHttpError::request(e.to_string()))?;
     let mut builder = client
         .request(request_method(request.method)?, parsed)
         .headers(request_headers(request.headers));
+    let progress = Arc::new(UploadProgress::default());
     if let Some(body) = request.body {
-        builder = builder.body(body);
+        builder = builder.body(upload_body(body, &progress));
     }
     if let Some(timeout_ms) = request.timeout_ms {
         if timeout_ms == 0 {
@@ -166,7 +178,10 @@ async fn send(request: ProxyHttpRequest) -> Result<reqwest::Response, ProxyHttpE
         }
         builder = builder.timeout(Duration::from_millis(timeout_ms));
     }
-    builder.send().await.map_err(ProxyHttpError::network)
+    unless_stalled(builder.send(), &progress, IDLE_TIMEOUT)
+        .await
+        .ok_or_else(ProxyHttpError::stalled)?
+        .map_err(ProxyHttpError::network)
 }
 
 fn size_limit_error() -> ProxyHttpError {
@@ -219,7 +234,11 @@ async fn run(
 
     let mut received = 0;
     loop {
-        match response.chunk().await {
+        let chunk = match tokio::time::timeout(IDLE_TIMEOUT, response.chunk()).await {
+            Ok(chunk) => chunk.map_err(ProxyHttpError::network),
+            Err(_) => Err(ProxyHttpError::stalled()),
+        };
+        match chunk {
             Ok(Some(chunk)) => {
                 received += chunk.len();
                 if limit.is_some_and(|limit| received > limit) {
@@ -243,12 +262,7 @@ async fn run(
                 return;
             }
             Err(error) => {
-                end_body(
-                    &on_body,
-                    ProxyHttpBodyEnd::Error {
-                        error: ProxyHttpError::network(error),
-                    },
-                );
+                end_body(&on_body, ProxyHttpBodyEnd::Error { error });
                 return;
             }
         }
