@@ -125,7 +125,8 @@ export const DATA_HANDLERS: Record<string, (params: unknown) => Promise<unknown>
   async 'data.lines.append'(params) {
     const { threadId, lines, run } = v.parse(linesAppendParamsSchema, params)
     const opened = await steppedRoom(params)
-    await opened.linesReady(threadId)
+    // Earlier lines kept in Cloud are not waited for: new ones go after them whatever they say, and
+    // a slow read of them would hold up what the agent says until the Companion gives up.
     requireLock(opened.thread(threadId), run)
     return { count: opened.appendLines(threadId, lines) }
   },
