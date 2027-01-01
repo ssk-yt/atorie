@@ -142,6 +142,7 @@ export function createCloudStorageAdapter(
           name,
           kind,
           baseRevision,
+          leftRoom: options?.leftRoom ?? undefined,
           objectFetch: (input, init) => dependencies.objectFetch(input, init),
           onProgress
         })

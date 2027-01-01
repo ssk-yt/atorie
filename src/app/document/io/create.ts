@@ -15,6 +15,7 @@ type DocumentIOState = EditorState & {
   documentName: string
   autosaveEnabled: boolean
   roomKeepsEdits: boolean
+  leftRoom: string | null
   showUI: boolean
 }
 

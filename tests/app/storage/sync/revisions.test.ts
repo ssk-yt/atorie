@@ -30,7 +30,7 @@ const location: StorageLocation = {
 function revisionedProvider() {
   const documents = new Map<string, { bytes: Uint8Array; revision: string; name: string }>()
   let counter = 0
-  const writes: { id: string; base: string | null }[] = []
+  const writes: { id: string; base: string | null; leftRoom?: string }[] = []
   // The Cloud adapter can report a conflict without being able to name the newer revision.
   let conflictsNameRevision = true
   const adapter: StorageAdapter = {
@@ -53,7 +53,8 @@ function revisionedProvider() {
     async putDocument(id, bytes, metadata, _progress, options) {
       const current = documents.get(id)
       const base = options?.baseRevision ?? null
-      writes.push({ id, base })
+      const leftRoom = options?.leftRoom
+      writes.push(leftRoom ? { id, base, leftRoom } : { id, base })
       if (current && current.revision !== base) {
         throw new StorageRevisionConflictError(conflictsNameRevision ? current.revision : null)
       }
@@ -112,12 +113,13 @@ afterEach(() => {
   resetStorageProviderRegistryForTests()
 })
 
-async function save(canvasId: string, bytes: number[], name = 'Design') {
+async function save(canvasId: string, bytes: number[], name = 'Design', leftRoom?: string) {
   await persistStorageCanvasLocally({
     ...location,
     canvasId,
     name,
-    figBytes: new Uint8Array(bytes)
+    figBytes: new Uint8Array(bytes),
+    leftRoom
   })
   await drain()
 }
@@ -151,6 +153,25 @@ describe('storage revisions', () => {
       profileId: 'server-a',
       containerId: 'workspace-1'
     })
+  })
+
+  test('says which room edits were made outside of until an upload carries them', async () => {
+    await save('canvas-1', [1])
+    provider.saveElsewhere('canvas-1', new Uint8Array([9]))
+    await save('canvas-1', [1, 2], 'Design', 'room-1')
+    // The upload met someone else's save, so the edits are still only here.
+    expect(await store.getMeta('canvas-1')).toMatchObject({ leftRoom: 'room-1' })
+    await replaceStoredVersion('canvas-1')
+    await drain()
+    await save('canvas-1', [1, 2, 3])
+
+    expect(provider.writes.map((write) => write.leftRoom)).toEqual([
+      undefined,
+      'room-1',
+      'room-1',
+      undefined
+    ])
+    expect(await store.getMeta('canvas-1')).toMatchObject({ syncStatus: 'synced', leftRoom: null })
   })
 
   test('keeps both versions and waits for a choice when someone else saved first', async () => {

@@ -11,6 +11,7 @@ import type { CloudActor } from '#cloud/server/auth'
 import type { CloudDatabase } from '#cloud/server/db'
 import { DocumentNotFoundError } from '#cloud/server/documents'
 import { resolveDocumentAccess } from '#cloud/server/documents/access'
+import { designRoomId } from '#cloud/server/documents/rooms'
 import { CLOUD_FEATURE_KEYS } from '#cloud/server/policy/keys'
 import type { CloudPolicy } from '#cloud/server/policy/policy'
 import { storageLimitReached } from '#cloud/server/policy/storage'
@@ -81,7 +82,9 @@ export async function signCollaborationTicket({
   const issuedAt = Math.floor(Date.now() / 1000)
   const expiresAtSeconds = issuedAt + TICKET_LIFETIME_SECONDS
   const roomId =
-    channel === 'design' ? `cloud:${documentId}:${roomEpoch}` : threadsRoomId(documentId, roomEpoch)
+    channel === 'design'
+      ? designRoomId(documentId, roomEpoch)
+      : threadsRoomId(documentId, roomEpoch)
   const roomKey = await derivedRoomKey(authSecret, documentId, roomEpoch, channel)
   // A design ticket stays as upstream signs it; only a threads ticket names its channel.
   const claims = {

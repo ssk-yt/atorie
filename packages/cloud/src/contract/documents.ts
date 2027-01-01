@@ -245,7 +245,12 @@ export const commitUploadSchema = v.object({
       v.maxLength(CLOUD_MAX_DOCUMENT_IMAGES)
     ),
     []
-  )
+  ),
+  /**
+   * The live room the saving tab left for good before it made these edits, so the room lacks them
+   * and starts over from this file; omitted when the room holds the edits, and by older clients.
+   */
+  leftRoom: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(200)))
 })
 export type CommitUploadInput = v.InferOutput<typeof commitUploadSchema>
 

@@ -50,6 +50,8 @@ export type DocumentServiceOptions = {
   technicalMaximumUploadBytes?: number
   /** Called once a save adds a checkpoint to the document's history. */
   onVersionsChanged?: (documentId: string) => void
+  /** Called once a save made outside the document's live room lands, so the room starts over. */
+  onRoomReplaced?: (documentId: string) => void
   /** How long Trash keeps documents, the grace of one deleted forever, and the cleanup lease. */
   trash?: DocumentTrashOptions
   /** Where cleanup the service runs itself, such as of expired uploads, reports a failure. */

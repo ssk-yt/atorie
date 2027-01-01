@@ -21,13 +21,14 @@ export function sortAndFilterMetas(
 function writtenRevisions(
   input: LocalCanvasWriteInput,
   existing: LocalCanvasMeta | null
-): Pick<LocalCanvasMeta, 'remoteRevision' | 'conflictRevision'> {
+): Pick<LocalCanvasMeta, 'remoteRevision' | 'conflictRevision' | 'leftRoom'> {
   if (input.remoteRevision !== undefined) {
-    return { remoteRevision: input.remoteRevision, conflictRevision: null }
+    return { remoteRevision: input.remoteRevision, conflictRevision: null, leftRoom: null }
   }
   return {
     remoteRevision: existing?.remoteRevision ?? null,
-    conflictRevision: existing?.conflictRevision ?? null
+    conflictRevision: existing?.conflictRevision ?? null,
+    leftRoom: input.leftRoom ?? existing?.leftRoom ?? null
   }
 }
 
@@ -86,7 +87,8 @@ export function buildIndexMeta(
     hasFig: input.hasFig ?? existing?.hasFig ?? false,
     hasThumb: input.hasThumb ?? existing?.hasThumb ?? false,
     remoteRevision: input.remoteRevision ?? existing?.remoteRevision ?? null,
-    conflictRevision: existing?.conflictRevision ?? null
+    conflictRevision: existing?.conflictRevision ?? null,
+    leftRoom: existing?.leftRoom ?? null
   }
 }
 

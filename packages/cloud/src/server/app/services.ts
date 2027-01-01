@@ -135,6 +135,7 @@ export function createAppServices(services: CloudServices) {
     policy,
     technicalMaximumUploadBytes: config.technicalLimits.maximumUploadBytes,
     onVersionsChanged: services.onDocumentVersionsChanged,
+    onRoomReplaced: services.onDocumentRestored,
     trash: {
       retentionMs: config.documentRetentionMs,
       purgeGraceMs: config.documentPurgeGraceMs,

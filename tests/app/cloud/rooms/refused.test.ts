@@ -5,13 +5,8 @@ import { nextTick } from 'vue'
 import { asDouble } from '@open-pencil/test-support/doubles'
 import { fetchStub } from '@open-pencil/test-support/fetch' /** A Cloud tab's store, recording what leaving its room did to it. */
 
-import {
-  cloudRoomsRefused,
-  cloudRoomsTooLarge,
-  leaveRefusedRoom,
-  rejoinRefusedRoom,
-  startCloudRoom
-} from '@/app/cloud/rooms/live'
+import { leaveRefusedRoom, rejoinRefusedRoom, startCloudRoom } from '@/app/cloud/rooms/live'
+import { cloudRoomsRefused, cloudRoomsTooLarge } from '@/app/cloud/rooms/refusals'
 import { addCloudServer, cloudServers, removeCloudServer } from '@/app/cloud/servers/store'
 import { refreshCloudConnection } from '@/app/cloud/sessions/connection'
 import { CLOUD_STORAGE_PROVIDER_ID } from '@/app/cloud/sessions/token'

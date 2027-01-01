@@ -17,8 +17,8 @@ import {
   revisionImageDownloads
 } from '#cloud/server/documents/images'
 import { findDocument, insertDocument, workspaceRole } from '#cloud/server/documents/repository'
+import { endReplacedRooms, startRoomOver } from '#cloud/server/documents/rooms'
 import { documentSummary, getDocumentSummaryRow } from '#cloud/server/documents/summary'
-import { logCloud, loggedError } from '#cloud/server/logging'
 import type { ObjectStore } from '#cloud/server/objects'
 import type { CloudPolicyContext } from '#cloud/server/policy/keys'
 import type { CloudPolicy } from '#cloud/server/policy/policy'
@@ -371,20 +371,11 @@ export function createDocumentVersionService(
           .updateTable('document')
           .set({
             currentRevisionId: revisionId,
-            version: (expression) => expression('version', '+', 1),
-            collaborationEpoch: (expression) => expression('collaborationEpoch', '+', 1)
+            version: (expression) => expression('version', '+', 1)
           })
           .where('id', '=', documentId)
           .execute()
-        // The rooms of the replaced state never open again, so what the relay saved of them goes.
-        await transaction
-          .deleteFrom('documentRoomUpdate')
-          .where('documentId', '=', documentId)
-          .execute()
-        await transaction
-          .deleteFrom('documentRoomSnapshot')
-          .where('documentId', '=', documentId)
-          .execute()
+        await startRoomOver(transaction, documentId)
         // A moment after the state it replaces, so the history lists it first.
         await keepRevision(transaction, {
           documentId,
@@ -394,14 +385,7 @@ export function createDocumentVersionService(
           restoredFromVersionId: versionId
         })
       })
-      // The restore stands whatever the hook does; a stale ticket is still turned away by its epoch.
-      try {
-        options.onRestored?.(documentId)
-      } catch (error) {
-        logCloud('error', 'Ending the rooms of a restored document failed', {
-          error: loggedError(error)
-        })
-      }
+      endReplacedRooms(options.onRestored, documentId)
       const document = await findDocument(database, userId, documentId)
       if (!document) throw new DocumentNotFoundError()
       const restored = await versions()

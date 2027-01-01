@@ -17,6 +17,7 @@ import {
 import type { DocumentImages } from '#cloud/server/documents/images'
 import { writableDocument } from '#cloud/server/documents/limits'
 import { findDocument } from '#cloud/server/documents/repository'
+import { designRoomId, endReplacedRooms, startRoomOver } from '#cloud/server/documents/rooms'
 import type { DocumentServiceOptions } from '#cloud/server/documents/service'
 import type { CreateDocumentUploadResult } from '#cloud/server/documents/types'
 import { announceVersions, recordCheckpoint } from '#cloud/server/documents/versions/checkpoint'
@@ -29,6 +30,10 @@ import type { Kysely, Transaction } from 'kysely'
 const UPLOAD_LIFETIME_MS = 15 * 60 * 1000
 /** How many of a save's images are checked and landed at once. */
 const IMAGE_COMMIT_CONCURRENCY = 8
+
+/** What landing an upload changed besides the document's current revision. */
+type LandedRevision = { checkpointed: boolean; roomReplaced: boolean }
+const NOTHING_CHANGED: LandedRevision = { checkpointed: false, roomReplaced: false }
 
 /** Whether the stored object is the file the upload declared, which the commit names again. */
 function matchesUpload(
@@ -59,7 +64,7 @@ export function createDocumentUploads(
     images: DocumentImages
     options: Pick<
       DocumentServiceOptions,
-      'policy' | 'technicalMaximumUploadBytes' | 'onVersionsChanged'
+      'policy' | 'technicalMaximumUploadBytes' | 'onVersionsChanged' | 'onRoomReplaced'
     >
   }
 ) {
@@ -76,7 +81,10 @@ export function createDocumentUploads(
 
   /**
    * Makes a committed upload the document's current revision, unless it already was, and records
-   * the checkpoint the save adds, if any. Whether the history gained one.
+   * the checkpoint the save adds, if any. Whether the history gained one, and whether the live
+   * room started over: it does when the edits were made after leaving the room the document is
+   * still in, which would otherwise undo them for the next person to open it. A document already
+   * in a later room keeps that one, which may hold edits of its own.
    */
   async function landRevision(
     transaction: Transaction<CloudDatabase>,
@@ -89,7 +97,8 @@ export function createDocumentUploads(
       storageObjectId,
       images: revisionImages,
       name,
-      kind
+      kind,
+      leftRoom
     }: {
       userId: string
       uploadId: string
@@ -105,19 +114,20 @@ export function createDocumentUploads(
       images: CommitUploadInput['images']
       name: CommitUploadInput['name']
       kind: CommitUploadInput['kind']
+      leftRoom: CommitUploadInput['leftRoom']
     }
-  ): Promise<boolean> {
+  ): Promise<LandedRevision> {
     const lockedUpload = await transaction
       .selectFrom('upload')
       .select('status')
       .where('id', '=', uploadId)
       .forUpdate()
       .executeTakeFirstOrThrow()
-    if (lockedUpload.status === 'committed') return false
+    if (lockedUpload.status === 'committed') return NOTHING_CHANGED
     if (lockedUpload.status !== 'finalizing') throw new UploadInvalidError()
     const document = await transaction
       .selectFrom('document')
-      .select(['currentRevisionId'])
+      .select(['currentRevisionId', 'collaborationEpoch'])
       .where('id', '=', upload.documentId)
       .forUpdate()
       .executeTakeFirstOrThrow()
@@ -160,6 +170,8 @@ export function createDocumentUploads(
       })
       .where('id', '=', upload.documentId)
       .execute()
+    const roomReplaced = leftRoom === designRoomId(upload.documentId, document.collaborationEpoch)
+    if (roomReplaced) await startRoomOver(transaction, upload.documentId)
     const checkpointed = await recordCheckpoint(transaction, {
       documentId: upload.documentId,
       previousRevisionId: document.currentRevisionId,
@@ -173,7 +185,7 @@ export function createDocumentUploads(
       .where('id', '=', uploadId)
       .execute()
     await quota.commitInTransaction(transaction, uploadId)
-    return checkpointed
+    return { checkpointed, roomReplaced }
   }
 
   /** What committing an upload reads of it and its document. */
@@ -274,10 +286,10 @@ export function createDocumentUploads(
     if (input.checksum !== upload.checksum) throw new UploadInvalidError()
     if (upload.status !== 'committed') {
       await refuseAtStorageLimit(upload.documentId)
-      const checkpointed =
+      const landed =
         upload.kind === 'image'
           ? await finalizeUpload(upload, input.multipart, (stored) =>
-              landImage(upload, stored).then(() => false)
+              landImage(upload, stored).then(() => NOTHING_CHANGED)
             )
           : await finalizeUpload(upload, input.multipart, (stored) =>
               database.transaction().execute((transaction) =>
@@ -290,11 +302,13 @@ export function createDocumentUploads(
                   storageObjectId: crypto.randomUUID(),
                   images: input.images,
                   name: input.name,
-                  kind: input.kind
+                  kind: input.kind,
+                  leftRoom: input.leftRoom
                 })
               )
             )
-      if (checkpointed) announceVersions(options.onVersionsChanged, upload.documentId)
+      if (landed.roomReplaced) endReplacedRooms(options.onRoomReplaced, upload.documentId)
+      if (landed.checkpointed) announceVersions(options.onVersionsChanged, upload.documentId)
     }
     const document = await findDocument(database, userId, upload.documentId)
     if (!document) throw new DocumentNotFoundError()

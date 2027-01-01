@@ -54,6 +54,11 @@ export type StoragePutOptions = {
    * the write with `StorageRevisionConflictError` when the stored revision has moved on.
    */
   baseRevision?: string | null
+  /**
+   * The live room the edits were made outside of, having left it for good, so that a provider
+   * with rooms starts that one over from the stored file.
+   */
+  leftRoom?: string | null
 }
 
 export type StoragePutResult = {

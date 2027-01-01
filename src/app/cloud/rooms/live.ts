@@ -30,6 +30,14 @@ import { versionsChanged } from '../versions/history'
 import { followRoomConflicts, type RoomConflicts } from './conflicts'
 import { accountRoomIdentity } from './identity'
 import { cloudRoomImages } from './images'
+import {
+  cloudRoomsRefused,
+  leaveRefusal,
+  rejoinOnceSaved,
+  setRefused,
+  setTooLarge,
+  type LeftRoom
+} from './refusals'
 import { cloudRelayTransport } from './relay'
 import { onceOnServer, shareRoomUploads, uploadStoredDocument } from './upload'
 
@@ -40,10 +48,6 @@ export const cloudRoomPermissions = shallowRef<ReadonlyMap<EditorStore, 'edit' |
  * allowance, for the status beside the name to say so and how to get editing back.
  */
 export const cloudRoomsAtStorageLimit = shallowRef<ReadonlySet<EditorStore>>(new Set())
-/** Tabs the relay turned away for good, for the status beside the name; they do not rejoin on their own. */
-export const cloudRoomsRefused = shallowRef<ReadonlySet<EditorStore>>(new Set())
-/** Fork (docs/07 §9.1): refused tabs whose document outgrew its room, which no rejoin changes. */
-export const cloudRoomsTooLarge = shallowRef<ReadonlySet<EditorStore>>(new Set())
 const starting = new WeakSet<EditorStore>()
 /** Tabs taking their document again after a restore, which the new room must not start from. */
 const reloading = new WeakSet<EditorStore>()
@@ -249,7 +253,7 @@ export function openCloudDocumentRoom(
   )
   // Everything the room follows lives in one scope, so stopping it leaves nothing behind.
   const scope = effectScope(true)
-  const uploads = scope.run(() => {
+  const live = scope.run(() => {
     setPermission(store, options.permission)
     setAtStorageLimit(store, options.readOnly === 'storage-limit')
     // A viewer sees the room's edits and makes none, as Figma's view-only files do.
@@ -265,10 +269,27 @@ export function openCloudDocumentRoom(
     onScopeDispose(session.onVersionsChanged(() => versionsChanged(store)))
     // Someone changed a comment thread: the tab fetches it from the server, which keeps them.
     onScopeDispose(session.onCommentsChanged((threadId) => cloudCommentsChanged(store, threadId)))
+    let synced = false
+    let shared = false
+    let began = false
+    onScopeDispose(
+      session.onSynced((peerId) => {
+        if (peerId === RELAY_SERVER_PEER) synced = true
+        else shared = true
+      })
+    )
+    /**
+     * The room as the relay turns this tab away from it, when the tab holds all the room did: it
+     * took the room's document, and the room is full or nobody else was in it. Otherwise null, as
+     * the room may hold or still take edits the tab lacks.
+     */
+    const leaving = (tooLarge: boolean): LeftRoom | null =>
+      synced && (tooLarge || !shared) ? { roomId: options.roomId, began } : null
     const stopSynced = session.onSynced((peerId) => {
       if (peerId !== RELAY_SERVER_PEER) return
       stopSynced()
       if (!canEdit || session.roomHasDocument()) return
+      began = true
       session.shareDocument()
       // The tab's document is the stored revision unless it was edited first.
       if (!store.hasUnsavedChanges()) session.saves.markSaved(session.saves.counts())
@@ -288,23 +309,24 @@ export function openCloudDocumentRoom(
         ? null
         : (session.peerForClient(elected) ?? null)
     }
-    const shared = shareRoomUploads(session.upload, {
+    const uploads = shareRoomUploads(session.upload, {
       saving,
       saverPeer,
       upload: options.uploadNow ?? (() => uploadStoredDocument(store))
     })
-    onScopeDispose(() => shared.stop())
+    onScopeDispose(() => uploads.stop())
     /** Whether another tab stores what this one shows, so an upload from here would only conflict. */
     const savedElsewhere = () => canSave && !saving() && saverPeer() !== null
-    conflicts.settleThrough(async () => savedElsewhere() && (await shared.upload()))
-    return { upload: shared.upload, savedElsewhere }
+    conflicts.settleThrough(async () => savedElsewhere() && (await uploads.upload()))
+    return { upload: uploads.upload, savedElsewhere, leaving }
   })
-  if (!uploads) throw new Error('The room could not start')
+  if (!live) throw new Error('The room could not start')
   return {
     session,
     /** Whether the server now holds the room's document with every edit this tab has seen. */
-    upload: uploads.upload,
-    savedElsewhere: uploads.savedElsewhere,
+    upload: live.upload,
+    savedElsewhere: live.savedElsewhere,
+    leaving: live.leaving,
     stop: () => scope.stop()
   }
 }
@@ -319,44 +341,19 @@ const liveRooms = new Map<EditorStore, { room: LiveRoom; stopWatching: () => voi
 /** The server and account each tab joined its room as, so a change of account joins again. */
 const joinedAs = new WeakMap<EditorStore, { serverId: string; accountId: string | null }>()
 
-/** Each refused tab's watch for its closing, which forgets the refusal with the tab. */
-const refusalWatches = new Map<EditorStore, () => void>()
-
-function setRefused(store: EditorStore, refused: boolean) {
-  refusalWatches.get(store)?.()
-  refusalWatches.delete(store)
-  const next = new Set(cloudRoomsRefused.value)
-  if (refused) {
-    next.add(store)
-    refusalWatches.set(
-      store,
-      watch(allTabs, () => {
-        if (!getTabForStore(store)) setRefused(store, false)
-      })
-    )
-  } else next.delete(store)
-  cloudRoomsRefused.value = next
-  if (!refused) setTooLarge(store, false)
-}
-
-function setTooLarge(store: EditorStore, tooLarge: boolean) {
-  if (cloudRoomsTooLarge.value.has(store) === tooLarge) return
-  const next = new Set(cloudRoomsTooLarge.value)
-  if (tooLarge) next.add(store)
-  else next.delete(store)
-  cloudRoomsTooLarge.value = next
-}
-
 /**
  * The relay turned the tab away for good, so it leaves the room and nothing waits on it. A viewer
  * stays read-only. An editor that can save takes its saving back: a tab that was not the room's
  * saver had its edits counted as saved by the room, so it uploads the document as it stands, and
  * a newer save from someone else comes back as a conflict to resolve rather than being lost.
+ * With `left`, its saves start that room over, whose copy would otherwise undo them on the next
+ * opening.
  */
 export function leaveRefusedRoom(
   store: EditorStore,
   room: { permission: 'edit' | 'view'; canSave: boolean },
-  refusal: { tooLarge: boolean } = { tooLarge: false }
+  refusal: { tooLarge: boolean } = { tooLarge: false },
+  left: LeftRoom | null = null
 ): void {
   setRefused(store, true)
   setTooLarge(store, refusal.tooLarge)
@@ -367,6 +364,7 @@ export function leaveRefusedRoom(
   }
   if (!room.canSave || !store.getStorageBinding()) return
   store.state.autosaveEnabled = true
+  store.state.leftRoom = left?.roomId ?? null
   void store.saveFigFile().catch(() => undefined)
 }
 
@@ -375,12 +373,7 @@ export function leaveRefusedRoom(
  * fails, or ends without a room, leaves the tab refused, so it can try again.
  */
 export async function rejoinRefusedRoom(store: EditorStore): Promise<void> {
-  setRefused(store, false)
-  try {
-    await restartCloudRoom(store)
-  } finally {
-    if (!roomForStore(store) && getTabForStore(store)) setRefused(store, true)
-  }
+  await leaveRefusal(store, () => restartCloudRoom(store))
 }
 
 /** Leaves the room's saving and status behind once its tab closes. */
@@ -423,6 +416,11 @@ export async function startCloudRoom(store: EditorStore): Promise<void> {
     if (!getTabForStore(store)) closed.abort()
   })
   try {
+    // Edits made outside the room reach the server first, so that it starts over from them.
+    const copy = await getLocalCanvasStore()
+      .getMeta(binding.documentId)
+      .catch(() => null)
+    if (copy?.leftRoom) await kickSyncEngine()
     // A new document's room opens once its first upload has created it on the server.
     const first = await onceOnServer(
       binding.documentId,
@@ -445,8 +443,17 @@ export async function startCloudRoom(store: EditorStore): Promise<void> {
       roomId: first.roomId,
       transport: cloudRelayTransport(first.serverURL, first, nextTicket, {
         onRestored: restart,
-        onRefused: (refusal) =>
-          leaveRefusedRoom(store, { permission: first.permission, canSave: true }, refusal)
+        onRefused: (refusal) => {
+          const left = room.leaving(refusal.tooLarge)
+          const access = { permission: first.permission, canSave: true }
+          leaveRefusedRoom(store, access, refusal, left)
+          if (!left || left.began || !refusal.tooLarge) return
+          rejoinOnceSaved(
+            store,
+            async () => (await nextTicket()).roomId !== left.roomId,
+            () => startCloudRoom(store)
+          )
+        }
       }),
       permission: first.permission,
       readOnly: first.readOnly,

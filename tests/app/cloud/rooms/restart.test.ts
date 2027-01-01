@@ -68,7 +68,10 @@ test('a tab joins no room while it takes the restored document, then joins the n
     ...local,
     getMeta: () =>
       new Promise((resolve) => {
-        arrive = () => resolve(null)
+        arrive = () => {
+          resolve(null)
+          resetLocalCanvasStoreForTests(local)
+        }
       })
   })
   const restarting = restartCloudRoom(store)

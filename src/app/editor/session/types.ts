@@ -25,6 +25,7 @@ export function createInitialAppEditorState(pageId: string): AppEditorState {
     mobileDrawerSnap: 'closed',
     autosaveEnabled: false,
     roomKeepsEdits: false,
+    leftRoom: null,
     cursorCanvasX: null,
     cursorCanvasY: null,
     renameSelectionOpen: false,
@@ -52,6 +53,8 @@ export type AppEditorState = EditorState & {
    * tab saves a checkpoint now and then and closes without asking.
    */
   roomKeepsEdits: boolean
+  /** The live room that turned this tab away, whose copy lacks what the tab saves since. */
+  leftRoom: string | null
   cursorCanvasX: number | null
   cursorCanvasY: number | null
   renameSelectionOpen: boolean

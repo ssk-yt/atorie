@@ -93,7 +93,7 @@ async function testApp(options: { fullHistory?: boolean } = {}) {
   let current: string | null = null
 
   /** Saves the document the way the editor does: an upload, then its commit. */
-  async function save(): Promise<string> {
+  async function save(leftRoom?: string): Promise<string> {
     saves++
     const checksum = `${String.fromCharCode(64 + saves).repeat(43)}=`
     const upload = await responseJSON(
@@ -122,7 +122,7 @@ async function testApp(options: { fullHistory?: boolean } = {}) {
     const committed = await responseJSON(
       await client.api.uploads[':uploadId'].commit.$post({
         param: { uploadId: upload.id },
-        json: { checksum }
+        json: { checksum, leftRoom }
       }),
       documentSchema
     )
@@ -308,6 +308,46 @@ describe('Cloud version history', () => {
         .where('workspaceId', '=', context.workspaceId)
         .executeTakeFirstOrThrow()
       expect(Number(usage.committedBytes)).toBe(2 * FILE_BYTES)
+    } finally {
+      await context.runtime.close()
+    }
+  })
+
+  test('a save made outside the live room starts the room over from it, once', async () => {
+    const context = await testApp()
+    try {
+      const epoch = async () => {
+        const document = await context.runtime.database
+          .selectFrom('document')
+          .select('collaborationEpoch')
+          .where('id', '=', context.documentId)
+          .executeTakeFirstOrThrow()
+        return document.collaborationEpoch
+      }
+      const rooms = createCollaborationStateStore(context.runtime.database, context.objects.store)
+      const stale = { documentId: context.documentId, roomEpoch: await epoch() }
+      const left = `cloud:${context.documentId}:${stale.roomEpoch}`
+      await rooms.compact(stale, 0, Uint8Array.from([1]))
+      await rooms.append(stale, 1, Uint8Array.from([2]))
+
+      // A save of what the room holds leaves it as it is.
+      await context.save()
+      expect(await epoch()).toBe(stale.roomEpoch)
+      expect((await rooms.load(stale)).sequence).toBe(1)
+
+      const saved = await context.save(left)
+      expect(await epoch()).toBe(stale.roomEpoch + 1)
+      expect(await rooms.load(stale)).toEqual({ snapshot: null, updates: [], sequence: 0 })
+      expect(context.restoredDocuments).toEqual([context.documentId])
+      expect(context.current()).toBe(saved)
+
+      // The next room may hold someone's edits, which a tab still outside must not throw away.
+      const next = { documentId: context.documentId, roomEpoch: stale.roomEpoch + 1 }
+      await rooms.append(next, 1, Uint8Array.from([3]))
+      await context.save(left)
+      expect(await epoch()).toBe(next.roomEpoch)
+      expect((await rooms.load(next)).sequence).toBe(1)
+      expect(context.restoredDocuments).toHaveLength(1)
     } finally {
       await context.runtime.close()
     }

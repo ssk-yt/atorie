@@ -6,6 +6,7 @@ import {
   type CollaborationPrincipal,
   type DocumentPermission
 } from '#cloud/contract'
+import { designRoomId } from '#cloud/server/documents/rooms'
 import { jwtVerify } from 'jose'
 import * as v from 'valibot'
 
@@ -43,7 +44,7 @@ export async function authorizeRelayTicket(
   const claims = v.parse(relayClaimsSchema, verified.payload)
   const expected =
     claims.channel === 'design'
-      ? `cloud:${claims.documentId}:${claims.roomEpoch}`
+      ? designRoomId(claims.documentId, claims.roomEpoch)
       : threadsRoomId(claims.documentId, claims.roomEpoch)
   if (claims.roomId !== expected) {
     throw new Error('Collaboration ticket names a different room')

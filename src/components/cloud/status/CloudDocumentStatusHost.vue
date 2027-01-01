@@ -19,10 +19,9 @@ import { signInToEditCloudShare } from '@/app/cloud/links'
 import {
   cloudRoomPermissions,
   cloudRoomsAtStorageLimit,
-  cloudRoomsRefused,
-  cloudRoomsTooLarge,
   rejoinRefusedRoom
 } from '@/app/cloud/rooms/live'
+import { cloudRoomsRefused, cloudRoomsTooLarge } from '@/app/cloud/rooms/refusals'
 import { showCloudServerOnHome } from '@/app/cloud/servers/store'
 import { cloudConnection } from '@/app/cloud/sessions/connection'
 import { cloudShareOpen } from '@/app/cloud/sharing/dialog'

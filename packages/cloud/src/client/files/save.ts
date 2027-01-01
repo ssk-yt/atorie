@@ -49,6 +49,8 @@ export async function saveCloudDocument(input: {
   name: string
   kind: DocumentSummary['kind']
   baseRevision: string | null
+  /** The live room the tab left before making these edits, which then starts over from them. */
+  leftRoom?: string
   objectFetch: CloudObjectFetch
   onProgress?: (progress: CloudTransferProgress) => void
 }): Promise<DocumentSummary> {
@@ -69,7 +71,8 @@ export async function saveCloudDocument(input: {
       name: input.name,
       kind: input.kind,
       multipart: upload.multipart,
-      images: document.images.map((image) => ({ name: image.name, checksum: image.checksum }))
+      images: document.images.map((image) => ({ name: image.name, checksum: image.checksum })),
+      leftRoom: input.leftRoom
     })
   }
   return save().catch((error: unknown) => {

@@ -9,7 +9,7 @@ import type { StorageDocumentBinding } from '@/app/integrations/storage/types'
 import { persistStorageCanvasLocally } from '@/app/storage/sync/persist'
 import { isTauri } from '@/app/tauri/env'
 
-type WriteDocumentState = { documentName: string }
+type WriteDocumentState = { documentName: string; leftRoom?: string | null }
 
 type DocumentWriterOptions = {
   state: WriteDocumentState
@@ -120,6 +120,7 @@ export function createDocumentWriter({
           ...storageLocationOf(storage),
           canvasId: storage.documentId,
           name: state.documentName || 'Untitled',
+          leftRoom: state.leftRoom,
           figBytes: await new Response(stream).blob()
         })
         return await finishWrite(version)
