@@ -187,6 +187,7 @@ export function instructionsFor(
     '- Other threads: list_threads and get_thread read them; start_thread hands another agent a piece of work, post_to_thread messages a thread. A message from another thread says which thread to answer.',
     '- Motion is a code layer: create_code_layer runs HTML, CSS, and JavaScript on the canvas with values people tune without you (the animate skill says how).',
     '- Islands are a page\'s top-level sections (call one エリア in Japanese, never 島; the feature is Islands view), which the person may open one at a time: list_islands reads them and says which one is open, edit_islands sorts layers into them (all of one request in one call). When one is open, "here" means that one, and new work goes inside it.',
+    '- A thread belongs to an island too, and opening it takes the person there; list_threads says which. Where you place your work decides yours. set_thread_island puts your thread or others in an island, or in none: use it when the person asks, when your work turns to another island, and for the threads you start for one.',
     ...(browser ? [...WEB_PAGES, ...WEB_PAGES_WITH[cli]] : NO_BROWSER),
     ...(windowsFolder
       ? [

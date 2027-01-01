@@ -74,6 +74,32 @@ const threadIdSchema = v.pipe(
   v.description('A thread ID (t_…)')
 )
 
+export const setThreadIsland = defineTool({
+  name: 'set_thread_island',
+  description:
+    'Say which island threads belong to, or take them out of theirs. A person who opens a thread ' +
+    'is taken to its island, or to the map of all islands when it has none. Works on your own ' +
+    'thread unless you give others; their windows move with them. A thread about a layer or a ' +
+    'comment belongs to the island that is in, and is refused here with what to do instead.',
+  execution: { kind: 'sync', mutation: 'none' },
+  exposure: { ai: false, webmcp: false },
+  input: v.strictObject({
+    island_id: v.pipe(
+      v.nullable(v.string()),
+      v.description('The island (list_islands gives their IDs), or null for none')
+    ),
+    thread_ids: v.optional(
+      v.pipe(
+        v.array(threadIdSchema),
+        v.minLength(1),
+        v.maxLength(200),
+        v.description('The threads to put there; your own when left out')
+      )
+    )
+  }),
+  execute: () => toolFailure(NOT_IN_A_THREAD)
+})
+
 export const startThread = defineTool({
   name: 'start_thread',
   description:
@@ -121,8 +147,8 @@ export const postToThread = defineTool({
 export const listThreads = defineTool({
   name: 'list_threads',
   description:
-    'List the document’s threads, with the agents there are, to find one to message or see who ' +
-    'works on a layer.',
+    'List the document’s threads, with the agents there are and the island each thread belongs ' +
+    'to, to find one to message or see who works on a layer.',
   execution: { kind: 'sync', mutation: 'none' },
   exposure: { ai: false, webmcp: false },
   input: v.strictObject({

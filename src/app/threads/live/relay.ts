@@ -9,6 +9,7 @@ import type { MockLine } from '@/app/threads/mock/store'
 
 import { displayLines } from './display'
 import { threadsDocumentStore } from './documents'
+import { islandOf } from './islands'
 import type { ThreadsRoom } from './room'
 import { companionFor } from './session'
 
@@ -63,7 +64,8 @@ function agentNameOf(room: ThreadsRoom, record: ThreadRecord): string {
   return room.agent(record.agent)?.name ?? record.agentName
 }
 
-function mayUseThreads(room: ThreadsRoom, record: ThreadRecord): boolean {
+/** Whether a thread's agent may work with other threads than its own. */
+export function mayUseThreads(room: ThreadsRoom, record: ThreadRecord): boolean {
   return room.agent(record.agent)?.abilities.includes('threads') ?? false
 }
 
@@ -152,8 +154,13 @@ async function postToThread(room: ThreadsRoom, caller: ThreadRecord, args: unkno
   return { ok: true }
 }
 
+/** The person or the thread that started a thread. */
+const startedBy = ({ origin, createdBy }: ThreadRecord) =>
+  origin.kind === 'thread' ? origin.thread : createdBy
+
 /** A thread as `list_threads` gives it. */
 function summaryOf(room: ThreadsRoom, record: ThreadRecord) {
+  const store = threadsDocumentStore(room.documentId)
   return {
     id: record.id,
     agent: agentNameOf(room, record),
@@ -161,7 +168,8 @@ function summaryOf(room: ThreadsRoom, record: ThreadRecord) {
     state: record.state,
     summary: record.summary,
     anchors: record.anchors,
-    startedBy: record.origin.kind === 'thread' ? record.origin.thread : record.createdBy,
+    island: store ? islandOf(room, store, record) : undefined,
+    startedBy: startedBy(record),
     updatedAt: record.updatedAt
   }
 }
@@ -172,7 +180,7 @@ function listThreads(room: ThreadsRoom, args: unknown) {
     if (record.archived && !input.include_archived) return false
     if (input.node && !record.anchors.includes(input.node)) return false
     if (input.state && record.state !== input.state) return false
-    return !input.started_by || summaryOf(room, record).startedBy === input.started_by
+    return !input.started_by || startedBy(record) === input.started_by
   })
   return {
     threads: threads.map((record) => summaryOf(room, record)),

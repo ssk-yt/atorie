@@ -89,6 +89,7 @@ import {
   listThreads,
   placeThread,
   postToThread,
+  setThreadIsland,
   setThreadSummary,
   startThread
 } from '#core/tools/threads'
@@ -140,6 +141,7 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   resolveComment,
   setThreadSummary,
   placeThread,
+  setThreadIsland,
   startThread,
   postToThread,
   listThreads,

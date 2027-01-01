@@ -12,4 +12,5 @@ An island is a top-level section of the page. A person can open one at a time an
 - A screen made of several islands' parts is an island too (for example 全体レイアウト). Link it to the islands holding its parts, with a short label if it helps. Do not link islands only because one comes after the other.
 - Make them all in one `edit_islands` call, so the person can undo it in one step: `create` with `layer_ids` for each, then `link`, then `arrange` with `tree`. Use `layout: pack` when an island's layers come from different places on the page.
 - Name islands in the language of the document. Leave the layers themselves as they are: no renaming, restyling, or deleting unless asked.
+- Threads belong to islands as well. When asked to sort them, read `list_threads`, then call `set_thread_island` once for each island with its `thread_ids`, or with `island_id` null for the ones that belong to none. A thread about a layer follows that layer. Leave threads alone when only layers were asked for.
 - Finish by saying which islands you made and which layers you left out, and why.

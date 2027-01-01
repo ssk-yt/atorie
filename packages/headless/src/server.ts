@@ -41,6 +41,7 @@ export const APP_ONLY_TOOLS = [
   'set_viewport',
   'set_thread_summary',
   'place_thread',
+  'set_thread_island',
   'start_thread',
   'post_to_thread',
   'list_threads',

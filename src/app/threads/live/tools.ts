@@ -3,14 +3,19 @@ import * as v from 'valibot'
 import type { ToolDef } from '@open-pencil/core/tools'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
+import type { EditorStore } from '@/app/editor/active-store'
+
 import { chatThread, threadAgentIdentity } from './documents'
+import { setThreadIsland } from './islands'
 import { placeThread } from './placing'
-import { answerRelayTool, RELAY_TOOLS } from './relay'
+import { answerRelayTool, mayUseThreads, RELAY_TOOLS } from './relay'
+import type { ThreadsRoom } from './room'
 
 /** The tools a thread's agent uses on threads (03 §1.2), answered here, not by Core. */
 export const THREAD_TOOLS: ReadonlySet<string> = new Set([
   'set_thread_summary',
   'place_thread',
+  'set_thread_island',
   ...RELAY_TOOLS
 ])
 
@@ -19,6 +24,21 @@ const summarySchema = v.object({
   title: v.optional(v.string()),
   state: v.optional(v.picklist(['complete', 'awaitingInput']))
 })
+
+const namedThreadsSchema = v.object({ thread_ids: v.optional(v.array(v.string())) })
+
+/** Any agent may move its own thread; one that may not work with other threads moves no other. */
+function answerIsland(
+  room: ThreadsRoom,
+  store: EditorStore,
+  record: ThreadRecord,
+  args: unknown
+): unknown {
+  const { thread_ids: ids = [] } = v.parse(namedThreadsSchema, args)
+  if (ids.some((id) => id !== record.id) && !mayUseThreads(room, record))
+    return { error: `The agent ${record.agentName} may not work with other threads.` }
+  return setThreadIsland(room, store, record, args)
+}
 
 /**
  * A thread tool called from a thread's MCP session (`chat` is the thread's hex): it acts on that
@@ -38,6 +58,8 @@ export async function answerThreadTool(
   if (!parsed.success) return { error: v.summarize(parsed.issues) }
   if (RELAY_TOOLS.has(def.name)) return answerRelayTool(room, record, def.name, parsed.output)
   if (def.name === 'place_thread') return placeThread(room, found.store, record, parsed.output)
+  if (def.name === 'set_thread_island')
+    return answerIsland(room, found.store, record, parsed.output)
   const input = v.parse(summarySchema, parsed.output)
   const next: ThreadRecord = {
     ...record,
