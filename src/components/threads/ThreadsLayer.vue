@@ -7,7 +7,6 @@ import type { ViewportTransform } from '@open-pencil/core/geometry'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
-import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { canvasToolbarRect } from '@/app/editor/canvas/obstacles'
 import { threadsLive } from '@/app/threads/enabled'
@@ -84,7 +83,6 @@ const { canvasEl, drawn = null } = defineProps<{
 const store = useEditorStore()
 // Outside the mock, the list follows the open document's threads and the Companion.
 if (threadsLive) useLiveThreads()
-const comments = useComments()
 const placement = computed<ViewportTransform>(() => drawn ?? store.state)
 const groups = useAnchoredGroups(store)
 
