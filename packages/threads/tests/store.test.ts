@@ -67,3 +67,30 @@ describe("the Companion's own record", () => {
     store.close()
   })
 })
+
+test('the runs an app from before the note of them left are found in its event log', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'threads-')), 'threads.db')
+  const old = new Database(path, { create: true })
+  for (const sql of MIGRATIONS.slice(0, 3)) old.exec(sql)
+  old.exec('PRAGMA user_version = 3')
+  const at = new Date().toISOString()
+  const event = (threadId: string, method: string, params: object) =>
+    old
+      .query(
+        'INSERT INTO events (document_id, thread_id, method, params, created_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run('d_1', threadId, method, JSON.stringify(params), at)
+  event('t_1', 'run.started', { runId: 'r_1' })
+  event('t_2', 'run.started', { runId: 'r_2' })
+  event('t_1', 'run.started', { runId: 'r_3' })
+  event('t_1', 'thread.state', { state: 'active' })
+  old.close()
+
+  const store = openStore(path)
+  // A thread's lock is its last run's.
+  expect(store.unsettled.list().sort((a, b) => a.runId.localeCompare(b.runId))).toEqual([
+    { runId: 'r_2', threadId: 't_2', documentId: 'd_1' },
+    { runId: 'r_3', threadId: 't_1', documentId: 'd_1' }
+  ])
+  store.close()
+})

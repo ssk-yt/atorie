@@ -99,5 +99,17 @@ export const MIGRATIONS: readonly string[] = [
     document_id TEXT NOT NULL,
     started_at  TEXT NOT NULL
   );
+  `,
+  // 4: each thread's last run from before the table above, as the event log has it: one the app was
+  // closed on still holds its thread's lock, and this machine would take it for another's.
+  `
+  INSERT OR IGNORE INTO unsettled_runs (run_id, thread_id, document_id, started_at)
+    SELECT json_extract(params, '$.runId'), thread_id, document_id, created_at
+    FROM events
+    WHERE seq IN (
+        SELECT MAX(seq) FROM events
+        WHERE method = 'run.started' AND thread_id IS NOT NULL GROUP BY thread_id
+      )
+      AND json_extract(params, '$.runId') IS NOT NULL;
   `
 ]

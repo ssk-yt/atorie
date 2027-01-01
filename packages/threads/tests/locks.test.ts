@@ -311,6 +311,21 @@ describe('a run whose Companion stopped with it, as the app closes or updates', 
     expect(store.unsettled.list()).toEqual([])
   })
 
+  test('is looked at again when the thread could not be read the first time', async () => {
+    const { app, store } = await leftBehind()
+    const record = app.threads.get(ID)
+    if (!record) throw new Error('no record')
+    const next = machine(app, A, long, { store })
+    // The document opened before its threads came from the room.
+    app.threads.delete(ID)
+    await next.service.tabReturned(DOC)
+    expect(store.unsettled.list()).toHaveLength(1)
+    app.threads.set(ID, record)
+    await next.service.tabReturned(DOC)
+    expect(app.threads.get(ID)?.runner).toBeUndefined()
+    expect(store.unsettled.list()).toEqual([])
+  })
+
   test('leaves the lock another machine took since, and what a run that ended wrote', async () => {
     const { app, store } = await leftBehind()
     const record = app.threads.get(ID)

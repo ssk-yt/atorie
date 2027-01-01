@@ -45,6 +45,11 @@ const sendLabel = computed(() => {
 const heading = computed(() => {
   if (line.value?.held) return '保留中の指示(自動では送りません)'
   if (line.value?.behind) return '別のマシンでの変更が届いたら送る指示'
+  // Cut off with its machine, most likely: nothing says it runs, so neither does this (05 §9.3).
+  if (elsewhere.value && thread.runner?.health === 'silent')
+    return '前の実行が応答しません。「自分のマシンで続ける」で送れます'
+  if (elsewhere.value && thread.runner?.health)
+    return '前の実行が応答しません。5 分たつと、ここで続けられます'
   return elsewhere.value ? '別のマシンでの実行が終わったら送る指示' : '実行が終わったら送る指示'
 })
 

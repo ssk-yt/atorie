@@ -220,7 +220,11 @@ export function createLocks(options: {
           continue
         }
         const record = await readThread(channel, documentId, threadId).catch(() => null)
-        if (!record) continue
+        if (!record) {
+          // Not read this time, or not in this page's copy yet: looked at again with the next tab.
+          stale.set(documentId, [...(stale.get(documentId) ?? []), run])
+          continue
+        }
         if (record.runner?.run === runId) {
           if (run.person)
             await channel.request('data.lines.append', {
