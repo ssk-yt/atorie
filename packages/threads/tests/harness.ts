@@ -95,6 +95,13 @@ function writeLines(
   return { count: list.length }
 }
 
+/** Fails the write while the app is set to (`failing`). */
+function failAppend(failing: { appends: number }) {
+  if (failing.appends === 0) return
+  failing.appends -= 1
+  throw new Error('The app did not answer data.lines.append')
+}
+
 /** What a run that lost its lock leaves, as the app's room does (`data.lines.lost`). */
 export function linesAfterLoss(
   lines: TranscriptLine[],
@@ -163,6 +170,8 @@ export function fakeApp() {
   const silence = new Map<string, number>()
   // While set, the app's copy is out of step with the room and refuses what touches the lock.
   const step = { out: false }
+  // How many of the next writes of lines the app fails, as while its page is stalled.
+  const failing = { appends: 0 }
   // The restores since each thread's last run, as `data.restores.since` answers.
   const restores: DocRestore[] = []
   const channel: DocumentChannel = {
@@ -197,6 +206,8 @@ export function fakeApp() {
         case 'data.restores.since':
           return { restores }
         case 'data.lines.append':
+          failAppend(failing)
+          return writeLines(method, sent, threads, lines)
         case 'data.lines.lost':
           return writeLines(method, sent, threads, lines)
         default:
@@ -204,7 +215,7 @@ export function fakeApp() {
       }
     }
   }
-  return { threads, lines, blobs, silence, step, restores, channel }
+  return { threads, lines, blobs, silence, step, failing, restores, channel }
 }
 
 export function setup(

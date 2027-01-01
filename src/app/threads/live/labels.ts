@@ -2,6 +2,7 @@ import { colorToHex } from '@open-pencil/scene-graph/color'
 import {
   BROWSER_DOWNLOADING,
   COMPACTING,
+  LINES_WAITING,
   RUNNER_LOST,
   type ThreadRecord
 } from '@open-pencil/threads/protocol'
@@ -62,6 +63,7 @@ export function stateDetail(record: ThreadRecord): string {
   if (reason === RUNNER_LOST) return '実行していたマシンが離れたので止まりました'
   if (reason === BROWSER_DOWNLOADING) return 'ページを見るブラウザをダウンロード中(約 200MB)'
   if (reason === COMPACTING) return 'コンテキストを圧縮中'
+  if (reason === LINES_WAITING) return '会話の一部をまだ保存できていません。自動で保存し直します'
   if (reason === COPIED_REASON) return '複製したため止めました'
   if (reason?.startsWith(PERMISSION_REASON)) return waitsFor(reason.slice(PERMISSION_REASON.length))
   const waiting = reason ? waitingDetail(reason) : null

@@ -1,4 +1,4 @@
-import { AppClosedError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { AppClosedError, AppSilentError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   agentDefSchema,
   threadRecordSchema,
@@ -13,6 +13,8 @@ import type { DocumentChannel } from './context'
 
 /** How often a request goes again after the tab that had it left without answering. */
 const MAX_RESENDS = 5
+/** How often one goes again to a tab that did not answer in time; each asks for the whole time. */
+const MAX_SILENT = 2
 
 /** What a write removes, and the run it is written for (`run`: only while it holds the lock). */
 export type WriteOptions = { clear?: ThreadClearable[]; run?: string }
@@ -28,11 +30,18 @@ export function createRecords(options: {
   awaitChannel?(documentId: string): Promise<DocumentChannel>
   /** The document's tab said its threads are not in step with the room (`-32014`). */
   outOfStep?(documentId: string): void
+  /** Whether a tab has the document open but is out of step now, as for a moment after a sleep. */
+  catchingUp?: (documentId: string) => boolean
 }) {
+  const noTab = () => new RPCError(RPC_ERROR.badState, 'No tab has this document open')
+
+  /**
+   * The document's data for a request someone waits on: refused at once when no tab has the
+   * document open, while one only out of step for a moment is waited for (fork).
+   */
   function channelOf(documentId: string): DocumentChannel {
-    const channel = options.channel(documentId)
-    if (!channel) throw new RPCError(RPC_ERROR.badState, 'No tab has this document open')
-    return channel
+    if (!options.channel(documentId) && !options.catchingUp?.(documentId)) throw noTab()
+    return followingChannel(documentId)
   }
 
   /**
@@ -45,12 +54,13 @@ export function createRecords(options: {
     const current = async () => {
       const channel = options.channel(documentId)
       if (channel) return channel
-      if (!options.awaitChannel) return channelOf(documentId)
+      if (!options.awaitChannel) throw noTab()
       return options.awaitChannel(documentId)
     }
     return {
       async request(method, params) {
         let resent = 0
+        let silent = 0
         for (;;) {
           try {
             return await (await current()).request(method, params)
@@ -58,6 +68,8 @@ export function createRecords(options: {
             const stepped = error instanceof RPCError && error.code === RPC_ERROR.outOfStep
             if (stepped && options.outOfStep) options.outOfStep(documentId)
             else if (error instanceof AppClosedError && resent < MAX_RESENDS) resent += 1
+            // What the app writes for these is the same done twice.
+            else if (error instanceof AppSilentError && silent < MAX_SILENT) silent += 1
             else throw error
           }
         }

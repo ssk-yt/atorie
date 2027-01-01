@@ -67,6 +67,8 @@ export function createLocks(options: {
   stopRun(threadId: string): void
   takeoverAfterMs: number
   lockSettleMs: number
+  /** Forgets the lines of a run that waited to be shared: another machine has the thread. */
+  dropLines(threadId: string, runId: string): void
   /** Where the runs an earlier Companion left are kept, and this one's until they are settled. */
   unsettled?: ThreadsStore['unsettled']
 }) {
@@ -125,6 +127,7 @@ export function createLocks(options: {
       }
     })
     options.stopRun(threadId)
+    options.dropLines(threadId, turn.runId)
     if (why === 'appGone') {
       const runs = stale.get(documentId) ?? []
       runs.push({ threadId, runId: turn.runId, person: personOf(warm.cli, turn) })

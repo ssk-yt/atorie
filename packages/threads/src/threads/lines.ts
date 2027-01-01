@@ -90,6 +90,17 @@ export function sessionEntries(lines: readonly TranscriptLine[]): SessionEntry[]
   return entries
 }
 
+/** The lines with the first of the CLI's own following `tip`, the last one the transcript holds. */
+export function chainedTo(lines: readonly TranscriptLine[], tip: string | null): TranscriptLine[] {
+  const first = lines.findIndex((line) => !line.notice)
+  return lines.map((line, index) => {
+    if (index !== first) return line
+    const entry = v.safeParse(v.pipe(v.string(), v.parseJson(), entrySchema), line.raw)
+    if (!entry.success || !('parentUuid' in entry.output)) return line
+    return { ...line, raw: JSON.stringify({ ...entry.output, parentUuid: tip }) }
+  })
+}
+
 /** The last line the CLI wrote, which its next line links to (notices are not in its chain). */
 export function chainTip(lines: readonly TranscriptLine[]): string | null {
   return lines.findLast((line) => !line.notice)?.uuid ?? null

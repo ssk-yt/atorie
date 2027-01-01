@@ -43,3 +43,11 @@ export class AppClosedError extends Error {
     this.name = 'AppClosedError'
   }
 }
+
+/** A tab did not answer a request in time, as while its page is busy; it may still do it. */
+export class AppSilentError extends Error {
+  constructor(method: string) {
+    super(`The app did not answer ${method}`)
+    this.name = 'AppSilentError'
+  }
+}

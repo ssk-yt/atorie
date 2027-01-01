@@ -1,4 +1,4 @@
-import { AppClosedError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
+import { AppClosedError, AppSilentError, RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   registerFrameSchema,
   rpcRequestSchema,
@@ -167,7 +167,7 @@ export function startCompanionServer(options: CompanionServerOptions): Companion
               return new Promise((resolve, reject) => {
                 const timer = setTimeout(() => {
                   waiting.delete(id)
-                  reject(new Error(`The app did not answer ${method}`))
+                  reject(new AppSilentError(method))
                 }, options.requestMs ?? DEADLINE_MS.request)
                 waiting.set(id, { resolve, reject, timer, socketId: socket.data.id })
                 send(socket, { jsonrpc: '2.0', id, method, params })

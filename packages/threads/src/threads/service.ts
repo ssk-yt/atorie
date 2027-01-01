@@ -1,3 +1,4 @@
+import { LINES_WAITING } from '#threads/protocol/compaction'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import { LOCK_SETTLE_MS, TAKEOVER_AFTER_MS } from '#threads/protocol/locks'
 import { restorePreface, restoresAnswered } from '#threads/protocol/restores'
@@ -6,16 +7,14 @@ import {
   type CLIName,
   type OutgoingMessage,
   type RunSettings,
-  type RunTrigger,
   type ThreadNotification,
   type ThreadRecord,
   type ThreadsCreateParams,
-  type ThreadsSendParams,
-  type Via
+  type ThreadsSendParams
 } from '#threads/protocol/schema'
 import { runSettingsOf } from '#threads/protocol/settings'
 import type { ThreadsTakeoverParams } from '#threads/protocol/takeover/schema'
-import type { RateLimitReport, RunHandle, RunResult } from '#threads/runners/types'
+import type { RateLimitReport, RunResult } from '#threads/runners/types'
 
 import { composeMessage } from './attachments'
 import { createCompaction } from './compaction'
@@ -27,6 +26,7 @@ import { createModels } from './models'
 import { permissionRequests, rememberedTools, type PermissionAnswer } from './permissions'
 import { createProcessIO, log, type Turn, type Warm } from './process-io'
 import { createRecords } from './records'
+import type { ActiveRun, RunHow } from './runs'
 import { createMessageQueue, createScheduler, waitReason, type WaitReason } from './scheduler'
 import { bundledSkills, type SkillInfo } from './skills'
 import { createWarms } from './warms'
@@ -36,22 +36,6 @@ export { GRACE_MS, type ThreadServiceOptions } from './options'
 import { requireCLI, requireEditor, type ThreadServiceOptions } from './options'
 
 export { PERMISSION_REASON_PREFIX } from './process-io'
-
-/**
- * What a run is for: what started it, a message's origin in another thread, whether it waits, and
- * the page that asked, which the lock names as its runner.
- */
-type RunHow = { trigger: RunTrigger; via?: Via; mode?: 'steer' | 'queue'; who: Peer }
-
-/** A run waiting for its turn to start, or running. */
-type ActiveRun = {
-  runId: string
-  documentId: string
-  handle?: RunHandle
-  /** Stopped before its turn started: it never sends. */
-  stopped: boolean
-  cancel(): void
-}
 
 /**
  * Threads on this machine (03 §2.4): starts a run for a message when the scheduler lets it,
@@ -82,7 +66,8 @@ export function createThreadService(options: ThreadServiceOptions) {
     channel: options.channel,
     broadcast,
     awaitChannel: options.awaitChannel,
-    outOfStep: options.outOfStep
+    outOfStep: options.outOfStep,
+    catchingUp: options.catchingUp
   })
   const { channelOf, followingChannel, readThread, readAgent, patch, setState } = records
   const locks = createLocks({
@@ -95,6 +80,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     },
     takeoverAfterMs: options.takeoverAfterMs ?? TAKEOVER_AFTER_MS,
     lockSettleMs: options.lockSettleMs ?? LOCK_SETTLE_MS,
+    dropLines: (threadId, runId) => io.outbox.drop(threadId, runId),
     unsettled: store?.unsettled
   })
 
@@ -114,9 +100,13 @@ export function createThreadService(options: ThreadServiceOptions) {
     requests,
     rememberedIn: rememberedFor,
     remember,
-    noteLimit
+    noteLimit,
+    mine: locks.mine,
+    running: (threadId) => runs.has(threadId),
+    writeRetryMs: options.writeRetryMs,
+    writeLaterMs: options.writeLaterMs
   })
-  const { noteFallback, written } = io
+  const { noteFallback, written, outbox } = io
   const compactIfLong = createCompaction(options.compactOverBytes)
 
   let bundled: Promise<SkillInfo[]> | null = null
@@ -147,6 +137,8 @@ export function createThreadService(options: ThreadServiceOptions) {
   ) {
     const { documentId, record, active } = at
     const { runId } = active
+    // What an earlier run could not get written goes first: a new process resumes from it.
+    await outbox.flush(record.id, undefined).catch(() => false)
     const { warm, fallbackFrom } = await warmFor(documentId, record, at.agent, settings)
     if (warm.grace) clearTimeout(warm.grace)
     warm.grace = null
@@ -226,6 +218,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     const started = turn?.started ?? Date.now()
     const lost = turn?.lost
     warm.turn = null
+    warm.lastRun = runId
     const { documentId, threadId } = warm
     runs.delete(threadId)
     requests.cancel(threadId)
@@ -253,7 +246,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     })
     // The lock is someone else's now, or no tab can write: the record is not this run's to end.
     if (!lost) await endRecord(warm, turn, runId, outcome)
-
+    outbox.later(threadId)
     next?.()
   }
 
@@ -275,7 +268,8 @@ export function createThreadService(options: ThreadServiceOptions) {
       }
       // The agent may have said it waits on the person (`set_thread_summary`).
       const state = outcome.result === 'error' ? 'error' : (record?.endState ?? 'complete')
-      await setState(channel, documentId, threadId, state, outcome.error, {
+      const reason = outcome.error ?? (outbox.has(threadId) ? LINES_WAITING : undefined)
+      await setState(channel, documentId, threadId, state, reason, {
         clear: ['runner', 'endState'],
         run: runId
       })
@@ -465,6 +459,7 @@ export function createThreadService(options: ThreadServiceOptions) {
         throw new RPCError(RPC_ERROR.busy, 'This thread is running', { reason: 'running' })
       const warm = warms.get(id)
       if (warm) await closeWarm(warm)
+      outbox.drop(id)
       return { ok: true }
     },
 
@@ -546,6 +541,7 @@ export function createThreadService(options: ThreadServiceOptions) {
     async tabReturned(documentId: string) {
       const channel = followingChannel(documentId)
       await locks.releaseStale(channel, documentId, (id) => runs.has(id))
+      await outbox.flushDocument(documentId)
     },
 
     /** The skills an agent can be given (03 §2.4 `skills.list`). */
@@ -591,6 +587,7 @@ export function createThreadService(options: ThreadServiceOptions) {
 
     /** Ends every CLI, as the Companion stops. */
     async closeAll() {
+      outbox.close()
       await Promise.all([...warms.values()].map((warm) => closeWarm(warm)))
     }
   }

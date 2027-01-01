@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, jest, test } from 'bun:test'
 
 import { asDouble } from '@open-pencil/test-support/doubles'
 
@@ -48,6 +48,29 @@ describe('a message waiting for the threads to be in step', () => {
     ).toEqual({ silentMs: 0 })
     forgetStep('step-alone')
     expect(isInStep('step-alone')).toBe(true)
+  })
+
+  test('goes on alone again after a sleep while the room stays out of reach', async () => {
+    jest.useFakeTimers()
+    try {
+      let told = 0
+      awaitStep('step-slept', 20)
+      // Out of step all along, the link has nothing to say as it asks the room again.
+      const link = { onStep: () => () => undefined, resync: () => undefined }
+      const stop = followStep('step-slept', asDouble(link), () => {
+        told += 1
+      })
+      jest.advanceTimersByTime(20)
+      expect(told).toBe(1)
+      jest.setSystemTime(Date.now() + 60_000)
+      expect(() => requireInStep('step-slept')).toThrow()
+      jest.advanceTimersByTime(10_000)
+      expect(told).toBe(2)
+      requireInStep('step-slept')
+      stop()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   test('tells the Companion when the page goes on alone, and again once in step', async () => {

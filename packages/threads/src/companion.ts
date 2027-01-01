@@ -278,6 +278,7 @@ export function createCompanion(options: CompanionOptions = {}) {
         ownsPeer: (candidate) => ownPeers.has(candidate),
         awaitChannel,
         outOfStep: wentOutOfStep,
+        catchingUp: (documentId) => outOfStep.has(documentId) && writers.has(documentId),
         takeoverAfterMs: options.takeoverAfterMs,
         lockSettleMs: options.lockSettleMs,
         compactOverBytes: options.compactOverBytes

@@ -1,5 +1,5 @@
 export { BROWSER_DOWNLOADING } from './browser'
-export { COMPACTING, isCompactBoundary } from './compaction'
+export { COMPACTING, isCompactBoundary, LINES_WAITING } from './compaction'
 export {
   agentAccessSchema,
   clisChooseResultSchema,

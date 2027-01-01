@@ -1,6 +1,6 @@
 import { BROWSER_INSTALL, BROWSER_PREFIX, type ThreadBrowser } from '#threads/browser/browsers'
 import { BROWSER_DOWNLOADING } from '#threads/protocol/browser'
-import { COMPACTING } from '#threads/protocol/compaction'
+import { COMPACTING, LINES_WAITING } from '#threads/protocol/compaction'
 import { RPC_ERROR, RPCError } from '#threads/protocol/errors'
 import {
   runnerSchema,
@@ -29,6 +29,7 @@ import { SECOND_MS, untilAborted } from '@open-pencil/std/timing'
 import { offloadEntry } from './blobs'
 import { nodeIdsOf, type documentIO, type DocumentChannel } from './context'
 import { carriedBytes, noticeLine, shareableLines } from './lines'
+import { createOutbox } from './outbox'
 import { decide, denialMessage, shortToolName, type PermissionRequests } from './permissions'
 import type { Records } from './records'
 
@@ -53,6 +54,8 @@ export interface Turn {
   mode: PermissionMode
   /** The person's own line is not in the transcript yet. */
   humanPending: boolean
+  /** The CLI has written the person's line, which may still wait to be shared. */
+  humanWritten?: boolean
   started: number
   /** The agent has answered; its CLI now summarizes the conversation (`compaction.ts`). */
   compacting?: boolean
@@ -93,7 +96,9 @@ export interface Warm {
   /** Summarizing did not help: not tried again in this process. */
   compactFailed?: boolean
   turn: Turn | null
-  /** Lines the CLI wrote while no turn ran, as it starts: they belong to the next turn. */
+  /** The run of the turn before, whose lines may still come after it ended. */
+  lastRun?: string
+  /** Lines the CLI wrote before its first turn, as it starts: they belong to that turn. */
   early: SessionEntry[]
   /** The lines still being written to the shared transcript, in order (`append`). */
   writing: Promise<void>
@@ -106,7 +111,7 @@ export interface Warm {
  * text and tools it streams, what it used, and the tool calls it asks to make.
  */
 export function createProcessIO(options: {
-  broadcast(notification: ThreadNotification): void
+  broadcast: (notification: ThreadNotification) => void
   records: Records
   /** Whether the turn still holds its thread's lock; a turn that lost it stops (03 §2.7). */
   holdsLock(warm: Warm): Promise<boolean>
@@ -117,9 +122,36 @@ export function createProcessIO(options: {
   rememberedIn(threadId: string): ReadonlySet<string>
   remember(threadId: string, toolName: string): void
   noteLimit(cli: CLIName, report: RateLimitReport): void
+  /** Whether no other machine holds the lock. */
+  mine: (runner: ThreadRunner | undefined) => boolean
+  /** Whether a run of the thread is going. */
+  running: (threadId: string) => boolean
+  writeRetryMs?: readonly number[]
+  writeLaterMs?: number
 }) {
-  const { patch, setState } = options.records
+  const { patch, readThread, setState } = options.records
   const { requests, rememberedIn } = options
+  /** Where lines wait until the tab has written them. */
+  const outbox = createOutbox({
+    records: options.records,
+    mine: options.mine,
+    running: options.running,
+    broadcast: options.broadcast,
+    log,
+    retryMs: options.writeRetryMs,
+    laterMs: options.writeLaterMs,
+    caughtUp: (documentId, threadId) => {
+      void noteCaughtUp(documentId, threadId).catch(() => undefined)
+    }
+  })
+
+  /** The thread no longer says that some of its conversation waits to be written. */
+  async function noteCaughtUp(documentId: string, threadId: string) {
+    const channel = options.records.followingChannel(documentId)
+    const { state, stateReason } = await readThread(channel, documentId, threadId)
+    if (stateReason !== LINES_WAITING || options.running(threadId)) return
+    await setState(channel, documentId, threadId, state)
+  }
 
   /** Adds up what the thread's runs used and shows how full its context is (05 §5.5). */
   function recordUsage(warm: Warm, runId: string, report: RunUsage) {
@@ -257,64 +289,77 @@ export function createProcessIO(options: {
     return { behavior: 'allow' }
   }
 
-  /** Lines the CLI wrote: shared with the turn they belong to, images and large results out. */
+  /** The entry with its images and large results out, or as it is while the tab takes none. */
+  async function offloaded(warm: Warm, entry: SessionEntry): Promise<SessionEntry> {
+    try {
+      return (await offloadEntry(entry, warm.io.blobs)).entry
+    } catch (error) {
+      log(warm.threadId, `could not move a line's images out: ${String(error)}`)
+      return entry
+    }
+  }
+
+  /**
+   * Lines the CLI wrote: shared with the turn they belong to, images and large results out. Those
+   * that come with no turn running are the turn's before, and are shared at once: kept for the
+   * next one, a reply would stay unseen until the person writes again.
+   */
   async function written(warm: Warm, entries: SessionEntry[]) {
     const kept: SessionEntry[] = []
-    for (const entry of entries) kept.push((await offloadEntry(entry, warm.io.blobs)).entry)
-    const turn = warm.turn
-    if (!turn) {
+    for (const entry of entries) kept.push(await offloaded(warm, entry))
+    const { turn, documentId, threadId } = warm
+    const runId = turn?.runId ?? warm.lastRun
+    if (runId === undefined) {
       for (const entry of kept) warm.early.push(entry)
       return
     }
-    const context = { cli: warm.cli, runId: turn.runId, tip: warm.tip }
+    const context = { cli: warm.cli, runId, tip: warm.tip }
     const shared = shareableLines(
       kept,
-      turn.humanPending
+      turn && !turn.humanWritten
         ? { ...context, author: turn.author, attachments: turn.message, via: turn.via }
         : context
     )
     warm.tip = shared.tip
-    const lines = shared.lines
+    const { lines } = shared
     // Lines of a turn that lost its lock are not shared: the thread goes on elsewhere.
-    if (lines.length === 0 || turn.lost) return
-    const { documentId, threadId } = warm
+    if (lines.length === 0 || turn?.lost) return
+    if (turn && lines.some((line) => line.author !== undefined)) turn.humanWritten = true
+    warm.carried = carriedBytes(lines, warm.carried)
+    outbox.put(documentId, threadId, lines)
+    if (turn) await shareTurn(warm, turn)
+    else await outbox.flushLater(threadId)
+  }
+
+  /** Writes what waits of the thread, while the turn holds its lock. */
+  async function shareTurn(warm: Warm, turn: Turn) {
+    const { threadId } = warm
     try {
       // The app takes them only while this run holds the lock, as the room is when it writes.
-      await warm.channel.request('data.lines.append', {
-        documentId,
-        threadId,
-        lines,
-        run: turn.runId
+      await outbox.flush(threadId, turn.runId, (lines) => {
+        if (lines.some((line) => line.runId === turn.runId && line.author !== undefined))
+          turn.humanPending = false
       })
     } catch (error) {
       if (!(error instanceof RPCError) || error.code !== RPC_ERROR.locked) throw error
       const held = v.safeParse(v.object({ runner: runnerSchema }), error.data)
       options.lockLost(warm, held.success ? held.output.runner : null)
-      return
-    }
-    warm.carried = carriedBytes(lines, warm.carried)
-    if (lines.some((line) => line.author !== undefined)) turn.humanPending = false
-    for (const line of lines) {
-      options.broadcast({
-        method: 'message.completed',
-        params: { documentId, threadId, runId: turn.runId, line }
-      })
     }
   }
 
   /**
    * Takes lines the CLI wrote, in order. The CLI gives up on lines not taken within a minute and
    * drops them, so while the tab that writes them is away it is let go on before that, and the
-   * turn ends only once they are written (`Warm.writing`).
+   * turn ends only once they are written (`Warm.writing`) or have been tried for a while. They are
+   * never given back to the CLI as failed: the outbox keeps them, and would hold them twice.
    */
   function append(warm: Warm, entries: SessionEntry[]): Promise<void> {
-    const write = warm.writing.then(() => written(warm, entries))
-    warm.writing = write.catch((error: unknown) =>
-      log(warm.threadId, `could not share lines: ${String(error)}`)
-    )
+    warm.writing = warm.writing
+      .then(() => written(warm, entries))
+      .catch((error: unknown) => log(warm.threadId, `lines wait to be shared: ${String(error)}`))
     const waited = Promise.withResolvers<undefined>()
     const timer = setTimeout(() => waited.resolve(undefined), WRITE_WAIT_MS)
-    return Promise.race([write, waited.promise]).finally(() => clearTimeout(timer))
+    return Promise.race([warm.writing, waited.promise]).finally(() => clearTimeout(timer))
   }
 
   /** What a process reports, sent to the tabs as the turn in progress's. */
@@ -365,7 +410,7 @@ export function createProcessIO(options: {
     }
   }
 
-  return { recordUsage, noteFallback, permit, written, append, eventsFor }
+  return { recordUsage, noteFallback, permit, written, append, eventsFor, outbox }
 }
 
 /** What the Companion's log says about a thread's processes, to see the grace period work. */

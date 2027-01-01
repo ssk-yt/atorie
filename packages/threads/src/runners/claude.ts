@@ -277,6 +277,9 @@ function queryOptions(
     abortController: abort,
     cwd: input.cwd,
     sessionStore: store,
+    // Each line as it is written: kept back to the turn's end, they would all be lost together
+    // with an app that closes meanwhile, and other machines would see none of it.
+    sessionStoreFlush: 'eager',
     settingSources: [],
     // Only the OpenPencil server and the thread's browser: the person's own claude.ai connectors never reach a thread's
     // agent (03 §1.5), and connecting to them held each next turn for seconds.
@@ -337,7 +340,11 @@ function queryOptions(
 }
 
 /** One turn's text and images as the SDK's user message. */
-function userMessage(sessionId: string, turn: TurnInput): SDKUserMessage {
+function userMessage(
+  sessionId: string,
+  uuid: SDKUserMessage['uuid'],
+  turn: TurnInput
+): SDKUserMessage {
   const content = [
     ...turn.images.map((image) => ({
       type: 'image' as const,
@@ -353,8 +360,27 @@ function userMessage(sessionId: string, turn: TurnInput): SDKUserMessage {
     type: 'user',
     message: { role: 'user', content },
     parent_tool_use_id: null,
-    session_id: sessionId
+    session_id: sessionId,
+    uuid
   }
+}
+
+/**
+ * Whether a result ends the turn sent as `sent`. Claude Code may run a turn nobody sent, as when
+ * work it moved to the background ends; taken for the end of the person's turn, all that follows
+ * would count as written after it. A CLI that does not say what it answers is taken at its word.
+ */
+export function endsTurn(
+  message: {
+    user_message_uuid?: string
+    user_message_uuids?: string[]
+    origin?: { kind: string }
+  },
+  sent: string
+): boolean {
+  const answered =
+    message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : null)
+  return answered ? answered.includes(sent) : message.origin?.kind !== 'task-notification'
 }
 
 function resultOf(message: SDKMessage, interrupted: boolean): RunResult | null {
@@ -381,7 +407,11 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
     options: queryOptions(options, store, abort, executable)
   })
   // Set by `send`, so typed here rather than narrowed from its first value.
-  let turn = null as { finish(result: RunResult): void; interrupted: boolean } | null
+  let turn = null as {
+    finish(result: RunResult): void
+    interrupted: boolean
+    sent: string
+  } | null
   const writing: WritingCalls = new Map()
   let contextUsed = 0
   let spent = 0
@@ -401,7 +431,9 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
         if (usage) options.events.usage(usage)
         if (message.type === 'result') spent = message.total_cost_usd
         const result = resultOf(message, turn?.interrupted ?? false)
-        if (result) finish(result)
+        const ours =
+          !turn || turn.interrupted || message.type !== 'result' || endsTurn(message, turn.sent)
+        if (result && ours) finish(result)
       }
     } catch (error) {
       if (!abort.signal.aborted) finish({ result: 'error', error: errorMessage(error) })
@@ -416,10 +448,11 @@ function claudeSession(options: SessionOptions, executable?: string): RunnerSess
   return {
     send(next) {
       if (turn) throw new Error('A turn is already running in this session')
+      const sent = crypto.randomUUID()
       const done = new Promise<RunResult>((resolve) => {
-        turn = { finish: resolve, interrupted: false }
+        turn = { finish: resolve, interrupted: false, sent }
       })
-      inbox.push(userMessage(options.sessionId, next))
+      inbox.push(userMessage(options.sessionId, sent, next))
       return {
         done,
         async interrupt() {

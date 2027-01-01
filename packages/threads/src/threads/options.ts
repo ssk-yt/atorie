@@ -48,6 +48,8 @@ export interface ThreadServiceOptions {
    * waits for a tab back in step, as for one that left.
    */
   outOfStep?(documentId: string): void
+  /** Whether a tab has the document open but is out of step now. */
+  catchingUp?: (documentId: string) => boolean
   /** How long a runner must be silent before its thread may be taken over; tests shorten it. */
   takeoverAfterMs?: number
   /** How long a takeover waits for the room to sync; tests shorten it. */
@@ -60,6 +62,10 @@ export interface ThreadServiceOptions {
   scheduler?: Scheduler
   /** How long a CLI stays up after a turn; tests shorten it. */
   grace?: Partial<typeof GRACE_MS>
+  /** The waits between tries of a transcript write the tab failed, in ms; tests shorten them. */
+  writeRetryMs?: readonly number[]
+  /** How often lines left over from a run are tried again, in ms; tests shorten it. */
+  writeLaterMs?: number
   /** How long a conversation may grow before its CLI summarizes it, in bytes; tests shorten it. */
   compactOverBytes?: number
   /** This machine's own record (06 §3): settings, what was allowed, processes, events. */

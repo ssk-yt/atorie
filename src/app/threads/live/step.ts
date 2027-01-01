@@ -88,6 +88,8 @@ function wokeUp(documentId: string): boolean {
     // What went on alone before the sleep no longer stands: others may have written since.
     stopAlone(documentId)
     room.link.resync()
+    // Out of step already, the link says nothing new: the wait to go on alone starts over here.
+    if (outOfStep.has(documentId)) nowOutOfStep(documentId)
   }
   return slept
 }
