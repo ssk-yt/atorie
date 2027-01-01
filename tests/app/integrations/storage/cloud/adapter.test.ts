@@ -34,6 +34,8 @@ function cloudServer() {
   const objects = new Map<string, Uint8Array>()
   /** Whether the person is in the workspace; one invited to a document may not list it. */
   let listable = true
+  /** Whether the next commit lands without its answer reaching the client. */
+  let loseAnswer = false
   let fullReads = 0
   let cancelledReads = 0
   /**
@@ -163,6 +165,10 @@ function cloudServer() {
           checksum: String(body.checksum),
           images: named
         })
+        if (loseAnswer) {
+          loseAnswer = false
+          throw new TypeError('The answer never came')
+        }
         return json({ document: summary(upload.documentId, doc) })
       }
     ],
@@ -276,6 +282,7 @@ function cloudServer() {
     const doc = documents.get(id)
     if (!doc) return
     doc.revision = crypto.randomUUID()
+    doc.checksum = undefined
     objects.set(doc.revision, new Uint8Array([9]))
   }
 
@@ -285,6 +292,9 @@ function cloudServer() {
     objectFetch,
     saveElsewhere,
     documents,
+    loseNextAnswer() {
+      loseAnswer = true
+    },
     refuseListing() {
       listable = false
     },
@@ -442,6 +452,34 @@ describe('Cloud storage adapter', () => {
       }
     )
     await expect(stale).rejects.toBeInstanceOf(StorageRevisionConflictError)
+  })
+
+  test('builds on its own save whose answer was lost, and on nobody else’s', async () => {
+    const server = cloudServer()
+    const storage = adapter(server)
+    const id = crypto.randomUUID()
+    const metadata = { name: 'Doc', updatedAt: '' }
+    const first = await storage.putDocument(id, new Uint8Array([1]), metadata)
+    let unanswered: string | null = null
+    const put = (bytes: number[]) =>
+      storage.putDocument(id, new Uint8Array(bytes), metadata, undefined, {
+        baseRevision: first.revision,
+        unanswered,
+        onCommit: async (stored) => {
+          unanswered = stored
+        }
+      })
+    server.loseNextAnswer()
+    await expect(put([2])).rejects.toThrow()
+    const landed = server.documents.get(id)?.revision
+    expect(landed).not.toBe(first.revision)
+
+    const next = await put([2, 3])
+    expect(next.revision).toBe(server.documents.get(id)?.revision ?? '')
+    expect(next.revision).not.toBe(landed)
+
+    server.saveElsewhere(id)
+    await expect(put([2, 3, 4])).rejects.toBeInstanceOf(StorageRevisionConflictError)
   })
 
   // A 409 taken for a plain failure is tried again from the same old revision, never to succeed.

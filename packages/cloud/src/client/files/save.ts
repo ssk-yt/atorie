@@ -53,6 +53,8 @@ export async function saveCloudDocument(input: {
   leftRoom?: string
   objectFetch: CloudObjectFetch
   onProgress?: (progress: CloudTransferProgress) => void
+  /** Told the file's checksum right before its commit, whose answer may be lost though it lands. */
+  onCommit?: (checksum: string) => Promise<void>
 }): Promise<DocumentSummary> {
   const { cloud, documentId, document, objectFetch } = input
   const save = async () => {
@@ -66,6 +68,7 @@ export async function saveCloudDocument(input: {
       objectFetch,
       onProgress: input.onProgress
     })
+    await input.onCommit?.(document.checksum)
     return cloud.commitUpload(upload.uploadId, {
       checksum: document.checksum,
       name: input.name,

@@ -134,26 +134,37 @@ export function createCloudStorageAdapter(
       }
       // The workspace keeps images once; the stored file names them and uploads only those it lacks.
       const document = await prepareCloudDocument(bytes)
-      try {
+      const save = async (base: string | null) => {
         const committed = await saveCloudDocument({
           cloud,
           documentId: id,
           document,
           name,
           kind,
-          baseRevision,
+          baseRevision: base,
           leftRoom: options?.leftRoom ?? undefined,
           objectFetch: (input, init) => dependencies.objectFetch(input, init),
-          onProgress
+          onProgress,
+          onCommit: options?.onCommit
         })
         return { revision: committed.currentRevisionId }
+      }
+      try {
+        return await save(baseRevision)
       } catch (error) {
-        if (revisionConflict(error)) {
-          // Failing to name the newer revision leaves a conflict all the same, never a plain
-          // failure to try again from the revision the server just refused.
-          throw new StorageRevisionConflictError(await currentRevision(id).catch(() => null))
+        if (!revisionConflict(error)) throw error
+        // Failing to name the newer revision leaves a conflict all the same, never a plain
+        // failure to try again from the revision the server just refused.
+        const newest = await cloud.getDocument(id).catch(() => null)
+        const own = [document.checksum, options?.unanswered]
+        if (!newest || !own.includes(newest.checksum)) {
+          throw new StorageRevisionConflictError(newest?.revisionId ?? null)
         }
-        throw error
+        // The newer revision is a save from here that landed though its answer was lost.
+        return save(newest.revisionId).catch(async (again: unknown) => {
+          if (!revisionConflict(again)) throw again
+          throw new StorageRevisionConflictError(await currentRevision(id).catch(() => null))
+        })
       }
     },
 

@@ -96,14 +96,25 @@ async function runJob(job: OutboxJob): Promise<void> {
       ({ transferredBytes, totalBytes }) => {
         if (totalBytes) setUploadProgress(job.canvasId, transferredBytes / totalBytes)
       },
-      { baseRevision: meta.remoteRevision ?? null, leftRoom: meta.leftRoom ?? null }
+      {
+        baseRevision: meta.remoteRevision ?? null,
+        leftRoom: meta.leftRoom ?? null,
+        unanswered: meta.unanswered ?? null,
+        onCommit: async (stored) => {
+          await store.updateMeta(job.canvasId, { unanswered: stored })
+        }
+      }
     )
   } finally {
     setUploadProgress(job.canvasId, null)
   }
   // Later local edits build on what was just stored, even when they arrived mid-upload.
   if (written.revision !== null) {
-    await store.updateMeta(job.canvasId, { remoteRevision: written.revision, leftRoom: null })
+    await store.updateMeta(job.canvasId, {
+      remoteRevision: written.revision,
+      leftRoom: null,
+      unanswered: null
+    })
   }
   // Only mark synced if still on this revision and no other pending work for newer rev
   const latest = await store.getMeta(job.canvasId)

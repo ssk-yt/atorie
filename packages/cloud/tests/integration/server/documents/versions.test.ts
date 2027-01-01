@@ -196,6 +196,27 @@ describe('Cloud version history', () => {
     }
   })
 
+  test('a save dates its document', async () => {
+    const { runtime, documentId, save } = await testApp()
+    try {
+      const long = new Date('2026-01-01T00:00:00.000Z')
+      await runtime.database
+        .updateTable('document')
+        .set({ updatedAt: long })
+        .where('id', '=', documentId)
+        .execute()
+      await save()
+      const { updatedAt } = await runtime.database
+        .selectFrom('document')
+        .select('updatedAt')
+        .where('id', '=', documentId)
+        .executeTakeFirstOrThrow()
+      expect(new Date(updatedAt).getTime()).toBeGreaterThan(long.getTime())
+    } finally {
+      await runtime.close()
+    }
+  })
+
   test('names the current state, and deleting its info leaves a checkpoint', async () => {
     const context = await testApp()
     try {

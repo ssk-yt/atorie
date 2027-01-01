@@ -166,7 +166,8 @@ export function createDocumentUploads(
         // A revision may also retitle its document, or say the file it holds is a board.
         ...omitBy({ name, kind }, isUndefined),
         currentRevisionId: revisionId,
-        version: (expression) => expression('version', '+', 1)
+        version: (expression) => expression('version', '+', 1),
+        updatedAt: new Date()
       })
       .where('id', '=', upload.documentId)
       .execute()

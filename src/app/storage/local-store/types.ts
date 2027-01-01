@@ -33,6 +33,8 @@ export type LocalCanvasMeta = LocalCanvasLocation & {
   conflictRevision?: string | null
   /** The live room local edits were made outside of, kept until an upload carries them. */
   leftRoom?: string | null
+  /** What an upload was storing when its answer went missing, kept until one is answered. */
+  unanswered?: string | null
 }
 
 /** Index-only row for remote canvases not yet downloaded (no fig body). */

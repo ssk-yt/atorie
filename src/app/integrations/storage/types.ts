@@ -59,6 +59,13 @@ export type StoragePutOptions = {
    * with rooms starts that one over from the stored file.
    */
   leftRoom?: string | null
+  /**
+   * What `onCommit` gave for an earlier write whose answer never came. When that is what the
+   * provider holds now, the newer revision is this device's own and the write builds on it.
+   */
+  unanswered?: string | null
+  /** Told what identifies the stored file right before the write that makes it current. */
+  onCommit?: (stored: string) => Promise<void>
 }
 
 export type StoragePutResult = {

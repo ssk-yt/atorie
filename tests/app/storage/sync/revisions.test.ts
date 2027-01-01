@@ -33,6 +33,8 @@ function revisionedProvider() {
   const writes: { id: string; base: string | null; leftRoom?: string }[] = []
   // The Cloud adapter can report a conflict without being able to name the newer revision.
   let conflictsNameRevision = true
+  let loseAnswer = false
+  const unanswered: (string | null)[] = []
   const adapter: StorageAdapter = {
     async testConnection() {
       return { ok: true, message: '' }
@@ -59,7 +61,14 @@ function revisionedProvider() {
         throw new StorageRevisionConflictError(conflictsNameRevision ? current.revision : null)
       }
       counter += 1
+      unanswered.push(options?.unanswered ?? null)
+      await options?.onCommit?.(`sum-${counter}`)
       documents.set(id, { bytes, revision: `r${counter}`, name: metadata.name })
+      if (loseAnswer) {
+        loseAnswer = false
+        documents.set(id, { bytes, revision: base ?? '', name: metadata.name })
+        throw new Error('The answer never came')
+      }
       return { revision: `r${counter}` }
     },
     async deleteDocument(id) {
@@ -73,6 +82,10 @@ function revisionedProvider() {
     adapter,
     documents,
     writes,
+    unanswered,
+    loseNextAnswer() {
+      loseAnswer = true
+    },
     hideConflictRevisions() {
       conflictsNameRevision = false
     },
@@ -172,6 +185,19 @@ describe('storage revisions', () => {
       undefined
     ])
     expect(await store.getMeta('canvas-1')).toMatchObject({ syncStatus: 'synced', leftRoom: null })
+  })
+
+  test('remembers what it was storing until a save is answered', async () => {
+    await save('canvas-1', [1])
+    provider.loseNextAnswer()
+    await save('canvas-1', [1, 2])
+    expect(await store.getMeta('canvas-1')).toMatchObject({ unanswered: 'sum-2' })
+    await save('canvas-1', [1, 2, 3])
+    expect(provider.unanswered).toEqual([null, null, 'sum-2'])
+    expect(await store.getMeta('canvas-1')).toMatchObject({
+      syncStatus: 'synced',
+      unanswered: null
+    })
   })
 
   test('keeps both versions and waits for a choice when someone else saved first', async () => {
