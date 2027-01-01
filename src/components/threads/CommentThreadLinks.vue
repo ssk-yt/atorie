@@ -2,13 +2,8 @@
 import { computed } from 'vue'
 
 import { useEditorStore } from '@/app/editor/active-store'
-import {
-  MOCK_THREADS,
-  mockUI,
-  openThread,
-  threadAnchorId,
-  threadById
-} from '@/app/threads/mock/store'
+import { showThreadInIsle } from '@/app/threads/isles'
+import { MOCK_THREADS, mockUI, threadAnchorId, threadById } from '@/app/threads/mock/store'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
@@ -29,9 +24,9 @@ const threads = computed(() => [
   ...MOCK_THREADS.filter((thread) => thread.originComment?.id === commentId && !thread.archived)
 ])
 
-function open(id: string) {
-  openThread(id)
+async function open(id: string) {
   const thread = threadById(id)
+  if (thread) await showThreadInIsle(store, thread)
   const nodeId = thread ? threadAnchorId(store, thread) : null
   if (nodeId) store.select([nodeId])
 }

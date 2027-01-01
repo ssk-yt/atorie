@@ -2,6 +2,7 @@
 import { isEqual, omit } from 'es-toolkit'
 import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 
+import { onIsleMap } from '@open-pencil/core'
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
@@ -10,6 +11,7 @@ import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { canvasToolbarRect } from '@/app/editor/canvas/obstacles'
 import { threadsLive } from '@/app/threads/enabled'
+import { showThreadInIsle, threadIsle } from '@/app/threads/isles'
 import { useLiveThreads } from '@/app/threads/live/session'
 import { flyToBounds } from '@/app/threads/mock/camera'
 import { onFoldEnter, onFoldLeave } from '@/app/threads/mock/fold-motion'
@@ -17,7 +19,6 @@ import { MEMBERS } from '@/app/threads/mock/mentions'
 import { mostUrgent } from '@/app/threads/mock/order'
 import {
   bringToFront,
-  childrenOf,
   dockThreadAt,
   mockUI,
   openThread,
@@ -39,6 +40,7 @@ import Avatar from './Avatar.vue'
 import BadgeThreadList from './BadgeThreadList.vue'
 import StateMark from './StateMark.vue'
 import ThreadWindow from './ThreadWindow.vue'
+import { useWindowPlaces } from './window-places'
 
 /** Below the fold zoom (when tried), windows are tags of one line rather than shrunken windows. */
 const folded = computed(
@@ -55,10 +57,23 @@ function unfold(threadId: string, at: Vector) {
   void flyToBounds(store, at.x - 384, at.y - 60, at.x + 456, at.y + 520, { maxZoom: 1 })
 }
 
-/** `scale(…)` for overlays that follow the canvas below the chosen zoom, or none. */
-function overlayScale(zoom: number): string | undefined {
+/** A pressed tag opens its window; on the map, in the isle it belongs to. */
+function openTag(w: FloatingWindow) {
+  const thread = threadById(w.id)
+  if (!thread || !onIsleMap(store.state) || !threadIsle(store, thread)) return unfold(w.id, w.place)
+  focusWindow(w.id, w.nodeId)
+  void showThreadInIsle(store, thread)
+}
+
+/** How far overlays shrink with the canvas, below the chosen zoom. */
+function overlayShrink(zoom: number): number {
   const limit = mockUI.scaleBelowZoom
-  return limit > 0 && zoom < limit ? `scale(${zoom / limit})` : undefined
+  return limit > 0 && zoom < limit ? zoom / limit : 1
+}
+
+function overlayScale(zoom: number): string | undefined {
+  const shrink = overlayShrink(zoom)
+  return shrink < 1 ? `scale(${shrink})` : undefined
 }
 
 const { canvasEl, drawn = null } = defineProps<{
@@ -178,67 +193,10 @@ const working = computed(() => {
 
 const { isMobile } = useViewportKind()
 
-/** The anchor group a thread's window stands beside, if it has one on this page. */
-function windowGroup(thread: MockThread) {
-  const first = threadAnchorId(store, thread)
-  return (
-    groups.value.find((g) => g.nodeId === first) ??
-    groups.value.find((g) => g.threads.includes(thread))
-  )
-}
-
-/** What a window stands beside on the canvas: its layer's top-right, its comment's pin, or 0,0. */
-function windowBase(thread: MockThread): Vector {
-  const group = windowGroup(thread)
-  return group
-    ? { x: group.bounds.x + group.bounds.width, y: group.bounds.y }
-    : (originPin(thread) ?? { x: 0, y: 0 })
-}
-
-/** Where a window's top-left stands on the canvas, or null while it has no place yet. */
-function windowPlace(thread: MockThread): Vector | null {
-  const offset = mockUI.offsets.get(thread.id)
-  if (!offset && !windowGroup(thread) && !originPin(thread)) return null
-  const base = windowBase(thread)
-  const { dx, dy } = offset ?? { dx: 24, dy: 0 }
-  return { x: base.x + dx, y: base.y + dy }
-}
-
-/** A thread's window width, and the gap and step between a parent's window and its children's. */
-const WINDOW_WIDTH = 384
-const CHILD_GAP = 24
-const CHILD_STEP = 48
-
-/**
- * Where a thread one started stands at first: right of its parent's window, each next one a step
- * lower (fork: an orchestrator's threads opened wherever the view was).
- */
-function besideParent(thread: MockThread): Vector | null {
-  const parent = thread.parent ? threadById(thread.parent) : undefined
-  const at = parent ? windowPlace(parent) : null
-  if (!parent || !at) return null
-  const index = Math.max(
-    0,
-    childrenOf(parent.id).findIndex((child) => child.id === thread.id)
-  )
-  return { x: at.x + WINDOW_WIDTH + CHILD_GAP, y: at.y + index * CHILD_STEP }
-}
-
-// A window with neither a layer nor a pin to stand beside takes a place on the canvas the first
-// time it opens, beside its parent's or in the middle of the view, and keeps it, as anchored
-// windows do (the room shares it, `places.ts`), rather than the middle of whatever the view shows
-// later, which would slide it across the canvas on every zoom and pan.
-watch(
-  () => [...mockUI.openWindows],
-  (ids) => {
-    for (const id of ids) {
-      const thread = threadById(id)
-      if (!thread || mockUI.offsets.has(id) || windowGroup(thread) || originPin(thread)) continue
-      const at = besideParent(thread) ?? viewCenter()
-      mockUI.offsets.set(id, { dx: at.x, dy: at.y })
-    }
-  },
-  { immediate: true }
+const { windowGroup, windowBase, putWindow, settleWindow } = useWindowPlaces(
+  store,
+  groups,
+  viewCenter
 )
 
 /** Whether a thread's window stands on the page shown: its own page, or any for one without. */
@@ -296,15 +254,7 @@ watch(
     if (!thread) return
     const rect = canvasEl.getBoundingClientRect()
     const world = store.screenToCanvas(at.clientX - rect.left, at.clientY - rect.top)
-    const nodeId = threadAnchorId(store, thread)
-    const base = nodeId
-      ? (() => {
-          const b = store.graph.getAbsoluteBounds(nodeId)
-          return { x: b.x + b.width, y: b.y }
-        })()
-      : // The place the window takes is from what it stands beside, as `windows` reads it.
-        (originPin(thread) ?? { x: 0, y: 0 })
-    mockUI.offsets.set(thread.id, { dx: world.x - base.x, dy: world.y - base.y })
+    putWindow(thread, world)
     openThread(thread.id)
   }
 )
@@ -329,23 +279,21 @@ watch(
     if (!id) return
     mockUI.reveal = null
     await nextTick()
-    const picked = folded.value ? windows.value.find((w) => w.id === id) : undefined
-    if (picked) return unfold(id, picked.place)
+    const picked = windows.value.find((w) => w.id === id)
+    if (!picked) return
+    if (folded.value) return unfold(id, picked.place)
     const element = windowElements.get(id)
-    if (!element || !canvasEl) return
-    const area = canvasEl.getBoundingClientRect()
-    const r = element.getBoundingClientRect()
-    const inView =
-      r.left >= area.left && r.right <= area.right && r.top >= area.top && r.bottom <= area.bottom
-    if (inView) return
-    const from = store.screenToCanvas(
-      r.left - area.left - REVEAL_MARGIN,
-      r.top - area.top - REVEAL_MARGIN
-    )
-    const to = store.screenToCanvas(
-      r.right - area.left + REVEAL_MARGIN,
-      r.bottom - area.top + REVEAL_MARGIN
-    )
+    if (!(element instanceof HTMLElement) || !canvasEl) return
+    // Where it stands, not where it is drawn: one that just opened is still growing into place.
+    const { panX, panY, zoom } = store.state
+    const shrink = overlayShrink(zoom)
+    const [left, top] = [picked.place.x * zoom + panX, picked.place.y * zoom + panY]
+    const right = left + element.offsetWidth * shrink
+    const bottom = top + element.offsetHeight * shrink
+    const { clientWidth, clientHeight } = canvasEl
+    if (left >= 0 && right <= clientWidth && top >= 0 && bottom <= clientHeight) return
+    const from = store.screenToCanvas(left - REVEAL_MARGIN, top - REVEAL_MARGIN)
+    const to = store.screenToCanvas(right + REVEAL_MARGIN, bottom + REVEAL_MARGIN)
     void flyToBounds(store, from.x, from.y, to.x, to.y, { maxZoom: store.state.zoom })
   }
 )
@@ -372,18 +320,9 @@ watch(
     const lift = Math.min(r.bottom - floor, r.top - (area.top + LIFT_GAP))
     if (lift <= 0) return
     const from = mockUI.offsets.get(id) ?? { dx: 24, dy: 0 }
-    mockUI.offsets.set(id, { dx: from.dx, dy: from.dy - lift / placement.value.zoom })
+    mockUI.offsets.set(id, { ...from, dy: from.dy - lift / placement.value.zoom })
   }
 )
-
-/** Where a thread's origin comment is pinned, for threads anchored to no layer. */
-function originPin(thread: { originComment?: { id?: string } }) {
-  const id = thread.originComment?.id
-  const comment = id ? comments.threads.value.find((c) => c.id === id) : undefined
-  if (!comment) return null
-  const at = comments.pinPosition(comment)
-  return { x: at.x + 24, y: at.y - 40 }
-}
 
 function toggleList(nodeId: string) {
   mockUI.listFor = mockUI.listFor === nodeId ? null : nodeId
@@ -433,6 +372,7 @@ function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
     moved = true
     const zoom = placement.value.zoom
     mockUI.offsets.set(threadId, {
+      ...from,
       dx: from.dx + (e.clientX - start.x) / zoom,
       dy: from.dy + (e.clientY - start.y) / zoom
     })
@@ -452,7 +392,10 @@ function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
       // Dropped on the right panel: dock, and forget the drag offset so undocking returns home.
       mockUI.offsets.set(threadId, from)
       dockThreadAt(threadId, zone)
+      return
     }
+    const thread = threadById(threadId)
+    if (thread) settleWindow(thread)
   }
   target.addEventListener('pointermove', move)
   target.addEventListener('pointerup', up)
@@ -557,10 +500,8 @@ function startDrag(event: PointerEvent, threadId: string, onTap?: () => void) {
                 data-fold-tag
                 class="pointer-events-auto absolute top-0 inset-s-0 flex w-max max-w-56 origin-top-left touch-none items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 ps-0.5 pe-2 text-2xs text-surface shadow-lg select-none hover:bg-hover"
                 data-canvas-obstacle
-                @pointerdown.stop="
-                  (e: PointerEvent) => startDrag(e, w.id, () => unfold(w.id, w.place))
-                "
-                @click="(e: MouseEvent) => e.detail === 0 && unfold(w.id, w.place)"
+                @pointerdown.stop="(e: PointerEvent) => startDrag(e, w.id, () => openTag(w))"
+                @click="(e: MouseEvent) => e.detail === 0 && openTag(w)"
               >
                 <Avatar
                   :name="threadOf(w).agent.name"

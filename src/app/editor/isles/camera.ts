@@ -8,11 +8,20 @@ const JUMP_MS = 180
 /** Below this an isle too large for the canvas is read from its top rather than fitted whole. */
 const READABLE_ZOOM = 0.55
 
+/** Each document's camera on its way to an isle. By its graph, as the active store is a stand-in. */
+const flights = new WeakMap<EditorStore['graph'], Promise<void>>()
+
+/** Resolves once the camera has reached the isle it is on its way to, or was stopped. */
+export async function isleArrival(store: EditorStore): Promise<void> {
+  await flights.get(store.graph)
+}
+
 /** Takes a canvas's camera from isle to isle. */
 export function createIsleCamera(store: EditorStore) {
   const { state } = store
   let flight = 0
   let heading: View | null = null
+  let arrived: () => void = () => undefined
 
   /** Where the camera is, or is on its way to. */
   function view(): View {
@@ -22,12 +31,20 @@ export function createIsleCamera(store: EditorStore) {
   function stop() {
     flight++
     heading = null
+    arrived()
   }
 
   function fly(to: View) {
     const from = { panX: state.panX, panY: state.panY, zoom: state.zoom }
     const id = ++flight
     heading = to
+    arrived()
+    flights.set(
+      store.graph,
+      new Promise((resolve) => {
+        arrived = resolve
+      })
+    )
     const { width, height } = store.getViewportSize()
     const centre = (view: View) => ({
       x: (width / 2 - view.panX) / view.zoom,
@@ -48,7 +65,7 @@ export function createIsleCamera(store: EditorStore) {
           : (1 / from.zoom - 1 / zoom) / (1 / from.zoom - 1 / to.zoom)
       store.centerOn(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, zoom)
       if (t < 1) requestAnimationFrame(step)
-      else heading = null
+      else stop()
     }
     step(start)
   }

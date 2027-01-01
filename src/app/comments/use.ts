@@ -17,7 +17,9 @@ import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { useCollabIdentity } from '@/app/collab/identity'
 import { roomForStore } from '@/app/collab/rooms'
 import { useActiveEditorStoreRef } from '@/app/editor/active-store'
+import { openIsleAt } from '@/app/editor/isles/shown'
 import type { PagePoint } from '@/app/editor/pages/point'
+import { presenceOf } from '@/app/presence/registry'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { setCommentsOnCanvas } from '@/app/settings/preferences/apply'
 import {
@@ -208,8 +210,13 @@ export const useComments = createGlobalState(() => {
     if (store.state.currentPageId !== thread.pageId && store.graph.getNode(thread.pageId)) {
       await store.switchPage(thread.pageId)
     }
-    const { x, y } = pinPosition(thread)
-    store.centerOn(x, y)
+    const at = pinPosition(thread)
+    // A pin in another isle opens that one; the view goes to the pin, not to the whole isle.
+    const presence = presenceOf(store)
+    presence.moving = true
+    openIsleAt(store, at)
+    presence.moving = false
+    store.centerOn(at.x, at.y)
     draft.value = null
     activeThreadId.value = threadId
   }

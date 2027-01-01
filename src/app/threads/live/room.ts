@@ -22,6 +22,7 @@ import {
 
 import { getBlob, whenBlobsChange } from './blobs'
 import { readMovedLines, unpackLines, type MovedLines } from './moved'
+import { windowPlaceSchema, type WindowPlace } from './schema'
 
 /**
  * A document's threads as the threads sync room holds them (06 §2.1): the ledger, each thread's
@@ -115,12 +116,6 @@ export interface ThreadsRoom {
   /** Calls `listener` after any change to the threads, lines, or agents; returns how to stop. */
   observe(listener: () => void): () => void
 }
-
-const windowPlaceSchema = v.object({
-  dx: v.pipe(v.number(), v.finite()),
-  dy: v.pipe(v.number(), v.finite())
-})
-export type WindowPlace = v.InferOutput<typeof windowPlaceSchema>
 
 /** Agents kept elsewhere than in the document: its workspace's (issue #5). */
 export interface AgentSource {
@@ -440,7 +435,8 @@ export function threadsRoom(
       ),
     setPlaces(next) {
       doc.transact(() => {
-        for (const [id, place] of next) places.set(id, { dx: place.dx, dy: place.dy })
+        for (const [id, { dx, dy, isle }] of next)
+          places.set(id, isle === undefined ? { dx, dy } : { dx, dy, isle: isle && { ...isle } })
       })
     },
     observePlaces(listener) {

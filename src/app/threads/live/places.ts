@@ -1,10 +1,11 @@
+import { isEqual } from 'es-toolkit'
 import { onScopeDispose, watch } from 'vue'
 
 import { SECOND_MS } from '@open-pencil/std/timing'
 
 import { mockUI } from '@/app/threads/mock/store'
 
-import type { ThreadsRoom, WindowPlace } from './room'
+import type { ThreadsRoom } from './room'
 import { isInStep } from './step'
 
 /*
@@ -19,10 +20,6 @@ const SHARE_SETTLE_MS = 300
 /** How often a place held while out of step looks again whether it may be shared. */
 const HELD_RETRY_MS = SECOND_MS
 
-function samePlace(a: WindowPlace | undefined, b: WindowPlace): boolean {
-  return a !== undefined && a.dx === b.dx && a.dy === b.dy
-}
-
 /**
  * Puts the room's places on the windows, follows the places others move, and shares the ones
  * moved here. Runs in the caller's effect scope, and stops with it.
@@ -36,7 +33,7 @@ export function sharePlaces(room: ThreadsRoom, inStep = () => isInStep(room.docu
   const take = (ids: readonly string[] | null) => {
     const kept = room.places()
     for (const [id, place] of kept)
-      if ((!ids || ids.includes(id)) && !samePlace(mockUI.offsets.get(id), place))
+      if ((!ids || ids.includes(id)) && !isEqual(mockUI.offsets.get(id), place))
         mockUI.offsets.set(id, place)
   }
   take(null)
@@ -49,7 +46,7 @@ export function sharePlaces(room: ThreadsRoom, inStep = () => isInStep(room.docu
     const kept = room.places()
     const settled = inStep()
     const changed = [...mockUI.offsets].filter(
-      ([id, place]) => shared.has(id) && !samePlace(kept.get(id), place)
+      ([id, place]) => shared.has(id) && !isEqual(kept.get(id), place)
     )
     const moved = new Map(changed.filter(([id]) => settled || kept.has(id)))
     if (moved.size > 0) room.setPlaces(moved)

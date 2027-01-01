@@ -92,7 +92,7 @@ describe('place_thread', () => {
     const at = place(record(), { width: 390, height: 844 })
     expect(at).toMatchObject({ parent_id: page, x: 586, y: 200 })
     expect(at.thread_window).toEqual({ x: 1000, y: 200 })
-    expect(room.places().get(ID)).toEqual({ dx: 1000, dy: 200 })
+    expect(room.places().get(ID)).toEqual({ dx: 1000, dy: 200, isle: null })
   })
 
   test('work and window keep clear of the layers there', async () => {
@@ -132,6 +132,22 @@ describe('place_thread', () => {
       x: 48,
       y: 48
     })
+  })
+
+  test('inside its own island, whichever the person is in, and the window goes with it', async () => {
+    const { graph, page, room, state, place } = await open()
+    const size = { width: 1000, height: 1000 }
+    const own = graph.createNode('SECTION', page, { x: 5000, y: 3000, ...size })
+    const open_ = graph.createNode('SECTION', page, { x: 0, y: 0, ...size })
+    state.isles = true
+    state.isleId = open_.id
+    mockUI.offsets.set(ID, {
+      dx: 5600,
+      dy: 3100,
+      isle: { id: own.id, x: 5000, y: 3000, ...size }
+    })
+    expect(place(record(), { width: 200, height: 200 }).parent_id).toBe(own.id)
+    expect(room.places().get(ID)?.isle?.id).toBe(own.id)
   })
 
   test('with a layer alone only the window moves; with neither it is refused', async () => {

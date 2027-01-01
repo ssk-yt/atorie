@@ -14,6 +14,7 @@ import {
 
 import { sharePlaces } from './places'
 import { openedThreadsRoom } from './room'
+import { windowPlaceSchema } from './schema'
 import { markUnsent, unsentThreads } from './unsent'
 
 /*
@@ -36,7 +37,7 @@ const unsentSchema = v.array(
 const windowsSchema = v.object({
   open: v.array(v.string()),
   collapsed: v.array(v.string()),
-  offsets: v.record(v.string(), v.object({ dx: v.number(), dy: v.number() }))
+  offsets: v.record(v.string(), windowPlaceSchema)
 })
 const dockSchema = v.object({
   panes: v.array(v.object({ tabs: v.array(v.string()), active: v.nullable(v.string()) }))

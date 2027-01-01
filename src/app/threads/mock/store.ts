@@ -13,6 +13,7 @@ import { getActiveEditorStoreOrNull, type EditorStore } from '@/app/editor/activ
 import { inShownIsle } from '@/app/editor/isles/shown'
 import { threadsLive } from '@/app/threads/enabled'
 import { ensureThreadsDocumentId } from '@/app/threads/live/identity'
+import type { WindowPlace } from '@/app/threads/live/schema'
 import { markUnsent, newThreadId } from '@/app/threads/live/unsent'
 
 export type MockThreadState =
@@ -704,7 +705,7 @@ export const mockUI = reactive({
   /** Comment card variant on the comment screen. */
   commentVariant: 'A' as 'A' | 'B',
   /** Window offsets from the anchor's top-right, in canvas units. */
-  offsets: new Map<string, { dx: number; dy: number }>(),
+  offsets: new Map<string, WindowPlace>(),
   /** Personal preference: below this zoom, lists and windows shrink with the canvas. 0 = never. */
   scaleBelowZoom: 0.6 as number,
   /** Personal preference: below this zoom, windows fold into a one-line tag at full size. 0 = never. */

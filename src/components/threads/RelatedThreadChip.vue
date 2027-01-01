@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { openBeside, threadById } from '@/app/threads/mock/store'
+import { useEditorStore } from '@/app/editor/active-store'
+import { openRelatedThread } from '@/app/threads/isles'
+import { threadById } from '@/app/threads/mock/store'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import Avatar from './Avatar.vue'
@@ -21,6 +23,7 @@ const {
   /** A smaller form for inside a header line. */
   compact?: boolean
 }>()
+const store = useEditorStore()
 const thread = computed(() => threadById(threadId))
 </script>
 
@@ -34,7 +37,7 @@ const thread = computed(() => threadById(threadId))
       class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-border bg-input text-surface hover:border-accent/60 hover:bg-hover"
       :class="compact ? 'px-1 py-px text-2xs' : 'px-2 py-1 text-2xs'"
       @pointerdown.stop
-      @click.stop="openBeside(threadId, fromId)"
+      @click.stop="openRelatedThread(store, threadId, fromId)"
     >
       <icon-lucide-corner-down-right
         v-if="thread.startedBy === fromId"

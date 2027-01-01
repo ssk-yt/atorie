@@ -1,14 +1,14 @@
 import * as v from 'valibot'
 
-import { ISLE_PADDING, openIsle } from '@open-pencil/core'
+import { isleOf, ISLE_PADDING, openIsle } from '@open-pencil/core'
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { commentPosition, readComments } from '@open-pencil/scene-graph/comments'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { computeBounds } from '@open-pencil/scene-graph/geometry'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 import type { ThreadRecord } from '@open-pencil/threads/protocol'
 
 import type { EditorStore } from '@/app/editor/active-store'
+import { commentPin, inheritedIsle, isleShift, placeAt, standingIsle } from '@/app/threads/isles'
 import { mockUI } from '@/app/threads/mock/store'
 
 import { inFront, threadPageFor } from './documents'
@@ -27,8 +27,6 @@ const WORK_GAP = 100
 const WINDOW_GAP = 24
 /** The room a thread's window takes, at full zoom. */
 const WINDOW = { width: 384, height: 520 }
-/** Where a comment's window stands from its pin (`originPin` in `ThreadsLayer.vue`). */
-const PIN_OFFSET = { x: 24, y: -40 }
 
 const placeSchema = v.object({
   width: v.optional(v.number()),
@@ -52,26 +50,55 @@ function windowBase(graph: SceneGraph, record: ThreadRecord): Vector | null {
     const bounds = graph.getAbsoluteBounds(anchor)
     return { x: bounds.x + bounds.width, y: bounds.y }
   }
-  const { origin } = record
-  if (origin.kind !== 'comment') return null
-  const comment = readComments(graph).find((candidate) => candidate.id === origin.thread)
-  if (!comment) return null
-  const pin = commentPosition(graph, comment)
-  return { x: pin.x + PIN_OFFSET.x, y: pin.y + PIN_OFFSET.y }
+  return record.origin.kind === 'comment' ? commentPin(graph, record.origin.thread) : null
+}
+
+const placeOf = (room: ThreadsRoom, record: ThreadRecord) =>
+  mockUI.offsets.get(record.id) ?? room.places().get(record.id)
+
+/**
+ * Where a thread's work goes unless it says: the isle the thread belongs to, as `threadIsle` finds
+ * it, else the one open. Null while isles are off for the person, or on another page than theirs.
+ */
+function workIsle(
+  room: ThreadsRoom,
+  { graph, state }: EditorStore,
+  page: string,
+  record: ThreadRecord
+): string | null {
+  if (page !== state.currentPageId || !state.isles) return null
+  const own = inheritedIsle(
+    record,
+    ({ origin }) => (origin.kind === 'thread' ? room.thread(origin.thread) : null),
+    (at) =>
+      standingIsle(graph, page, {
+        layer: at.anchors.at(0),
+        comment: at.origin.kind === 'comment' ? at.origin.thread : undefined,
+        place: placeOf(room, at)
+      })
+  )
+  return own ?? openIsle(state)
 }
 
 /** Where a thread's window stands on the canvas, or null while it never opened. */
 function windowPlace(room: ThreadsRoom, graph: SceneGraph, record: ThreadRecord): Vector | null {
-  const offset = mockUI.offsets.get(record.id) ?? room.places().get(record.id)
+  const offset = placeOf(room, record)
   const base = windowBase(graph, record)
   if (!offset && !base) return null
   const { dx, dy } = offset ?? { dx: WINDOW_GAP, dy: 0 }
-  return { x: (base?.x ?? 0) + dx, y: (base?.y ?? 0) + dy }
+  const from = base ?? isleShift(graph, offset ?? {})
+  return { x: from.x + dx, y: from.y + dy }
 }
 
-function moveWindow(room: ThreadsRoom, graph: SceneGraph, record: ThreadRecord, to: Vector) {
-  const base = windowBase(graph, record) ?? { x: 0, y: 0 }
-  const place = { dx: to.x - base.x, dy: to.y - base.y }
+function moveWindow(
+  room: ThreadsRoom,
+  graph: SceneGraph,
+  record: ThreadRecord,
+  to: Vector,
+  isle: string | null
+) {
+  const base = windowBase(graph, record)
+  const place = base ? { dx: to.x - base.x, dy: to.y - base.y } : placeAt(graph, to, isle)
   mockUI.offsets.set(record.id, place)
   room.setPlaces(new Map([[record.id, place]]))
 }
@@ -138,8 +165,9 @@ export function placeThread(
       return { error: `There is no layer "${id}" on this thread's page.` }
 
   const watched = isWatched(store, record.id)
-  const show = (window: Vector) => {
-    moveWindow(room, graph, record, window)
+  /** Stands the window beside work in `root`, to whose isle it then belongs. */
+  const show = (window: Vector, beside: string) => {
+    moveWindow(room, graph, record, window, isleOf(graph, page, beside))
     if (watched) mockUI.reveal = record.id
     return window
   }
@@ -149,11 +177,15 @@ export function placeThread(
     const beside = input.near_id ? boundsOf(graph, input.near_id) : null
     if (!beside) return { error: 'Give width and height for new work, or near_id for a layer.' }
     given.get(room)?.delete(record.id)
-    return { thread_window: show({ x: beside.x + beside.width + WINDOW_GAP, y: beside.y }) }
+    return {
+      thread_window: show(
+        { x: beside.x + beside.width + WINDOW_GAP, y: beside.y },
+        input.near_id ?? page
+      )
+    }
   }
 
-  const root =
-    input.parent_id ?? (page === store.state.currentPageId ? openIsle(store.state) : null) ?? page
+  const root = input.parent_id ?? workIsle(room, store, page, record) ?? page
   if (root !== page && graph.getNode(root)?.type !== 'SECTION')
     return { error: `Layer "${root}" is not an island or section.` }
   const isle = root === page ? null : boundsOf(graph, root)
@@ -178,7 +210,7 @@ export function placeThread(
   const wish = wishFor({ room, graph, record }, { root, isle, near: input.near_id, width, layers })
   const at = nearestFreeSpot(size, wish, [...layers, ...others], WORK_GAP)
   places.set(record.id, { page, block: { ...at, ...size } })
-  const thread_window = show({ x: at.x + width + WINDOW_GAP, y: at.y })
+  const thread_window = show({ x: at.x + width + WINDOW_GAP, y: at.y }, root)
   const from = isle ? graph.getAbsolutePosition(root) : { x: 0, y: 0 }
   return {
     parent_id: root,

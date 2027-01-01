@@ -6,6 +6,7 @@ import { propertiesTab } from '@/app/ai/chat/panel'
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
 import { threadsLive } from '@/app/threads/enabled'
+import { showThreadInIsle, visitThreadIsle } from '@/app/threads/isles'
 import { openInboxDocument, readAllInbox, readInboxItem } from '@/app/threads/live/inbox'
 import { flyTo } from '@/app/threads/mock/camera'
 import {
@@ -23,7 +24,8 @@ import {
   mockUI,
   openThread,
   threadAnchorId,
-  threadById
+  threadById,
+  type MockThread
 } from '@/app/threads/mock/store'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
@@ -135,6 +137,16 @@ async function open(item: InboxItem) {
   }
   const thread = item.threadId ? threadById(item.threadId) : undefined
   if (!thread) return
+  await openFromInbox(thread)
+  if (item.quote) {
+    flashLine(thread.id, item.quote)
+  }
+  emit('opened')
+}
+
+/** Goes to what a thread is about, in its isle, and opens its window there or its docked tab. */
+async function openFromInbox(thread: MockThread) {
+  await visitThreadIsle(store, thread)
   // A docked thread opens in its tab in the right panel rather than as a window.
   const pane = mockUI.dock.panes.find((p) => p.tabs.includes(thread.id))
   if (pane) {
@@ -152,11 +164,9 @@ async function open(item: InboxItem) {
     await flyTo(store, () => store.centerOn(pin.x, pin.y))
   }
   comments.closeCard()
-  if (!pane) openThread(thread.id)
-  if (item.quote) {
-    flashLine(thread.id, item.quote)
-  }
-  emit('opened')
+  if (pane) return
+  if (nodeId || origin) openThread(thread.id)
+  else await showThreadInIsle(store, thread)
 }
 </script>
 

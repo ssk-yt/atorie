@@ -5,6 +5,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 import { directsAgents } from '@/app/threads/companion/runtime'
 import { threadsLive } from '@/app/threads/enabled'
+import { showThreadInIsle, visitThreadIsle } from '@/app/threads/isles'
 import { threadsRunIn } from '@/app/threads/live/access'
 import { editAgentHere } from '@/app/threads/live/agents'
 import { interruptAllLive } from '@/app/threads/live/interrupt'
@@ -209,6 +210,8 @@ function start(agent: string) {
     })
   } else {
     openThread(thread.id)
+    // Far out, as on the map, it would open as a tag with nowhere to write.
+    mockUI.reveal = thread.id
   }
   mockUI.focusComposer = thread.id
 }
@@ -216,11 +219,13 @@ function start(agent: string) {
 /**
  * Shows a thread where it stands: the view flies to its layer, or glides to its window, which
  * keeps its place on the canvas (fork: one with no layer was pulled to the middle of the view);
+ * in its isle, or on the map when it belongs to none;
  * either way it ends readable, never a folded tag, and a docked one shows as its pane's tab.
  */
 async function open(thread: MockThread) {
   const nodeId = threadAnchorId(store, thread)
-  if (!nodeId) return showThread(thread.id)
+  if (!nodeId) return showThreadInIsle(store, thread)
+  await visitThreadIsle(store, thread)
   if (dockedThreadIds().includes(thread.id)) showThread(thread.id)
   else openThread(thread.id)
   store.select(threadAnchorIds(store, thread))
