@@ -11,8 +11,10 @@ const layerIdsSchema = v.pipe(v.array(v.string()), v.minLength(1), v.maxLength(5
 const nameSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(200))
 const keySchema = v.pipe(
   v.string(),
-  v.regex(/^\d$/),
-  v.description('The digit that jumps to it; an island that has it takes this one’s in exchange')
+  v.regex(/^[1-9]\d{0,2}$/),
+  v.description(
+    'The number that jumps to it, from 1; an island that has it takes this one’s in exchange'
+  )
 )
 const placingSchema = v.optional(
   v.pipe(

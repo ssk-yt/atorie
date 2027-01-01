@@ -1,4 +1,11 @@
-import { islesOf, onIsleMap, openIsle, opacityFromBuffer, type Editor } from '@open-pencil/core'
+import {
+  islesOf,
+  isleTyped,
+  onIsleMap,
+  openIsle,
+  opacityFromBuffer,
+  type Editor
+} from '@open-pencil/core'
 import { generatedFrameText } from '@open-pencil/scene-graph/generated'
 import { randomHex } from '@open-pencil/std/random'
 
@@ -8,6 +15,8 @@ type EditorCommands = ReturnType<typeof useEditorCommands>
 
 /** Digits typed within this long of each other set one opacity: 5 then 0 is 50%, not 0%. */
 const OPACITY_TYPING_WINDOW_MS = 800
+/** Digits typed within this long of each other name one isle: 1 then 2 is the twelfth. */
+const ISLE_TYPING_WINDOW_MS = 700
 
 export interface EditorKeyActionsOptions {
   editor: Editor
@@ -127,10 +136,27 @@ export function createEditorKeyActions({ editor, runCommand }: EditorKeyActionsO
     clearTimeout(opacityResetTimer)
   }
 
+  let isleBuffer = ''
+  let isleBefore: string | null = null
+  let isleTypedAt = 0
+
+  /** Jumps at the first digit, and on from there when a second one makes a longer number. */
+  function isleDigit(digit: string) {
+    const now = performance.now()
+    if (now - isleTypedAt > ISLE_TYPING_WINDOW_MS) isleBuffer = ''
+    isleTypedAt = now
+    const isle = isleTyped(islesOf(editor.graph, editor.state.currentPageId), isleBuffer + digit)
+    const longer = isleBuffer !== '' && isle?.key === isleBuffer + digit
+    // The isle the first digit opened was only on the way, so the way back is from before it.
+    if (longer) editor.state.isleId = isleBefore
+    else isleBefore = openIsle(editor.state)
+    isleBuffer = longer ? isleBuffer + digit : digit
+    if (isle) editor.state.isleId = isle.id
+  }
+
   function opacityDigit(digit: string) {
     if (editor.state.isles && (onIsleMap(editor.state) || editor.state.selectedIds.size === 0)) {
-      const isle = islesOf(editor.graph, editor.state.currentPageId).find((i) => i.key === digit)
-      if (isle) editor.state.isleId = isle.id
+      isleDigit(digit)
       return
     }
     if (editor.state.selectedIds.size === 0) return

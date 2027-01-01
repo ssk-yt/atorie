@@ -132,7 +132,7 @@ onScopeDispose(() => clearTimeout(timer))
         }"
         @click="enterIsle(store, isle.id)"
       >
-        <IsleKey v-if="isle.key" :digit="isle.key" />
+        <IsleKey :number="isle.key" />
         <span class="truncate">{{ isle.name }}</span>
         <span v-if="isle.pins" class="flex items-center gap-0.5 font-normal text-muted">
           <icon-lucide-message-circle class="size-3" />{{ isle.pins }}
@@ -158,7 +158,7 @@ onScopeDispose(() => clearTimeout(timer))
           </button>
         </Tip>
         <span class="flex items-center gap-1.5 px-1.5 font-semibold text-surface">
-          <IsleKey v-if="current.key" :digit="current.key" />{{ current.name }}
+          <IsleKey :number="current.key" />{{ current.name }}
         </span>
       </div>
       <template v-if="!isMobile">
@@ -171,7 +171,7 @@ onScopeDispose(() => clearTimeout(timer))
           <Tip
             v-for="{ isle } in strip.signs"
             :key="isle.id"
-            :label="isle.key ? `${isle.name}へ (${isle.key})` : `${isle.name}へ`"
+            :label="`${isle.name}へ (${isle.key})`"
             :side="strip.side === 'top' ? 'bottom' : 'top'"
           >
             <button
@@ -188,7 +188,7 @@ onScopeDispose(() => clearTimeout(timer))
               />
               <icon-lucide-chevron-up v-if="strip.side === 'top'" class="size-3 text-muted" />
               <icon-lucide-chevron-down v-if="strip.side === 'bottom'" class="size-3 text-muted" />
-              <IsleKey v-if="isle.key" :digit="isle.key" />
+              <IsleKey :number="isle.key" />
               {{ isle.name }}
               <icon-lucide-chevron-right
                 v-if="strip.side === 'right'"

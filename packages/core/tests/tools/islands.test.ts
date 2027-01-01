@@ -4,6 +4,7 @@ import { boxesOverlap, isleLinksOf, islesOf, makeRoom } from '@open-pencil/core'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
+import { computeBounds } from '@open-pencil/scene-graph/geometry'
 
 import { editIslands, listIslands } from '#core/tools/islands'
 
@@ -191,5 +192,23 @@ describe('makeRoom', () => {
       ['b', 120, 0],
       ['c', 240, 0]
     ])
+  })
+})
+
+describe('arranging islands', () => {
+  test('leaves room between rows for the names a far-out map still shows at full size', () => {
+    const { apart, at, edit, frame, graph, pageId } = setup()
+    const layers = Array.from({ length: 9 }, (_, i) => frame(`F${i}`, i * 2200, 0, 2000, 3000))
+    edit(
+      ...layers.map(({ id, name }) => ({ op: 'create', name, layer_ids: [id] })),
+      ...layers.slice(1).map(({ name }) => ({ op: 'link', from: 'F0', to: name })),
+      { op: 'arrange', layout: 'tree' }
+    )
+    const { width } = computeBounds(islesOf(graph, pageId).map(({ bounds }) => bounds))
+    const gap = at(layers[1]).y - at(layers[0]).y - 3000
+
+    expect(apart()).toBe(true)
+    // Shown whole 900 px wide, the rows stand some 70 px apart.
+    expect((gap * 900) / width).toBeGreaterThan(65)
   })
 })

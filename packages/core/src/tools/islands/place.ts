@@ -1,7 +1,6 @@
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { computeBounds } from '@open-pencil/scene-graph/geometry'
-import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 import {
   boxesOverlap,
@@ -15,7 +14,11 @@ import {
 /** Room between layers laid out inside an isle. */
 export const LAYER_GAP = 80
 /** Room between rows of isles, for their names and the lines joining them. */
-const ROW_GAP = 240
+const MIN_ROW_GAP = 240
+/** The same in pixels on a map shown whole, where names keep their size however far out it is. */
+const MAP_ROW_GAP = 72
+/** The canvas a map is shown whole on, no larger than a laptop's between the panels. */
+const MAP_SIZE = { width: 900, height: 600 }
 /** How much wider than tall a packed isle or a grid of them comes out. */
 const PACKED_ASPECT = 1.6
 
@@ -46,23 +49,41 @@ function moveTo(graph: SceneGraph, box: PlacedBox, x: number, y: number) {
 export function packLayers(graph: SceneGraph, ids: readonly string[]) {
   const boxes = ids.map((id) => boxOf(graph, id))
   const start = computeBounds(boxes)
-  layInRows(graph, boxes, start, LAYER_GAP)
+  let y = start.y
+  for (const row of inRows(boxes, LAYER_GAP)) {
+    let x = start.x
+    for (const box of row) {
+      moveTo(graph, box, x, y)
+      x += box.width + LAYER_GAP
+    }
+    y += row.reduce((most, box) => Math.max(most, box.height), 0) + LAYER_GAP
+  }
 }
 
-function layInRows(graph: SceneGraph, boxes: readonly PlacedBox[], start: Rect, gap: number) {
+/** The room `MAP_ROW_GAP` takes on the page once isles this size, and those gaps, are all shown. */
+function rowGap(width: number, height: number, rows: number): number {
+  const wide = (width / MAP_SIZE.width) * MAP_ROW_GAP
+  const tall = (height / (MAP_SIZE.height - MAP_ROW_GAP * Math.min(rows - 1, 4))) * MAP_ROW_GAP
+  return Math.round(Math.max(MIN_ROW_GAP, wide, tall))
+}
+
+/** Breaks boxes into rows, in the order given, for a block somewhat wider than tall. */
+function inRows(boxes: readonly PlacedBox[], gap: number): PlacedBox[][] {
   const area = boxes.reduce((sum, box) => sum + (box.width + gap) * (box.height + gap), 0)
   const widest = boxes.reduce((most, box) => Math.max(most, box.width), 0)
   const limit = Math.max(widest, Math.sqrt(area * PACKED_ASPECT))
-  let [x, y, tallest] = [0, 0, 0]
+  const rows: PlacedBox[][] = []
+  let x = 0
   for (const box of boxes) {
-    if (x > 0 && x + box.width > limit) {
-      y += tallest + gap
-      ;[x, tallest] = [0, 0]
+    const row = rows.at(-1)
+    if (row && x + box.width <= limit) row.push(box)
+    else {
+      rows.push([box])
+      x = 0
     }
-    moveTo(graph, box, start.x + x, start.y + y)
     x += box.width + gap
-    tallest = Math.max(tallest, box.height)
   }
+  return rows
 }
 
 /** Sets an isle around its layers, which stay where they are; `grow` only ever makes it larger. */
@@ -117,35 +138,44 @@ function levelsOf(graph: SceneGraph, pageId: string): string[][] {
   return rest.length > 0 ? [...levels, rest] : levels
 }
 
+function rowsOf(
+  graph: SceneGraph,
+  pageId: string,
+  layout: 'tree' | 'row' | 'grid',
+  boxes: PlacedBox[]
+): PlacedBox[][] {
+  if (layout === 'row') return [boxes]
+  if (layout === 'grid') return inRows(boxes, ISLE_GAP)
+  return levelsOf(graph, pageId).map((ids) => ids.map((id) => boxOf(graph, id)))
+}
+
 /** Lays out every isle of a page, and puts loose layers they would cover below them. */
 export function arrangeIsles(graph: SceneGraph, pageId: string, layout: 'tree' | 'row' | 'grid') {
   const isles = islesOf(graph, pageId)
   const boxes = isles.map(({ id }) => boxOf(graph, id))
   if (boxes.length === 0) return
   const start = computeBounds(boxes)
-  if (layout === 'grid') layInRows(graph, boxes, start, ISLE_GAP)
-  else {
-    const rows = (layout === 'tree' ? levelsOf(graph, pageId) : [isles.map(({ id }) => id)]).map(
-      (ids) => ids.map((id) => boxOf(graph, id))
-    )
-    const widthOf = (row: PlacedBox[]) =>
-      row.reduce((sum, box) => sum + box.width + ISLE_GAP, -ISLE_GAP)
-    const widest = rows.reduce((most, row) => Math.max(most, widthOf(row)), 0)
-    let y = start.y
-    for (const row of rows) {
-      let x = start.x + (widest - widthOf(row)) / 2
-      for (const box of row) {
-        moveTo(graph, box, x, y)
-        x += box.width + ISLE_GAP
-      }
-      y += row.reduce((most, box) => Math.max(most, box.height), 0) + ROW_GAP
+  const rows = rowsOf(graph, pageId, layout, boxes)
+  const widthOf = (row: PlacedBox[]) =>
+    row.reduce((sum, box) => sum + box.width + ISLE_GAP, -ISLE_GAP)
+  const heightOf = (row: PlacedBox[]) => row.reduce((most, box) => Math.max(most, box.height), 0)
+  const widest = rows.reduce((most, row) => Math.max(most, widthOf(row)), 0)
+  const height = rows.reduce((sum, row) => sum + heightOf(row), 0)
+  const gap = rowGap(widest, height, rows.length)
+  let y = start.y
+  for (const row of rows) {
+    let x = start.x + (layout === 'grid' ? 0 : (widest - widthOf(row)) / 2)
+    for (const box of row) {
+      moveTo(graph, box, x, y)
+      x += box.width + ISLE_GAP
     }
+    y += heightOf(row) + gap
   }
   const held = new Set(isles.map(({ id }) => id))
   const placed = isles.map(({ id }) => boxOf(graph, id))
   const loose = topLevelBoxes(graph, pageId).filter(({ id }) => !held.has(id))
   if (!loose.some((box) => placed.some((isle) => boxesOverlap(box, isle)))) return
   const all = computeBounds(placed)
-  const down = Math.round(all.y + all.height + ROW_GAP - computeBounds(loose).y)
+  const down = Math.round(all.y + all.height + gap - computeBounds(loose).y)
   for (const { id } of loose) shift(graph, id, 0, down)
 }

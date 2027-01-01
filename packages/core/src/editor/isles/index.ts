@@ -13,8 +13,6 @@ type IsleView = Pick<EditorViewState, 'currentPageId' | 'isles' | 'isleId'>
 
 const ISLE_KEY = 'isle.key'
 const ISLE_LINKS = 'isle.links'
-/** The digits isles without a key of their own are given, in order. */
-const ISLE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
 export { boxesOverlap, ISLE_GAP, makeRoom, type PlacedBox } from './room'
 
 /** Room kept between an isle's edge and what it holds. */
@@ -23,8 +21,8 @@ export const ISLE_PADDING = 48
 export interface Isle {
   id: string
   name: string
-  /** The digit that jumps to it, or null past the tenth. */
-  key: string | null
+  /** The number that jumps to it, from 1. */
+  key: string
   bounds: Rect
 }
 
@@ -51,6 +49,15 @@ function stored(node: SceneNode, key: string): string {
   return node.pluginData.find((entry) => entry.key === key)?.value ?? ''
 }
 
+/** The key an isle was given. The tenth's was once the digit typed for it, 0. */
+function givenKey(node: SceneNode): string {
+  return tenth(stored(node, ISLE_KEY))
+}
+
+function tenth(key: string): string {
+  return key === '0' ? '10' : key
+}
+
 function store(graph: SceneGraph, node: SceneNode, key: string, value: string) {
   const rest = node.pluginData.filter((entry) => entry.key !== key)
   graph.updateNode(node.id, {
@@ -59,36 +66,45 @@ function store(graph: SceneGraph, node: SceneNode, key: string, value: string) {
 }
 
 /**
- * A page's isles, by their key: the one given to them, or the next free digit. A copy of an isle
+ * A page's isles, by their key: the one given to them, or the next free number. A copy of an isle
  * has its key too, so of two with one key the later is given another.
  */
 export function islesOf(graph: SceneGraph, pageId: string): Isle[] {
   const nodes = isleNodes(graph, pageId)
   const holders = new Map<string, string>()
   for (const node of nodes) {
-    const key = stored(node, ISLE_KEY)
+    const key = givenKey(node)
     if (key && !holders.has(key)) holders.set(key, node.id)
   }
-  const free = ISLE_KEYS.filter((digit) => !holders.has(digit))
+  let last = 0
+  const nextFree = () => {
+    do last++
+    while (holders.has(String(last)))
+    return String(last)
+  }
   return nodes
     .map((node) => {
-      const key = stored(node, ISLE_KEY)
+      const key = givenKey(node)
       return {
         id: node.id,
         name: node.name,
-        key: key && holders.get(key) === node.id ? key : (free.shift() ?? null),
+        key: key && holders.get(key) === node.id ? key : nextFree(),
         bounds: getAxisAlignedWorldBounds(node, graph)
       }
     })
-    .sort((a, b) => order(a.key) - order(b.key))
+    .sort((a, b) => Number(a.key) - Number(b.key))
 }
 
-function order(key: string | null): number {
-  if (key === null) return 11
-  return key === '0' ? 10 : Number(key)
+/**
+ * The isle the digits typed one after another name: 1 then 2 is the twelfth when there is one, and
+ * otherwise the second. 0 by itself is the tenth.
+ */
+export function isleTyped(isles: readonly Isle[], typed: string): Isle | undefined {
+  const named = (key: string) => isles.find((isle) => isle.key === tenth(key))
+  return named(typed) ?? named(typed.slice(-1))
 }
 
-/** Gives an isle a key of its own, or with null leaves it the next free digit. */
+/** Gives an isle a key of its own, or with null leaves it the next free number. */
 export function setIsleKey(graph: SceneGraph, id: string, key: string | null) {
   const node = graph.getNode(id)
   if (node) store(graph, node, ISLE_KEY, key ?? '')
@@ -104,14 +120,14 @@ export interface IsleLink {
 export function isleLinksOf(graph: SceneGraph, pageId: string): IsleLink[] {
   const nodes = isleNodes(graph, pageId)
   const ends = new Map(
-    islesOf(graph, pageId).flatMap(({ id, key }) => [[id, id] as const, [key ?? id, id] as const])
+    islesOf(graph, pageId).flatMap(({ id, key }) => [[id, id] as const, [key, id] as const])
   )
   return nodes.flatMap((node) =>
     stored(node, ISLE_LINKS)
       .split('\n')
       .flatMap((line) => {
         const [key, label = ''] = line.split('\t')
-        const to = ends.get(key)
+        const to = ends.get(tenth(key))
         return to ? [{ from: node.id, to, label }] : []
       })
   )
@@ -119,8 +135,7 @@ export function isleLinksOf(graph: SceneGraph, pageId: string): IsleLink[] {
 
 /**
  * Writes the lines drawn between a page's isles in place of those there. A line names its end by
- * key, so it holds when the page is copied, and by ID past the tenth isle; so each end with a digit
- * keeps the one it has.
+ * key, so it holds when the page is copied; so each end keeps the key it has.
  */
 export function setIsleLinks(graph: SceneGraph, pageId: string, links: readonly IsleLink[]) {
   const isles = islesOf(graph, pageId)

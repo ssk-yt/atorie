@@ -156,6 +156,24 @@ describe('useEditorKeyboard', () => {
     expect(drawn()).toBe(0)
   })
 
+  test('opens an isle by its number, typed digit by digit', () => {
+    const editor = mountKeyboard()
+    const { graph, state } = editor
+    const ids = Array.from(
+      { length: 12 },
+      (_, i) => graph.createNode('SECTION', state.currentPageId, { x: i * 500 }).id
+    )
+    state.isles = true
+    state.isleId = ids[4]
+    const opened: (string | null)[] = []
+    for (const digit of ['1', '2', '3']) {
+      press(`Digit${digit}`, { key: digit })
+      opened.push(state.isleId)
+    }
+
+    expect(opened).toEqual([ids[0], ids[11], ids[2]])
+  })
+
   test('reads the digit row by position where it types symbols, as on AZERTY', () => {
     const editor = mountKeyboard()
     const id = editor.createShape('RECTANGLE', 0, 0, 40, 40)

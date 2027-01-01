@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 
-import { createEditor, isleLinksOf, isleOf, islesOf, shownRoot } from '@open-pencil/core'
+import {
+  createEditor,
+  isleLinksOf,
+  isleOf,
+  islesOf,
+  isleTyped,
+  setIsleLinks,
+  shownRoot
+} from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
 function setup() {
@@ -34,6 +42,31 @@ describe('isles', () => {
       [last.id, '3']
     ])
     expect(isleLinksOf(graph, pageId)).toEqual([{ from: whole.id, to: part.id, label: 'opens' }])
+  })
+
+  test('are numbered past ten, each reached by its digits', () => {
+    const { graph, pageId, isle } = setup()
+    // The tenth's key was once kept as 0.
+    const made = Array.from({ length: 23 }, (_, i) => isle(`I${i + 1}`, i * 500))
+    const tenth = isle('Tenth', 20_000, { 'isle.key': '0', 'isle.links': '0\tself' })
+    const isles = islesOf(graph, pageId)
+    expect(isles.map(({ key }) => key)).toEqual(Array.from({ length: 24 }, (_, i) => `${i + 1}`))
+    expect(isles[9].id).toBe(tenth.id)
+
+    const typed = (digits: string) => isleTyped(isles, digits)?.key
+    expect(['1', '12', '24', '0', '10', '39'].map(typed)).toEqual([
+      '1',
+      '12',
+      '24',
+      '10',
+      '10',
+      '9'
+    ])
+    expect(isleTyped(isles.slice(0, 5), '12')?.key).toBe('2')
+
+    const last = made[22].id
+    setIsleLinks(graph, pageId, [{ from: made[0].id, to: last, label: '' }])
+    expect(isleLinksOf(graph, pageId)).toEqual([{ from: made[0].id, to: last, label: '' }])
   })
 
   test('hold their layers at any depth, and no loose one', () => {
