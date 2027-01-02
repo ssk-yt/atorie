@@ -260,6 +260,24 @@ test('a save that finishes after an earlier one still returns to saved by undo',
   })
 })
 
+test('a save that ends after the document was opened again says nothing of the one opened', () => {
+  const editor = createEditor()
+  const changes = createDocumentChanges(editor)
+  try {
+    editor.createShape('RECTANGLE', 0, 0, 100, 100)
+    const saving = changes.capture()
+    editor.replaceGraph(new SceneGraph())
+    changes.markSaved(saving)
+    expect(changes.hasUnsavedChanges()).toBe(true)
+    changes.markSaved()
+    changes.markSaved(saving)
+    expect(changes.hasUnsavedChanges()).toBe(false)
+  } finally {
+    changes.dispose()
+    editor.dispose()
+  }
+})
+
 test('a save that fails releases its revision, but not a save of the same revision still running', async () => {
   await withSavedRectangle(async (editor, id, changes) => {
     // A manual save and an autosave start from the same revision; the manual save fails.

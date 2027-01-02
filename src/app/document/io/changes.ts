@@ -33,6 +33,8 @@ export function createDocumentChanges(editor: Editor) {
   /** The last content change, and the last one no history change accounted for. */
   let contentRevision = 0
   let outsideRevision = 0
+  /** The revision at which another document last took this one's place. */
+  let replacedRevision = 0
   /** The last change typed into text being edited, which only the text edit's own step settles. */
   let typingRevision = 0
   let savedHistory: UndoEntry | undefined = editor.undo.peekUndo()
@@ -56,6 +58,10 @@ export function createDocumentChanges(editor: Editor) {
   const changed = () => {
     revision.value++
     outsideRevision = revision.value
+  }
+  const replaced = () => {
+    changed()
+    replacedRevision = revision.value
   }
   const contentChanged = () => {
     if (editor.graph.isApplyingImportedState || editor.isSyncingComponents() || adopting > 0) {
@@ -102,7 +108,7 @@ export function createDocumentChanges(editor: Editor) {
     editor.onEditorEvent('node:deleted', contentChanged),
     editor.onEditorEvent('node:reparented', contentChanged),
     editor.onEditorEvent('node:reordered', contentChanged),
-    editor.onEditorEvent('graph:replaced', changed),
+    editor.onEditorEvent('graph:replaced', replaced),
     editor.onEditorEvent('history:changed', historyChanged),
     editor.onEditorEvent('edit:discarded', editDiscarded)
   ]
@@ -125,6 +131,11 @@ export function createDocumentChanges(editor: Editor) {
     capture,
     markSaved: (version = capture()) => {
       const captured = capturedHistory.get(version)
+      // A save that ends after the document was replaced, as by opening it again, wrote the earlier one.
+      if (version < replacedRevision) {
+        capturedHistory.delete(version)
+        return
+      }
       savedHistory = captured ? captured.history : UNKNOWN_HISTORY
       // A later save still in progress, such as a manual save overlapping an autosave, keeps its own,
       // and so does another save of this revision.
