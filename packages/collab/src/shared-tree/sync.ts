@@ -6,20 +6,8 @@ import { siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { LayerTree, type TreeMove } from '../tree/layer-tree'
-import {
-  createMoveClock,
-  markTreeFormat,
-  randomKeySuffix,
-  readOrderKey,
-  readPage,
-  readParentEntries,
-  readRoot,
-  writeOrderKey,
-  writePage,
-  writeParentEntry,
-  type YMeta,
-  type YNodes
-} from './fields'
+import { createMoveClock, markTreeFormat, randomKeySuffix, readRoot, type YMeta } from './fields'
+import type { TreeRecords } from './records'
 
 /** What one local edit changed, collected from graph events and written in one transaction. */
 export interface LocalEdit {
@@ -39,6 +27,8 @@ export interface LocalEdit {
   loaded: Set<string>
   /** Texts whose shapes the edit made or changed, so they are no longer those of the file. */
   reshaped: Set<string>
+  /** The fields an edit wrote of each layer it changed, for a room that takes only those. */
+  fields: Map<string, Set<string>>
 }
 
 export function createLocalEdit(): LocalEdit {
@@ -49,15 +39,25 @@ export function createLocalEdit(): LocalEdit {
     previousParents: new Set(),
     deleted: new Set(),
     loaded: new Set(),
-    reshaped: new Set()
+    reshaped: new Set(),
+    fields: new Map()
   }
+}
+
+/** Adds `fields` to those the edit wrote of a layer. */
+export function addEditedFields(edit: LocalEdit, id: string, fields: Iterable<string>): void {
+  let known = edit.fields.get(id)
+  if (!known) edit.fields.set(id, (known = new Set()))
+  for (const field of fields) known.add(field)
 }
 
 /** Adds what `edit` changed to `into`. */
 export function mergeLocalEdit(into: LocalEdit, edit: LocalEdit): void {
   for (const key of Object.keys(into) as (keyof LocalEdit)[]) {
+    if (key === 'fields') continue
     for (const id of edit[key]) into[key].add(id)
   }
+  for (const [id, fields] of edit.fields) addEditedFields(into, id, fields)
 }
 
 /**
@@ -73,7 +73,7 @@ export function dropLoadedLayers(edit: LocalEdit, isMissing: (id: string) => boo
 }
 
 export function isLocalEditEmpty(edit: LocalEdit): boolean {
-  return Object.values(edit).every((ids: Set<string>) => ids.size === 0)
+  return Object.values(edit).every((ids: { size: number }) => ids.size === 0)
 }
 
 /** The resolved layer tree of one shared document, kept beside the scene graph it mirrors. */
@@ -82,7 +82,7 @@ export type SharedTree = ReturnType<typeof createSharedTree>
 export function createSharedTree(
   ydoc: Y.Doc,
   getGraph: () => SceneGraph,
-  getYnodes: () => YNodes | null
+  getRecords: () => TreeRecords | null
 ) {
   let rootId: string | null = null
   const clock = createMoveClock()
@@ -96,8 +96,7 @@ export function createSharedTree(
         tree.parentOf(id) === root && graph.getNode(id)?.type === 'CANVAS'
       // The page the layer was last placed on; failing that, the first page in the shared
       // order, so every peer picks the same one.
-      const ynode = getYnodes()?.get(layerId)
-      const recorded = ynode ? readPage(ynode) : undefined
+      const recorded = getRecords()?.pageOf(layerId)
       if (recorded !== undefined && isPage(recorded)) return recorded
       return tree.childrenOf(root).find(isPage) ?? root
     }
@@ -125,25 +124,28 @@ export function createSharedTree(
 export function writeLocalPlacement(
   shared: SharedTree,
   graph: SceneGraph,
-  ynodes: YNodes,
+  records: TreeRecords,
   meta: YMeta,
   edit: LocalEdit
 ): void {
-  const { moved, pathStarts } = findMoves(shared, graph, ynodes, edit)
-  recordMoves(shared, graph, ynodes, meta, moved, pathStarts)
-  writePages(graph, ynodes, moved)
+  const { moved, pathStarts } = findMoves(shared, graph, records, edit)
+  recordMoves(shared, graph, records, meta, moved, pathStarts)
+  writePages(graph, records, moved)
 
   const keyed = new Set([...edit.placed, ...moved])
   const parents = new Set(edit.reordered)
+  // Keys made up from a file's order depend on how many siblings it has, so a room that leaves
+  // most out holds those of every layer a changed list has, and a later file's readers use them.
+  if (records.holdsOrderKey) for (const id of edit.previousParents) parents.add(id)
   for (const id of keyed) {
     const parentId = graph.getNode(id)?.parentId
     if (parentId) parents.add(parentId)
   }
-  for (const parentId of parents) writeSiblingKeys(shared.tree, graph, ynodes, parentId, keyed)
+  for (const parentId of parents) writeSiblingKeys(shared.tree, graph, records, parentId, keyed)
 }
 
 /** Layers the edit left under a parent other than the shared tree's, and the paths they touch. */
-function findMoves(shared: SharedTree, graph: SceneGraph, ynodes: YNodes, edit: LocalEdit) {
+function findMoves(shared: SharedTree, graph: SceneGraph, records: TreeRecords, edit: LocalEdit) {
   const { tree } = shared
   const candidates = new Set([...edit.placed, ...edit.changed])
   for (const parentId of edit.reordered) {
@@ -153,7 +155,7 @@ function findMoves(shared: SharedTree, graph: SceneGraph, ynodes: YNodes, edit: 
   const pathStarts: (string | null | undefined)[] = [...edit.previousParents]
   for (const id of candidates) {
     const parentId = graph.getNode(id)?.parentId
-    if (!parentId || !ynodes.has(id)) continue
+    if (!parentId || !records.has(id)) continue
     if (!tree.has(id) || tree.parentOf(id) !== parentId) {
       moved.push(id)
       pathStarts.push(tree.parentOf(id), parentId)
@@ -170,7 +172,7 @@ function findMoves(shared: SharedTree, graph: SceneGraph, ynodes: YNodes, edit: 
 function recordMoves(
   shared: SharedTree,
   graph: SceneGraph,
-  ynodes: YNodes,
+  records: TreeRecords,
   meta: YMeta,
   moved: readonly string[],
   pathStarts: readonly (string | null | undefined)[]
@@ -185,9 +187,8 @@ function recordMoves(
     ...moved.map((id) => [id, graph.getNode(id)?.parentId] as const)
   ]
   for (const [id, parentId] of placements) {
-    const ynode = ynodes.get(id)
-    if (!parentId || !ynode) continue
-    writeParentEntry(ynode, parentId, counter)
+    if (!parentId || !records.has(id)) continue
+    records.setEntry(id, parentId, counter)
     tree.placeLocally(id, parentId, counter)
   }
   markTreeFormat(meta)
@@ -200,16 +201,15 @@ export function pageOf(graph: SceneGraph, layerId: string): string | undefined {
 }
 
 /** Records the page of each moved layer and, when it changed, of every layer under it. */
-function writePages(graph: SceneGraph, ynodes: YNodes, moved: readonly string[]): void {
+function writePages(graph: SceneGraph, records: TreeRecords, moved: readonly string[]): void {
   for (const id of moved) {
     const pageId = pageOf(graph, id)
     if (pageId === undefined) continue
     const stack = [id]
     for (let layerId = stack.pop(); layerId !== undefined; layerId = stack.pop()) {
-      const ynode = ynodes.get(layerId)
-      if (!ynode || readPage(ynode) === pageId) continue
-      writePage(ynode, pageId)
-      appendAll(stack, graph.getNode(layerId)?.childIds ?? [])
+      if (!records.has(layerId) || records.pageOf(layerId) === pageId) continue
+      records.setPage(layerId, pageId)
+      if (!records.pagesOfMovedOnly) appendAll(stack, graph.getNode(layerId)?.childIds ?? [])
     }
   }
 }
@@ -218,12 +218,12 @@ function writePages(graph: SceneGraph, ynodes: YNodes, moved: readonly string[])
 function writeSiblingKeys(
   tree: LayerTree,
   graph: SceneGraph,
-  ynodes: YNodes,
+  records: TreeRecords,
   parentId: string,
   keyed: ReadonlySet<string>
 ): void {
   const children = (graph.getNode(parentId)?.childIds ?? []).filter(
-    (id) => tree.parentOf(id) === parentId && ynodes.has(id)
+    (id) => tree.parentOf(id) === parentId && records.has(id)
   )
   const keys = siblingOrderKeys(
     children.map((id) => (keyed.has(id) ? undefined : tree.orderKeyOf(id))),
@@ -231,9 +231,8 @@ function writeSiblingKeys(
   )
   children.forEach((id, index) => {
     const key = keys[index]
-    const ynode = ynodes.get(id)
-    if (!ynode || tree.orderKeyOf(id) === key) return
-    writeOrderKey(ynode, key)
+    if (tree.orderKeyOf(id) === key && (records.holdsOrderKey?.(id) ?? true)) return
+    records.setOrderKey(id, key)
     tree.setOrderKey(id, key)
   })
 }
@@ -247,7 +246,7 @@ function writeSiblingKeys(
 export function applySharedTree(
   shared: SharedTree,
   graph: SceneGraph,
-  ynodes: YNodes,
+  records: TreeRecords,
   meta: YMeta,
   changed: Iterable<string>,
   deleted: Iterable<string>
@@ -256,10 +255,9 @@ export function applySharedTree(
   const touched = new Set<string>()
   const placed: string[] = []
   for (const id of changed) {
-    const ynode = ynodes.get(id)
-    const entries = ynode ? readParentEntries(ynode) : undefined
-    if (!ynode || !entries || !graph.getNode(id)) continue
-    const orderKey = readOrderKey(ynode)
+    const entries = records.entriesOf(id)
+    if (!entries || !graph.getNode(id)) continue
+    const orderKey = records.orderKeyOf(id)
     // Most changes edit a layer's own fields; its place and its siblings stay as they are.
     if (tree.has(id) && tree.orderKeyOf(id) === orderKey && isEqual(tree.entriesOf(id), entries)) {
       continue
@@ -282,6 +280,27 @@ export function applySharedTree(
   for (const parentId of touched) sortChildren(graph, tree, parentId)
 }
 
+/** Puts `layerIds` where the shared tree has them, and their siblings in its order. */
+export function placeSharedLayers(
+  shared: SharedTree,
+  graph: SceneGraph,
+  layerIds: Iterable<string>
+): void {
+  const { tree } = shared
+  tree.resolve()
+  const touched = new Set<string>()
+  const moves: TreeMove[] = []
+  for (const layerId of layerIds) {
+    const to = tree.parentOf(layerId)
+    if (to == null) continue
+    touched.add(to)
+    const from = graph.getNode(layerId)?.parentId
+    if (from !== to) moves.push({ layerId, from, to })
+  }
+  applyMoves(graph, moves, touched)
+  for (const parentId of touched) sortChildren(graph, tree, parentId)
+}
+
 /**
  * Removes the layers outside the room's tree from an edit, so they stay local: a peer that joined
  * a room keeps its own earlier document, which undo can still reach.
@@ -298,15 +317,13 @@ export function keepSharedLayers(shared: SharedTree, graph: SceneGraph, edit: Lo
 /** Records layers this peer wrote itself, such as when sharing its document. */
 export function recordLocalLayers(
   shared: SharedTree,
-  ynodes: YNodes,
+  records: TreeRecords,
   meta: YMeta,
   layerIds: Iterable<string>
 ) {
   for (const id of layerIds) {
-    const ynode = ynodes.get(id)
-    const entries = ynode ? readParentEntries(ynode) : undefined
-    if (!ynode || !entries) continue
-    shared.tree.setLayer(id, entries, readOrderKey(ynode))
+    const entries = records.entriesOf(id)
+    if (entries) shared.tree.setLayer(id, entries, records.orderKeyOf(id))
   }
   const rootId = readRoot(meta)
   if (rootId !== undefined) shared.setRoot(rootId)

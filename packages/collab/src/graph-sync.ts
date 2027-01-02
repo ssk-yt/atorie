@@ -2,6 +2,7 @@ import { isEmptyObject, isEqual, omit, pickBy } from 'es-toolkit'
 import * as Y from 'yjs'
 
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { TRANSFORM_FIELDS } from '@open-pencil/scene-graph/fields'
 import { siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
 import { layerImageHashes } from '@open-pencil/scene-graph/transfer'
 
@@ -24,7 +25,9 @@ import {
   writeRootEntries,
   type YNodes
 } from './shared-tree/fields'
+import { nodeTreeRecords } from './shared-tree/records'
 import {
+  addEditedFields,
   applySharedTree,
   createLocalEdit,
   createSharedTree,
@@ -138,6 +141,7 @@ export function bindCollabGraphEvents({
         pending.changed.add(id)
         if ('childIds' in changes) pending.reordered.add(id)
         if (!loading && changes.derivedTextGlyphs?.length) pending.reshaped.add(id)
+        if (!loading) addEditedFields(pending, id, Object.keys(changes))
       })
     ),
     editor.onEditorEvent('node:created', (node) =>
@@ -147,9 +151,11 @@ export function bindCollabGraphEvents({
       })
     ),
     editor.onEditorEvent('node:reparented', (nodeId, oldParentId) =>
-      recordLayer(nodeId, (pending) => {
+      recordLayer(nodeId, (pending, loading) => {
         pending.changed.add(nodeId)
         pending.placed.add(nodeId)
+        // A reparented layer keeps its place on the canvas by new coordinates.
+        if (!loading) addEditedFields(pending, nodeId, TRANSFORM_FIELDS)
         if (oldParentId) pending.previousParents.add(oldParentId)
       })
     ),
@@ -243,7 +249,14 @@ export function createYjsGraphSync({
 
   function sharedTreeOf(ydoc: Y.Doc): SharedTree {
     if (shared?.ydoc !== ydoc) {
-      shared = createSharedTree(ydoc, () => getEditor().graph, getYnodes)
+      shared = createSharedTree(
+        ydoc,
+        () => getEditor().graph,
+        () => {
+          const ynodes = getYnodes()
+          return ynodes && nodeTreeRecords(ynodes)
+        }
+      )
     }
     return shared
   }
@@ -340,7 +353,7 @@ export function createYjsGraphSync({
         keepSharedLayers(tree, graph, edit)
         for (const id of edit.changed) write(id)
         for (const id of edit.placed) if (!ynodes.has(id)) write(id)
-        writeLocalPlacement(tree, graph, ynodes, ydoc.getMap('meta'), edit)
+        writeLocalPlacement(tree, graph, nodeTreeRecords(ynodes), ydoc.getMap('meta'), edit)
       })
     } catch (error) {
       logCollabSyncError('Failed to sync local edit', error)
@@ -394,7 +407,12 @@ export function createYjsGraphSync({
         markTreeFormat(ydoc.getMap('meta'))
       })
       heldBack = createLocalEdit()
-      recordLocalLayers(sharedTreeOf(ydoc), ynodes, ydoc.getMap('meta'), ynodes.keys())
+      recordLocalLayers(
+        sharedTreeOf(ydoc),
+        nodeTreeRecords(ynodes),
+        ydoc.getMap('meta'),
+        ynodes.keys()
+      )
     } catch (error) {
       logCollabSyncError('Failed to sync document', error)
     } finally {
@@ -430,7 +448,14 @@ export function createYjsGraphSync({
     }
     const gone = [...deleted].filter((nodeId) => !ynodes.has(nodeId))
     // Moves go first, so a layer moved out of a deleted parent survives the deletion.
-    applySharedTree(sharedTreeOf(ydoc), editor.graph, ynodes, ydoc.getMap('meta'), changed, gone)
+    applySharedTree(
+      sharedTreeOf(ydoc),
+      editor.graph,
+      nodeTreeRecords(ynodes),
+      ydoc.getMap('meta'),
+      changed,
+      gone
+    )
     for (const nodeId of gone) editor.graph.deleteNode(nodeId)
     onApplied?.()
   }

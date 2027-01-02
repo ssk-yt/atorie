@@ -7,6 +7,8 @@ export type EditCounts = ReadonlyMap<string, number>
 
 const EDITS_KEY = 'edits'
 const SAVED_KEY = 'saved'
+/** The origin of a transaction that tidies the room without changing its document. */
+export const ROOM_UPKEEP = Symbol('room upkeep')
 
 function readCounts(map: Y.Map<unknown>): Map<string, number> {
   const counts = new Map<string, number>()
@@ -36,7 +38,7 @@ export function trackRoomSaves(ydoc: Y.Doc, content: readonly object[]) {
 
   // A count written here is a transaction of its own, which Yjs runs right after this one.
   const countEdit = (transaction: Y.Transaction) => {
-    if (!transaction.local) return
+    if (!transaction.local || transaction.origin === ROOM_UPKEEP) return
     const changed: ReadonlyMap<object, unknown> = transaction.changedParentTypes
     if (!content.some((type) => changed.has(type))) return
     edits.set(client, (readCounter(edits.get(client)) ?? 0) + 1)

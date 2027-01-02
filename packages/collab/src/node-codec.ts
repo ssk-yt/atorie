@@ -58,13 +58,22 @@ function isLightLayer(ynode: Pick<YjsNodeLike, 'has'>): boolean {
  * as empty objects, and the other peers lost every override.
  */
 export function encodeNodeForYjs(node: SceneNode): Record<string, unknown> {
+  return encodeNodeFields(node, Object.keys(node))
+}
+
+/** `encodeNodeForYjs` for some of a layer's fields, leaving out those a room never holds. */
+export function encodeNodeFields(node: SceneNode, keys: Iterable<string>): Record<string, unknown> {
   const encoded: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(node)) {
+  for (const key of keys) {
     if (DERIVED_NODE_FIELDS.has(key as keyof SceneNode) || TREE_FIELDS.has(key)) continue
+    const value: unknown = Reflect.get(node, key)
+    if (key === 'instanceOverrides') {
+      encoded[key] = serializeInstanceOverrideState(node.instanceOverrides)
+      continue
+    }
     // eslint-disable-next-line unicorn/prefer-structured-clone -- copies a byte array view's own bytes, not its whole buffer.
     encoded[key] = cloneDeep(value)
   }
-  encoded.instanceOverrides = serializeInstanceOverrideState(node.instanceOverrides)
   return encoded
 }
 
@@ -182,7 +191,25 @@ export function decodeNodeFromYjs(ynode: YjsNodeLike): Partial<SceneNode> {
     }
   }
 
-  props.source = normalizeSourceMetadata(props.source)
+  return { ...normalizeFields(props), source: normalizeSourceMetadata(props.source) }
+}
+
+/**
+ * Some of a layer's fields as a peer's graph takes them, with no value made up for a field the
+ * room leaves out. `source` is left to the caller, as its edited fields are shared one by one.
+ */
+export function decodeNodeFields(fields: Iterable<[string, unknown]>): Partial<SceneNode> {
+  const props: Record<string, unknown> = {}
+  for (const [key, value] of fields) {
+    if (DERIVED_NODE_FIELDS.has(key as keyof SceneNode) || TREE_FIELDS.has(key)) continue
+    // eslint-disable-next-line unicorn/prefer-structured-clone -- copies a byte array view's own bytes, not its whole buffer.
+    props[key] = cloneDeep(value)
+  }
+  return normalizeFields(props)
+}
+
+/** Brings decoded fields to the shapes the graph holds them in. */
+function normalizeFields(props: Record<string, unknown>): Partial<SceneNode> {
   // Rooms written before overrides were serialized hold an empty object, which reads as none.
   if ('instanceOverrides' in props) {
     props.instanceOverrides = deserializeInstanceOverrideState(props.instanceOverrides)

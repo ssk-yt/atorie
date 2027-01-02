@@ -1,3 +1,4 @@
+export { createChangeSync, type ChangeSync } from './changes/sync'
 export type { CollabEditor, CollabEditorEvents } from './editor'
 export { bindDocumentSync, roomDocumentData, type YDocumentData } from './document/sync'
 export { bindCollabGraphEvents, createYjsGraphSync, registerYjsObservers } from './graph-sync'
