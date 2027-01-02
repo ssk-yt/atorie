@@ -6,14 +6,19 @@ import * as Y from 'yjs'
 import type { CloudAPIClient } from '@open-pencil/cloud/client'
 import type { CollaborationTicket } from '@open-pencil/cloud/contract'
 import {
+  bindChangeRoom,
   bindCollabGraphEvents,
   bindDocumentSync,
   bindVariableSync,
+  CHANGES_MAP,
   createYjsGraphSync,
+  outgrowsLayersRoom,
   readRoomName,
   readRoot,
   registerYjsObservers,
+  roomHeardOf,
   roomDocumentData,
+  showsLatest,
   trackRoomSaves,
   TREE_FORMAT,
   writeRoomName,
@@ -43,11 +48,25 @@ export type DocumentRoomOptions = {
   documentId: string
   documentName: string
   ticket: CollaborationTicket
+  /** The stored file's revision the editor shows, with every page loaded for a room of changes. */
+  revision: string
   /** What the others in the room see this peer called. */
   agentName: string
   onEnded: (reason: string) => void
   createSocket?: (url: string) => WebSocket
 }
+
+/** What the room gave up is only in a stored file newer than the one opened. */
+export class OutdatedDocumentError extends Error {
+  override readonly name = 'OutdatedDocumentError'
+  constructor() {
+    super('The document was saved again while it was opened')
+  }
+}
+
+/** The ticket for a document's room, as this peer, which follows a room of changes too, asks. */
+export const roomTicket = (cloud: CloudAPIClient, documentId: string) =>
+  cloud.getCollaborationTicket(documentId, { followsChanges: true })
 
 /** Whether this peer may write into the room. */
 export const canEdit = (ticket: Pick<CollaborationTicket, 'permission'>) =>
@@ -57,7 +76,9 @@ export const canEdit = (ticket: Pick<CollaborationTicket, 'permission'>) =>
  * Puts an editor holding a document's stored file into the document's live room, as a tab's
  * `openRoomSession` with `holdsDocument` does: the room's copy replaces the file's, and from then
  * on each side's edits reach the other. An empty room takes the file's document; one it is too large
- * for rejects with a `RoomTooLargeError`.
+ * for rejects with a `RoomTooLargeError`. In a room of changes (`docs/07` §9.1) the room's edits go on
+ * top of the file instead, which has to be the latest: an older one rejects with an
+ * `OutdatedDocumentError`.
  */
 export async function joinDocumentRoom(options: DocumentRoomOptions) {
   const { editor, cloud, documentId, ticket } = options
@@ -75,6 +96,7 @@ export async function joinDocumentRoom(options: DocumentRoomOptions) {
   const saves = trackRoomSaves(ydoc, [
     meta,
     ynodes,
+    ydoc.getMap(CHANGES_MAP),
     yimages,
     yvariables,
     ycollections,
@@ -103,6 +125,8 @@ export async function joinDocumentRoom(options: DocumentRoomOptions) {
   let suppressYjsEvents = false
   let suppressGraphSync = false
   let follows = false
+  /** Whether this peer shows what the room goes on top of, which a room of changes waits for. */
+  let mayFollow = ticket.roomFormat !== 'changes'
   const isFollowing = () => follows
 
   const documentSync = bindDocumentSync({ editor: peer, ydoc, data, meta, comments: false })
@@ -118,11 +142,23 @@ export async function joinDocumentRoom(options: DocumentRoomOptions) {
     }
   })
 
+  const changes =
+    ticket.roomFormat === 'changes'
+      ? bindChangeRoom({
+          editor: peer,
+          ydoc,
+          meta,
+          shareImage: (name, bytes) => images.share(name, bytes),
+          onBehind: () => options.onEnded('The document was saved outside its live room')
+        })
+      : null
+
   /** Shows the room's document in place of the file's, once the room says it holds this one. */
   function follow() {
     const root = readRoot(meta)
-    if (root === undefined || editor.graph.rootId !== root) return
-    if (!follows) {
+    if (root === undefined || editor.graph.rootId !== root || !mayFollow) return
+    if (changes) follows = changes.follow()
+    else if (!follows) {
       follows = true
       suppressGraphSync = true
       try {
@@ -156,18 +192,20 @@ export async function joinDocumentRoom(options: DocumentRoomOptions) {
     hasFile: true
   })
   const variableSync = bindVariableSync({ editor: peer, ydoc, yvariables, ycollections })
-  const stopGraphEvents = bindCollabGraphEvents({
-    editor: peer,
-    getYdoc: () => ydoc,
-    getYnodes: () => ynodes,
-    getSuppressGraphSync: () => suppressGraphSync,
-    syncLocalEdit: sync.syncLocalEdit
-  })
+  const stopGraphEvents = changes
+    ? () => changes.dispose()
+    : bindCollabGraphEvents({
+        editor: peer,
+        getYdoc: () => ydoc,
+        getYnodes: () => ynodes,
+        getSuppressGraphSync: () => suppressGraphSync,
+        syncLocalEdit: sync.syncLocalEdit
+      })
   const relay = joinRelayRoom({
     ydoc,
     awareness,
     ticket,
-    nextTicket: () => cloud.getCollaborationTicket(documentId),
+    nextTicket: () => roomTicket(cloud, documentId),
     onEnded: options.onEnded,
     createSocket: options.createSocket
   })
@@ -186,32 +224,51 @@ export async function joinDocumentRoom(options: DocumentRoomOptions) {
     ydoc.destroy()
   }
 
-  try {
-    await relay.current(JOIN_TIMEOUT_MS)
-  } catch (error) {
-    await leave()
-    throw error
+  /** Waits until this peer shows the revision a room of changes goes on top of. */
+  async function checkRevision(room: NonNullable<typeof changes>) {
+    const { revision } = options
+    const heard = readRoot(meta) !== undefined && (await roomHeardOf(room, revision))
+    const latest = async () => (await cloud.getDocument(documentId)).revisionId
+    if (!(await showsLatest(room, revision, latest))) throw new OutdatedDocumentError()
+    if (editable && !heard && readRoot(meta) !== undefined) room.openAgain(revision)
+    mayFollow = true
   }
-  if (readRoot(meta) === undefined && editable) {
+
+  /** Fills an empty room with the stored file, or a room of changes with its root alone. */
+  async function share() {
+    if (!changes && outgrowsLayersRoom(editor.graph))
+      throw new RoomTooLargeError('The document would fill its live room', ticket.roomId)
     documentSync.share()
-    sync.syncAllNodesToYjs()
+    if (changes) changes.share(options.revision)
+    else sync.syncAllNodesToYjs()
     variableSync.share()
     writeRoomName(meta, options.documentName)
     follow()
     // The room now holds the stored file as it is, so nothing in it is unsaved.
     saves.markSaved(saves.counts())
-    try {
-      await relay.taken(JOIN_TIMEOUT_MS)
-    } catch (error) {
-      // Still on its way over a slow line, or ended: the next call waits for the room, or reopens.
-      if (error instanceof RoomTooLargeError) {
-        await leave()
-        throw error
-      }
+    // Still on its way over a slow line, or ended: the next call waits for the room, or reopens.
+    await relay.taken(JOIN_TIMEOUT_MS).catch((error: unknown) => {
+      if (error instanceof RoomTooLargeError) throw error
+    })
+  }
+
+  async function enter() {
+    await relay.current(JOIN_TIMEOUT_MS)
+    if (changes) await checkRevision(changes)
+    if (readRoot(meta) === undefined) {
+      if (editable) await share()
+      return
     }
-  } else if (readRoot(meta) !== undefined && !isFollowing()) {
+    follow()
+    if (!isFollowing())
+      throw new Error('The live copy of this document is another one than its stored file')
+  }
+
+  try {
+    await enter()
+  } catch (error) {
     await leave()
-    throw new Error('The live copy of this document is another one than its stored file')
+    throw error
   }
 
   return {

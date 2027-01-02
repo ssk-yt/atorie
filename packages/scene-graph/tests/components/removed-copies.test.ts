@@ -7,7 +7,7 @@ import { DEFAULT_HISTORY_LIMIT } from '@open-pencil/scene-graph/undo'
 /**
  * A List component whose layer A an instance overrides, deleted, then `edits` other edits that
  * each remove copies of `componentsPerEdit` components, then A coming back, as undo brings it
- * back, with the same id. Returns whether the copy came back as it was.
+ * back, with the same id. Returns whether the copy has its id, which its place spells, and its text.
  */
 function restoreAfter(edits: number, componentsPerEdit = 1) {
   const graph = new SceneGraph()
@@ -50,6 +50,6 @@ test('one edit that syncs several components takes one place in what undo can br
   expect(restoreAfter(DEFAULT_HISTORY_LIMIT - 1, 3)).toEqual({ sameCopy: true, text: 'override' })
 })
 
-test('a removed copy older than the undo history is forgotten, so the layer comes back fresh', () => {
-  expect(restoreAfter(DEFAULT_HISTORY_LIMIT)).toEqual({ sameCopy: false, text: 'a' })
+test('a removed copy older than the undo history is forgotten, so the layer comes back without its overrides', () => {
+  expect(restoreAfter(DEFAULT_HISTORY_LIMIT)).toEqual({ sameCopy: true, text: 'a' })
 })

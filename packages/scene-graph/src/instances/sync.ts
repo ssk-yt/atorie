@@ -33,6 +33,7 @@ import {
   unplacedCopy,
   type InstanceSyncContext
 } from './copies'
+import { newCopyId } from './copy-id'
 import { INSTANCE_SYNC_FIELD_OWNERS, INSTANCE_SYNC_FIELDS } from './fields'
 import { sourceWithEffectiveFill } from './main-component'
 import { matchFallbackChildren, matchLinkedChildren } from './matching'
@@ -255,10 +256,14 @@ export function cloneChildInCoordinates(
 ): SceneNode {
   const componentScale =
     (src.componentScale * targetParent.componentScale) / sourceParent.componentScale
-  const clone = graph.createNode(src.type, targetParent.id, {
+  const props = {
     ...cloneNodeProps(sourceInTargetCoordinates(src, componentScale), src.id, mode),
     componentScale
-  })
+  }
+  const id = newCopyId(graph, src, targetParent.id)
+  const clone = id
+    ? graph.createNodeWithId(id, src.type, targetParent.id, props)
+    : graph.createNode(src.type, targetParent.id, props)
   copyAppliedBoundPaints(src, clone)
   return clone
 }

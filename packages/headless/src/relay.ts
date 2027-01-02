@@ -34,6 +34,12 @@ const MINIMUM_REFRESH_MS = 5 * SECOND_MS
 /** The document, or one edit of it, is more than its live room holds. */
 export class RoomTooLargeError extends Error {
   override readonly name = 'RoomTooLargeError'
+  constructor(
+    message: string,
+    readonly roomId: string
+  ) {
+    super(message)
+  }
 }
 
 /** Closes after which connecting again cannot help. */
@@ -290,7 +296,7 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
       else if (FINAL_CLOSE_CODES.has(event.code)) {
         const reason = `The Cloud turned the connection away: ${event.reason || event.code}`
         const tooLarge = event.code === RELAY_CLOSE.messageTooLarge
-        end(tooLarge ? new RoomTooLargeError(reason) : new Error(reason))
+        end(tooLarge ? new RoomTooLargeError(reason, options.ticket.roomId) : new Error(reason))
       } else drop(current)
     })
   }

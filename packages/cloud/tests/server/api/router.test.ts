@@ -20,6 +20,7 @@ function services() {
       issueUserTicket: async () => {
         throw new Error('not used')
       },
+      startChangesRoom: notUsed,
       issueThreadsTicket: async () => {
         throw new Error('not used')
       },

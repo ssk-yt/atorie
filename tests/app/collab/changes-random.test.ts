@@ -9,6 +9,7 @@ import {
   differences,
   savedFile,
   settle,
+  stateOf,
   withChangeRoom,
   type ChangeTab
 } from '#tests/helpers/collab/change-tabs'
@@ -108,7 +109,7 @@ describe('random edits in a room of changes', () => {
       let file = await startFile()
       await withChangeRoom(async (room) => {
         const first = await room.open(file)
-        first.sync.share()
+        first.sync.share('first')
         let tabs = [first, await room.open(file), await room.open(file)]
         for (let round = 0; round < 8; round++) {
           for (const tab of tabs) if (real53(random) < 0.5) tab.disconnect()
@@ -126,8 +127,14 @@ describe('random edits in a room of changes', () => {
           }
           if (round % 3 !== 1) continue
           // The saver stores the document, the room gives up what it stored, and a tab joins.
+          const state = stateOf(first)
           file = await savedFile(first.graph)
-          if (real53(random) < 0.6) first.sync.trim()
+          // Editing goes on while the file is on its way, which it does not hold.
+          for (let step = 0; step < 3; step++) {
+            randomEdit(random, oneOf(random, tabs))
+            await settle()
+          }
+          if (real53(random) < 0.6) first.sync.stored(state, `round ${round}`)
           await settle()
           const late = await room.open(file)
           await settle()

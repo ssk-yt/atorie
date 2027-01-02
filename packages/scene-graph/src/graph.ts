@@ -19,6 +19,7 @@ import { withGeneratedFrameSize } from './generated'
 import * as HitTest from './hit-test'
 import { generateId } from './ids'
 import * as Instances from './instances'
+import { hasSpelledId, newCopyId } from './instances/copy-id'
 import { LayoutWrites } from './layout/writes'
 import Matrix from './matrix'
 import { CONTAINER_TYPES, createDefaultNode } from './node-defaults'
@@ -867,7 +868,10 @@ export class SceneGraph {
     if (props.source) props.source = { ...props.source, id: null, orderKey: null }
     // A copy is a new design nobody has reviewed: Figma's duplicate and clone() drop the status.
     props.status = null
-    const clone = this.createNode(src.type, parentId, { ...props, ...overrides })
+    const id = hasSpelledId(this, src) ? newCopyId(this, src, parentId) : undefined
+    const clone = id
+      ? this.createNodeWithId(id, src.type, parentId, { ...props, ...overrides })
+      : this.createNode(src.type, parentId, { ...props, ...overrides })
     Variables.copyAppliedBoundPaints(src, clone)
     if (src.status) markSourceFieldsEdited(clone, ['status'])
     ids.set(src.id, clone.id)

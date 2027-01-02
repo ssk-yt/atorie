@@ -29,7 +29,12 @@ export {
   restoreRecoverySnapshot
 } from '@/app/tabs/open/recovery'
 export { onTabDocumentReplaced } from '@/app/tabs/open/show'
-export { openStorageDocumentInNewTab, reloadStorageDocumentInTab } from '@/app/tabs/open/storage'
+export {
+  forgetShownRevision,
+  openStorageDocumentInNewTab,
+  reloadStorageDocumentInTab,
+  shownRevision
+} from '@/app/tabs/open/storage'
 export {
   activeTab,
   allTabs,

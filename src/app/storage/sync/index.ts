@@ -7,12 +7,15 @@ export {
 } from './engine'
 export {
   adoptStoredVersion,
+  keepStoredVersion,
+  storedVersion,
   dropCanvasUploads,
   keepBothVersions,
   replaceStoredVersion,
   settleStoredConflict,
   storedRevision,
-  takeStoredVersion
+  takeStoredVersion,
+  type StoredVersion
 } from './conflicts'
 export { followUpload, type UploadOutcome } from './follow'
 export { createMemoryOutbox, getOutbox, resetOutboxForTests } from './outbox'

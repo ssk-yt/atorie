@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
 import { createCloudTestDatabase } from '#cloud-tests/helpers/database'
-import { createCollaborationTicketService, createDocumentSharingService } from '#cloud/server'
+import {
+  createCollaborationTicketService,
+  createDocumentSharingService,
+  DocumentNotFoundError
+} from '#cloud/server'
 import { decodeJwt } from 'jose'
 
 const authSecret = 'collaboration-test-secret-at-least-32-characters'
@@ -43,6 +47,65 @@ async function seed() {
     })
   }
 }
+
+const owner = { userId: 'owner', name: 'Owner', email: 'owner@example.com' }
+
+describe('a room of changes', () => {
+  test('starts the room over once, and turns away apps and links that cannot follow it', async () => {
+    const context = await seed()
+    const { documentId, runtime } = context
+    const ended: string[] = []
+    const tickets = createCollaborationTicketService({
+      database: runtime.database,
+      sharing: context.sharing,
+      authSecret,
+      onRoomReplaced: (id) => ended.push(id)
+    })
+    try {
+      const share = await context.sharing.createShare('owner', documentId, { permission: 'edit' })
+      const first = await tickets.issueUserTicket(owner, documentId, true)
+      expect(first.roomFormat).toBeUndefined()
+
+      await tickets.startChangesRoom(owner, documentId, first.roomId)
+      // Another tab the same refusal reached asks as well, and one from the old room later.
+      await tickets.startChangesRoom(owner, documentId, first.roomId)
+      const next = await tickets.issueUserTicket(owner, documentId, true)
+      expect(next).toMatchObject({ roomFormat: 'changes', roomEpoch: first.roomEpoch + 1 })
+      await tickets.startChangesRoom(owner, documentId, next.roomId)
+      expect((await tickets.issueUserTicket(owner, documentId, true)).roomId).toBe(next.roomId)
+      expect(ended).toEqual([documentId])
+
+      await expect(tickets.issueUserTicket(owner, documentId)).rejects.toThrow(
+        DocumentNotFoundError
+      )
+      await expect(
+        tickets.issueShareTicket(share.share.id, {
+          secret: share.secret,
+          guestName: 'Guest',
+          guestId: 'guest-1'
+        })
+      ).rejects.toThrow(DocumentNotFoundError)
+      // Its threads live in a room of their own, which this changes nothing about.
+      expect((await tickets.issueThreadsTicket(owner, documentId)).roomEpoch).toBe(0)
+    } finally {
+      await runtime.close()
+    }
+  })
+
+  test('takes an editor to ask for it', async () => {
+    const context = await seed()
+    try {
+      const viewer = { userId: 'viewer', name: 'Viewer', email: 'viewer@example.com' }
+      const { roomId } = await context.tickets.issueUserTicket(viewer, context.documentId)
+      await expect(
+        context.tickets.startChangesRoom(viewer, context.documentId, roomId)
+      ).rejects.toThrow(DocumentNotFoundError)
+      expect((await context.tickets.issueUserTicket(owner, context.documentId)).roomId).toBe(roomId)
+    } finally {
+      await context.runtime.close()
+    }
+  })
+})
 
 describe('collaboration tickets', () => {
   test('issues signed tickets from authenticated document permissions', async () => {

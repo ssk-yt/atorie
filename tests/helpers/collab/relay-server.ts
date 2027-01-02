@@ -12,8 +12,11 @@ import { createCloudRelayJoin } from '@/app/collab/transport/cloud'
 
 const AUTH_SECRET = 'relay-integration-secret-at-least-32-characters'
 
-/** A Cloud relay on a loopback port, keeping room state in memory; `close` stops it. */
-export async function startTestRelay() {
+/**
+ * A Cloud relay on a loopback port, keeping room state in memory; `close` stops it. Its rooms take
+ * `maximumRoomBytes`, or what the relay allows.
+ */
+export async function startTestRelay(options: { maximumRoomBytes?: number } = {}) {
   /** Each room's snapshot and the updates logged after it, by document and epoch. */
   const rooms = new Map<
     string,
@@ -46,6 +49,7 @@ export async function startTestRelay() {
     store,
     maximumMessageBytes: 1_048_576,
     maximumConnectionsPerRoom: 10,
+    maximumRoomBytes: options.maximumRoomBytes,
     persistDelayMs: 0
   })
   const server = createServer()
@@ -65,6 +69,12 @@ export async function startTestRelay() {
     /** Tells a document's rooms one of its comment threads changed, as the server does. */
     announceComments: (documentId: string, threadId: string) =>
       relay.announceComments(documentId, threadId),
+    /** Ends a document's rooms, as the server does once it has moved to new ones. */
+    startOver: (documentId: string) => relay.startOver(documentId),
+    /** A ticket for a document's room, as the server signs them. */
+    ticket: (
+      claims: Omit<Parameters<typeof signCollaborationTicket>[0], 'authSecret' | 'relayURL'>
+    ) => signCollaborationTicket({ ...claims, authSecret: AUTH_SECRET, relayURL: url }),
     /** Joins a document's room with the given permission, as a guest or a signed-in user. */
     join(
       documentId: string,

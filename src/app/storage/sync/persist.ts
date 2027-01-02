@@ -20,6 +20,8 @@ export type PersistStorageCanvasOptions = StorageLocation & {
   figBytes: Uint8Array | Blob
   /** The live room the tab left for good before making these edits. */
   leftRoom?: string | null
+  /** The state of the tab that saves, for it to know the copy as its own. */
+  savedBy?: object
 }
 
 /** The preview a `.fig` carries, read in place. */
@@ -63,7 +65,8 @@ export async function persistStorageCanvasLocally(
   emitStorageWorkspaceEvent({
     ...storageLocationOf(options),
     documentId: options.canvasId,
-    kind: 'changed'
+    kind: 'changed',
+    written: { revision: metadata.revision, by: options.savedBy }
   })
   return { revision: metadata.revision }
 }

@@ -19,12 +19,16 @@ export function sortAndFilterMetas(
  * from the provider replace the base revision and leave nothing to resolve.
  */
 function writtenRevisions(
-  input: LocalCanvasWriteInput,
+  input: Pick<LocalCanvasWriteInput, 'remoteRevision' | 'leftRoom'>,
   existing: LocalCanvasMeta | null
-): Pick<LocalCanvasMeta, 'remoteRevision' | 'conflictRevision' | 'leftRoom' | 'unanswered'> {
+): Pick<
+  LocalCanvasMeta,
+  'remoteRevision' | 'figRevision' | 'conflictRevision' | 'leftRoom' | 'unanswered'
+> {
   if (input.remoteRevision !== undefined) {
     return {
       remoteRevision: input.remoteRevision,
+      figRevision: input.remoteRevision,
       conflictRevision: null,
       leftRoom: null,
       unanswered: null
@@ -32,6 +36,7 @@ function writtenRevisions(
   }
   return {
     remoteRevision: existing?.remoteRevision ?? null,
+    figRevision: null,
     conflictRevision: existing?.conflictRevision ?? null,
     leftRoom: input.leftRoom ?? existing?.leftRoom ?? null,
     unanswered: existing?.unanswered ?? null
@@ -82,6 +87,7 @@ export function buildIndexMeta(
   input: LocalCanvasIndexInput,
   existing: LocalCanvasMeta | null
 ): LocalCanvasMeta {
+  const { conflictRevision, leftRoom, unanswered } = writtenRevisions({}, existing)
   return {
     ...canvasIdentity(input, existing),
     updatedAt: input.updatedAt,
@@ -93,9 +99,10 @@ export function buildIndexMeta(
     hasFig: input.hasFig ?? existing?.hasFig ?? false,
     hasThumb: input.hasThumb ?? existing?.hasThumb ?? false,
     remoteRevision: input.remoteRevision ?? existing?.remoteRevision ?? null,
-    conflictRevision: existing?.conflictRevision ?? null,
-    leftRoom: existing?.leftRoom ?? null,
-    unanswered: existing?.unanswered ?? null
+    figRevision: existing?.figRevision ?? null,
+    conflictRevision,
+    leftRoom,
+    unanswered
   }
 }
 

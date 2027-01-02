@@ -125,7 +125,8 @@ async function runJob(job: OutboxJob): Promise<void> {
         syncStatus: 'synced',
         lastSyncedAt: new Date().toISOString(),
         lastSyncError: null,
-        conflictRevision: null
+        conflictRevision: null,
+        figRevision: written.revision
       },
       { expectedRevision: job.revision }
     )

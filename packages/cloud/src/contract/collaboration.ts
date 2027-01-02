@@ -41,8 +41,29 @@ export function threadsRoomId(documentId: string, roomEpoch: number): string {
   return `cloud:${documentId}:threads:${roomEpoch}`
 }
 
+/**
+ * What a document's live room holds (fork, docs/07 §9.1): every layer, or only what changed since
+ * its stored file, as the room of a document too large for the first does.
+ */
+export const ROOM_FORMATS = ['layers', 'changes'] as const
+export type RoomFormat = (typeof ROOM_FORMATS)[number]
+
+/** What an app that can follow a room of changes says in asking for a ticket; others get none. */
+export const collaborationTicketQuerySchema = v.object({
+  formats: v.optional(v.literal('changes'))
+})
+export type CollaborationTicketQuery = v.InferOutput<typeof collaborationTicketQuerySchema>
+
+/** Moves a document to a room of changes, from the room the app was in. */
+export const changesRoomSchema = v.object({
+  roomId: v.pipe(v.string(), v.minLength(1), v.maxLength(200))
+})
+export type ChangesRoomInput = v.InferOutput<typeof changesRoomSchema>
+
 export const collaborationTicketSchema = v.object({
   token: v.string(),
+  /** Left out for a room that holds every layer. */
+  roomFormat: v.optional(v.picklist(ROOM_FORMATS)),
   channel: v.optional(v.picklist(COLLABORATION_CHANNELS)),
   provider: v.optional(v.picklist(['trystero', 'relay'])),
   serverURL: v.optional(v.pipe(v.string(), v.url())),

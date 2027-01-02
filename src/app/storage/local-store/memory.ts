@@ -33,13 +33,13 @@ export function createMemoryLocalCanvasStore(): LocalCanvasStore {
     },
 
     async writeCanvas(input: LocalCanvasWriteInput) {
-      const existing = metas.get(input.id) ?? null
-      figs.set(
-        input.id,
+      const fig =
         input.figBytes instanceof Blob
           ? new Uint8Array(await input.figBytes.arrayBuffer())
           : new Uint8Array(input.figBytes)
-      )
+      // Nothing waits from here, so two writes at once never get the same revision.
+      const existing = metas.get(input.id) ?? null
+      figs.set(input.id, fig)
 
       let hasThumb = existing?.hasThumb ?? false
       if (input.thumbBytes != null) {

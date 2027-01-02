@@ -6,9 +6,11 @@ import * as Y from 'yjs'
 
 import { RELAY_SERVER_PEER } from '@open-pencil/cloud/contract'
 import {
+  bindChangeRoom,
   bindCollabGraphEvents,
   bindDocumentSync,
   bindVariableSync,
+  CHANGES_MAP,
   createYjsGraphSync,
   readRoomName,
   readRoot,
@@ -17,6 +19,7 @@ import {
   trackRoomSaves,
   TREE_FORMAT,
   writeRoomName,
+  type ChangeRoomBinding,
   type RoomSaves,
   type YNodes,
   type YRecords
@@ -61,10 +64,15 @@ export interface RoomSession {
   readonly leavable: boolean
   /** What of the room's document its stored revisions hold. */
   readonly saves: RoomSaves
+  /** A room that holds only what changed since its document's stored file (fork), or null. */
+  readonly changes: RoomChanges | null
   updateCursor(x: number, y: number, pageId: string): void
   updateSelection(ids: string[]): void
-  /** Writes the tab's whole document into the room and makes its root the room's. */
-  shareDocument(): void
+  /**
+   * Writes the tab's whole document into the room and makes its root the room's. A room of changes
+   * takes only the root, and the `revision` of the stored file the tab shows.
+   */
+  shareDocument(revision?: string): void
   /** Whether the room holds a document yet, from any peer. */
   roomHasDocument(): boolean
   /** Follow peers answering this tab's state with theirs; returns the unsubscribe. */
@@ -90,6 +98,17 @@ export interface RoomSession {
   readonly upload: CollabAction
   /** Leaves the room and releases its connection, presence, and saved-copy handle. */
   dispose(): void
+}
+
+/** What a tab in a room of changes needs beyond a room that holds every layer. */
+export type RoomChanges = Pick<
+  ChangeRoomBinding,
+  'stored' | 'revision' | 'trimmed' | 'missing' | 'openAgain' | 'size'
+> & {
+  /** Follows the room, once the tab shows its stored file whole; until then edits wait. */
+  follow(): void
+  /** What the tab has of the room, every edit of its own included, for `stored` later. */
+  state(): Uint8Array
 }
 
 /** This device's saved copy of a room, so it opens before anyone else is online. */
@@ -122,6 +141,12 @@ export interface RoomSessionOptions {
   images?: RoomImageStore
   /** Whether the document's server keeps its comments, as Cloud does, so the room leaves them out. */
   commentsOnServer?: boolean
+  /**
+   * The room holds only what changed since the document's stored file, which the tab shows whole
+   * (fork, docs/07 §9.1). `onBehind` is told when only that file, opened again, has what the tab
+   * lacks. Such a room keeps its images elsewhere, and is a tab's that holds the document.
+   */
+  changes?: { onBehind: () => void }
 }
 
 function openIndexedDBCopy(roomId: string, ydoc: Y.Doc): RoomSavedCopy {
@@ -142,7 +167,8 @@ export function openRoomSession({
   holdsDocument = false,
   leavable = true,
   images,
-  commentsOnServer = false
+  commentsOnServer = false,
+  changes: changesOptions
 }: RoomSessionOptions): RoomSession {
   const ydoc = new Y.Doc()
   const awareness = new awarenessProtocol.Awareness(ydoc)
@@ -166,6 +192,7 @@ export function openRoomSession({
   const saves = trackRoomSaves(ydoc, [
     meta,
     ynodes,
+    ydoc.getMap(CHANGES_MAP),
     yimages,
     yvariables,
     ycollections,
@@ -213,34 +240,57 @@ export function openRoomSession({
     })
   )
 
+  const shareImage = roomImages
+    ? (name: string, bytes: Uint8Array) => roomImages.share(name, bytes)
+    : undefined
+  const changes = changesOptions
+    ? bindChangeRoom({
+        editor,
+        ydoc,
+        meta,
+        adopt,
+        shareImage,
+        onApplied: followRoomPages(store),
+        onBehind: changesOptions.onBehind
+      })
+    : null
+  /** Whether a tab in a room of changes may follow it yet. */
+  let mayFollow = changes === null
+
   const sync = createYjsGraphSync({
     fromStoredFile: holdsDocument,
     getEditor: () => editor,
     getYdoc: () => (disposed ? null : ydoc),
     getYnodes: () => (disposed ? null : ynodes),
     getYimages: () => (disposed ? null : yimages),
-    shareImage: roomImages ? (name, bytes) => roomImages.share(name, bytes) : undefined,
+    shareImage,
     setSuppressYjsEvents: (value) => {
       suppressYjsEvents = value
     },
     onApplied: followRoomPages(store)
   })
 
+  /** Shows the room's layers in place of the stored file's. */
+  function followLayers() {
+    suppressGraphSync = true
+    try {
+      // What the person drew while the room loaded is theirs; the rest is the file's copy.
+      sync.syncHeldBackEdits()
+      adopt(sync.dropLayersOutsideRoom)
+    } finally {
+      suppressGraphSync = false
+    }
+  }
+
   function refreshDocument() {
-    if (disposed) return
+    if (disposed || !mayFollow) return
     const rootId = readRoot(meta)
     hasDocument.value = rootId === undefined ? holdsDocument : store.graph.rootId === rootId
     // The room's document is what a stored document's tab shows once the room holds it.
     if (holdsDocument && hasDocument.value && rootId !== undefined && !followsRoom) {
       followsRoom = true
-      suppressGraphSync = true
-      try {
-        // What the person drew while the room loaded is theirs; the rest is the file's copy.
-        sync.syncHeldBackEdits()
-        adopt(sync.dropLayersOutsideRoom)
-      } finally {
-        suppressGraphSync = false
-      }
+      if (changes) changes.follow()
+      else followLayers()
     }
     if (hasDocument.value) documentSync.follow()
     // Newcomers wait for someone who has the file, so peers say whether they do.
@@ -322,13 +372,15 @@ export function openRoomSession({
   const stopAgentPreviews = shareAgentPreviews(store, connection)
   const voice = attachRoomVoice({ awareness, peers, connection })
   const variableSync = bindVariableSync({ editor, ydoc, yvariables, ycollections })
-  const unbindGraphEvents = bindCollabGraphEvents({
-    editor,
-    getYdoc: () => (disposed ? null : ydoc),
-    getYnodes: () => (disposed ? null : ynodes),
-    getSuppressGraphSync: () => suppressGraphSync,
-    syncLocalEdit: sync.syncLocalEdit
-  })
+  const unbindGraphEvents = changes
+    ? () => changes.dispose()
+    : bindCollabGraphEvents({
+        editor,
+        getYdoc: () => (disposed ? null : ydoc),
+        getYnodes: () => (disposed ? null : ynodes),
+        getSuppressGraphSync: () => suppressGraphSync,
+        syncLocalEdit: sync.syncLocalEdit
+      })
 
   return {
     roomId,
@@ -341,16 +393,27 @@ export function openRoomSession({
     identity,
     leavable,
     saves,
+    changes: changes && {
+      ...changes,
+      follow() {
+        mayFollow = true
+        refreshDocument()
+      },
+      state: () => Y.encodeStateVector(ydoc)
+    },
     updateCursor(x, y, pageId) {
       awareness.setLocalStateField('cursor', { x, y, pageId, zoom: store.state.zoom })
     },
     updateSelection(ids) {
       awareness.setLocalStateField('selection', ids)
     },
-    shareDocument() {
+    shareDocument(revision = '') {
       // Before the root is claimed, which makes the tab follow the room's document data.
       documentSync.share()
-      sync.syncAllNodesToYjs()
+      if (changes) {
+        mayFollow = true
+        changes.share(revision)
+      } else sync.syncAllNodesToYjs()
       variableSync.share()
       writeRoomName(meta, store.state.documentName)
       refreshDocument()

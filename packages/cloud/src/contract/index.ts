@@ -94,13 +94,18 @@ export * from './admin'
 export {
   COLLABORATION_CHANNELS,
   cloudPresenceSchema,
+  changesRoomSchema,
   collaborationPrincipalSchema,
+  collaborationTicketQuerySchema,
   collaborationTicketSchema,
   threadsRoomId,
   type CloudPresence,
   type CollaborationChannel,
   type CollaborationPrincipal,
-  type CollaborationTicket
+  type CollaborationTicket,
+  type CollaborationTicketQuery,
+  type ChangesRoomInput,
+  type RoomFormat
 } from './collaboration'
 export * from './relay'
 export {

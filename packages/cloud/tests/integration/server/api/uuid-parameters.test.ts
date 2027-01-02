@@ -148,7 +148,16 @@ describe('Cloud API route parameters', () => {
           'POST /documents/abc/collaboration-ticket',
           () =>
             api.documents[':documentId']['collaboration-ticket'].$post({
-              param: { documentId: 'abc' }
+              param: { documentId: 'abc' },
+              query: {}
+            })
+        ],
+        [
+          'POST /documents/abc/changes-room',
+          () =>
+            api.documents[':documentId']['changes-room'].$post({
+              param: { documentId: 'abc' },
+              json: { roomId: 'cloud:abc:0' }
             })
         ],
         [
@@ -227,7 +236,8 @@ describe('Cloud API route parameters', () => {
     try {
       const { ticket } = await responseJSON(
         await context.api.documents[':documentId']['collaboration-ticket'].$post({
-          param: { documentId: context.documentId.toUpperCase() }
+          param: { documentId: context.documentId.toUpperCase() },
+          query: {}
         }),
         v.object({ ticket: collaborationTicketSchema })
       )

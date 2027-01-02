@@ -136,8 +136,11 @@ export function ticket(options: Partial<CollaborationTicket> = {}): Collaboratio
 export async function cloudWith(
   bytes: Uint8Array,
   options: Partial<CollaborationTicket> = {},
-  revision = () => 'r1'
+  revision = () => 'r1',
+  /** Whether it gives a document that outgrew its room one of its changes, on this relay. */
+  changesRoom: FakeRelay | null = null
 ): Promise<CloudAPIClient> {
+  let changed: Partial<CollaborationTicket> = {}
   const checksum = await cloudChecksum(bytes)
   const url = URL.createObjectURL(new Blob([bytes.slice()]))
   return {
@@ -149,6 +152,11 @@ export async function cloudWith(
       download: { url, method: 'GET', headers: {} },
       images: []
     }),
-    getCollaborationTicket: async () => ticket(options)
+    getCollaborationTicket: async () => ticket({ ...options, ...changed }),
+    startChangesRoom: async () => {
+      if (!changesRoom) throw new Error('The server has no such rooms')
+      changed = { roomFormat: 'changes', roomId: 'cloud:doc:1' }
+      changesRoom.limit = LIMIT
+    }
   } as Partial<Record<keyof CloudAPIClient, unknown>> as CloudAPIClient
 }

@@ -5,13 +5,14 @@ import {
   type CollaborationPrincipal,
   type CollaborationTicket,
   type DocumentPermission,
-  type ResolveDocumentShareInput
+  type ResolveDocumentShareInput,
+  type RoomFormat
 } from '#cloud/contract'
 import type { CloudActor } from '#cloud/server/auth'
 import type { CloudDatabase } from '#cloud/server/db'
 import { DocumentNotFoundError } from '#cloud/server/documents'
 import { resolveDocumentAccess } from '#cloud/server/documents/access'
-import { designRoomId } from '#cloud/server/documents/rooms'
+import { designRoomId, endReplacedRooms, startRoomOver } from '#cloud/server/documents/rooms'
 import { CLOUD_FEATURE_KEYS } from '#cloud/server/policy/keys'
 import type { CloudPolicy } from '#cloud/server/policy/policy'
 import { storageLimitReached } from '#cloud/server/policy/storage'
@@ -61,6 +62,8 @@ export type CollaborationTicketClaims = {
   roomEpoch: number
   /** The design room, or the threads room (docs/06 §2.0); the design when unset. */
   channel?: CollaborationChannel
+  /** What the design room holds, for the app to follow it as; never part of the token. */
+  roomFormat?: RoomFormat
   /**
    * The relay that enforces writes; without one the ticket is for peer-to-peer rooms. The ticket's
    * URL names the document, so a runtime can route the socket to where the room lives.
@@ -77,6 +80,7 @@ export async function signCollaborationTicket({
   readOnly,
   roomEpoch,
   channel = 'design',
+  roomFormat = 'layers',
   relayURL
 }: CollaborationTicketClaims): Promise<CollaborationTicket> {
   const issuedAt = Math.floor(Date.now() / 1000)
@@ -106,6 +110,7 @@ export async function signCollaborationTicket({
     token,
     provider: 'trystero' as const,
     ...(readOnly && { readOnly }),
+    ...(roomFormat !== 'layers' && { roomFormat }),
     ...claims,
     roomKey,
     expiresAt: new Date(expiresAtSeconds * 1000).toISOString(),
@@ -128,6 +133,8 @@ export type CollaborationTicketServiceOptions = {
   relayURL?: string
   policy?: CloudPolicy
   deploymentMode?: 'official' | 'self-hosted'
+  /** Ends the rooms a document left, as the relay does after a restore. */
+  onRoomReplaced?: (documentId: string) => void
 }
 
 export function createCollaborationTicketService({
@@ -136,7 +143,8 @@ export function createCollaborationTicketService({
   authSecret,
   relayURL,
   policy,
-  deploymentMode = 'self-hosted'
+  deploymentMode = 'self-hosted',
+  onRoomReplaced
 }: CollaborationTicketServiceOptions) {
   /**
    * The permission a ticket carries: an owner at their storage limit leaves their documents
@@ -153,7 +161,16 @@ export function createCollaborationTicketService({
   }
 
   return {
-    async issueUserTicket(actor: CloudActor, documentId: string): Promise<CollaborationTicket> {
+    /**
+     * A ticket for the document's live room. `followsChanges` says the app can follow a room of
+     * changes (fork, docs/07 §9.1); one that cannot is told there is no room, as it would take the
+     * few layers such a room holds for the whole document.
+     */
+    async issueUserTicket(
+      actor: CloudActor,
+      documentId: string,
+      followsChanges = false
+    ): Promise<CollaborationTicket> {
       const access = await resolveDocumentAccess(database, actor.userId, documentId)
       if (!access) throw new DocumentNotFoundError()
       if (policy) {
@@ -168,20 +185,51 @@ export function createCollaborationTicketService({
       }
       const document = await database
         .selectFrom('document')
-        .select('collaborationEpoch')
+        .select(['collaborationEpoch', 'roomFormat'])
         .where('id', '=', documentId)
         .where('deletedAt', 'is', null)
         .where('disabledAt', 'is', null)
         .executeTakeFirst()
-      if (!document) throw new DocumentNotFoundError()
+      if (!document || (document.roomFormat === 'changes' && !followsChanges)) {
+        throw new DocumentNotFoundError()
+      }
       return signCollaborationTicket({
         authSecret,
         documentId,
         principal: { kind: 'user', userId: actor.userId, name: actor.name, email: actor.email },
         ...(await ticketPermission(documentId, access.permission)),
         roomEpoch: document.collaborationEpoch,
+        roomFormat: document.roomFormat,
         relayURL
       })
+    },
+
+    /**
+     * Has the document's live room hold only what changed since its stored file, for an editor
+     * whose document is too large for a room of all its layers. The room starts over, once however
+     * many ask; one who asks from a room the document has left changes nothing.
+     */
+    async startChangesRoom(actor: CloudActor, documentId: string, roomId: string): Promise<void> {
+      const replaced = await database.transaction().execute(async (transaction) => {
+        const access = await resolveDocumentAccess(transaction, actor.userId, documentId)
+        if (access?.permission !== 'edit') throw new DocumentNotFoundError()
+        const document = await transaction
+          .selectFrom('document')
+          .select(['collaborationEpoch', 'roomFormat'])
+          .where('id', '=', documentId)
+          .forUpdate()
+          .executeTakeFirstOrThrow()
+        const current = designRoomId(documentId, document.collaborationEpoch) === roomId
+        if (!current || document.roomFormat === 'changes') return false
+        await transaction
+          .updateTable('document')
+          .set({ roomFormat: 'changes' })
+          .where('id', '=', documentId)
+          .execute()
+        await startRoomOver(transaction, documentId)
+        return true
+      })
+      if (replaced) endReplacedRooms(onRoomReplaced, documentId)
     },
 
     /**
@@ -251,13 +299,16 @@ export function createCollaborationTicketService({
       }
       const document = await database
         .selectFrom('document')
-        .select(['collaborationEpoch', 'threadsEpoch', 'threadVisibility'])
+        .select(['collaborationEpoch', 'threadsEpoch', 'threadVisibility', 'roomFormat'])
         .where('id', '=', resolved.documentId)
         .where('deletedAt', 'is', null)
         .where('disabledAt', 'is', null)
         .executeTakeFirst()
       if (!document) throw new DocumentNotFoundError()
       const threads = channel === 'threads'
+      // A link's tab shows the stored file instead, which it cannot take again as a room of
+      // changes may ask it to.
+      if (!threads && document.roomFormat === 'changes') throw new DocumentNotFoundError()
       if (threads && document.threadVisibility === 'editors' && resolved.permission !== 'edit') {
         throw new DocumentNotFoundError()
       }

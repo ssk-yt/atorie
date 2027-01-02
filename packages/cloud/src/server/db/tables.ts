@@ -120,9 +120,9 @@ export interface DocumentTable {
   threadVisibility: Generated<'editors' | 'viewers'>
   /** The epoch of its threads room, which a version restore leaves as it is. */
   threadsEpoch: Generated<number>
+  roomFormat: Generated<'layers' | 'changes'>
 }
 
-/** A report someone filed about a document shared with them by link; see migration 032. */
 /** A comment pin on a document: where it sits, and whether it is resolved. */
 export interface CommentThreadTable {
   id: string

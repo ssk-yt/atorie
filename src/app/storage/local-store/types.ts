@@ -29,6 +29,11 @@ export type LocalCanvasMeta = LocalCanvasLocation & {
   lastOpenedAt?: string
   /** The provider revision the local bytes were edited from, when the provider tracks them. */
   remoteRevision?: string | null
+  /**
+   * The provider revision the local bytes are, when they are exactly one. `remoteRevision` can name a
+   * newer one: the room's saver builds on the latest before this device has its bytes.
+   */
+  figRevision?: string | null
   /** The newer provider revision found when an upload conflicted, kept until resolved. */
   conflictRevision?: string | null
   /** The live room local edits were made outside of, kept until an upload carries them. */

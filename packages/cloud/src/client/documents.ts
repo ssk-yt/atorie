@@ -125,15 +125,36 @@ export function createDocumentRequests(
       )
       return response.access
     },
-    async getCollaborationTicket(documentId: string): Promise<CollaborationTicket> {
+    /**
+     * A ticket for the document's live room. `followsChanges` says the caller can follow a room of
+     * changes; without it a document that has one is not found.
+     */
+    async getCollaborationTicket(
+      documentId: string,
+      options: { followsChanges?: boolean } = {}
+    ): Promise<CollaborationTicket> {
       const response = await parseResponse(
         client.documents[':documentId']['collaboration-ticket'].$post({
-          param: { documentId }
+          param: { documentId },
+          query: options.followsChanges ? { formats: 'changes' } : {}
         }),
         collaborationTicketResponseSchema,
         onDiagnostic
       )
       return response.ticket
+    },
+    /**
+     * Has the document's live room hold only what changed since its stored file (fork, docs/07
+     * §9.1), for a document that outgrew `roomId`; asking again, or from an old room, does nothing.
+     */
+    async startChangesRoom(documentId: string, roomId: string): Promise<void> {
+      await responseBody(
+        await client.documents[':documentId']['changes-room'].$post({
+          param: { documentId },
+          json: { roomId }
+        }),
+        onDiagnostic
+      )
     },
     /**
      * A ticket for the document's threads room (fork, docs/06 §2.0), or a not-found error for

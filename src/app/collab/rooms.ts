@@ -3,7 +3,12 @@ import { computed, shallowRef, watch } from 'vue'
 import { generateRoomId } from '@/app/collab/awareness'
 import type { RoomImageStore } from '@/app/collab/images'
 import { isRoomId } from '@/app/collab/room/id'
-import { openRoomSession, type RoomIdentity, type RoomSession } from '@/app/collab/session'
+import {
+  openRoomSession,
+  type RoomIdentity,
+  type RoomSession,
+  type RoomSessionOptions
+} from '@/app/collab/session'
 import type { JoinCollabRoom } from '@/app/collab/transport'
 import type { EditorStore } from '@/app/editor/active-store'
 import { activeTab, allTabs, closeTab, createTab, getTabForStore, switchTab } from '@/app/tabs'
@@ -66,7 +71,8 @@ export function openDocumentRoom(
   roomId: string,
   transport: JoinCollabRoom,
   identity?: RoomIdentity,
-  images?: RoomImageStore
+  images?: RoomImageStore,
+  changes?: RoomSessionOptions['changes']
 ): RoomSession {
   const existing = roomForStore(store)
   if (existing?.roomId === roomId) return existing
@@ -82,7 +88,8 @@ export function openDocumentRoom(
     identity,
     images,
     // The document's server keeps its comments, and every tab fetches them from there.
-    commentsOnServer: true
+    commentsOnServer: true,
+    changes
   })
   addSession(session)
   return session

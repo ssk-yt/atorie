@@ -1,5 +1,5 @@
 import { isPlainObject } from 'es-toolkit'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 
 import { readCounter } from '../shared-tree/fields'
 import type { TreeRecords } from '../shared-tree/records'
@@ -27,7 +27,7 @@ import type { TreeRecords } from '../shared-tree/records'
  * - `!`: whether the layer is `new` to the room, which then holds all of it, or `gone`.
  * - `*`: the room holds every layer under this one (`claim` in `changes/sync.ts`).
  */
-const CHANGES_MAP = 'changes'
+export const CHANGES_MAP = 'changes'
 const SEPARATOR = '\n'
 
 const BULK = '='
@@ -157,25 +157,32 @@ export function openChangeRoom(ydoc: Y.Doc) {
     markEdited(layerId: string, name: string) {
       if (!has(layerId, EDITED + name)) set(layerId, EDITED + name, true)
     },
-    setState(layerId: string, state: LayerState) {
-      if (stateOf(layerId) !== state) set(layerId, STATE, state)
-    },
+    /** Written anew each time a layer is made, so it leaves the room with the fields it says to take. */
+    setState: (layerId: string, state: LayerState) => set(layerId, STATE, state),
     isWhole: (layerId: string) => get(layerId, WHOLE) === true,
     setWhole(layerId: string) {
       if (get(layerId, WHOLE) !== true) set(layerId, WHOLE, true)
     },
     wholeLayers: () => [...byLayer.keys()].filter((id) => get(id, WHOLE) === true),
     /**
-     * Takes out what a stored file holds of the layers it is said to. Where a layer sits stays:
-     * a file says under which layer, but not how the moves that led there rank, or the order keys
-     * its siblings have here.
+     * Takes out of the layers it is said to what a stored file holds, which is every entry of
+     * `state`, a state vector of the room. Where a layer sits stays: a file says under which
+     * layer, but not how the moves that led there rank, or the order keys its siblings have here.
      */
-    trim(stored: (layerId: string) => boolean) {
+    trim(state: Uint8Array, stored: (layerId: string) => boolean) {
+      const clocks = Y.decodeStateVector(state)
+      const isIn = (layerId: string, entry: string) => {
+        const id = changes._map.get(keyOf(layerId, entry))?.id
+        return id !== undefined && id.clock < (clocks.get(id.client) ?? 0)
+      }
       for (const layerId of byLayer.keys()) {
         if (!stored(layerId)) continue
+        const entries = byLayer.get(layerId) ?? new Set<string>()
         const gone = stateOf(layerId) === 'gone'
-        for (const entry of byLayer.get(layerId) ?? []) {
-          if (!gone && PLACE_MARKS.has(entry.charAt(0))) continue
+        // Someone touched a layer since it was deleted; it stays deleted until that is stored too.
+        if (gone && [...entries].some((entry) => !isIn(layerId, entry))) continue
+        for (const entry of entries) {
+          if (!isIn(layerId, entry) || (!gone && PLACE_MARKS.has(entry.charAt(0)))) continue
           changes.delete(keyOf(layerId, entry))
           unindex(layerId, entry)
         }

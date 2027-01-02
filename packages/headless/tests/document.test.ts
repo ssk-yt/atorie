@@ -118,3 +118,57 @@ test('reads a document too large for its room from the stored file, and does not
   revision = 'r2'
   expect(await document.outdated()).toBe(true)
 })
+
+test('edits a document too large for a room of its layers in a room of its changes', async () => {
+  const relay = new FakeRelay()
+  relay.limit = 200
+  const file = await storedFile()
+  const cloud = await cloudWith(file, {}, () => 'r1', relay)
+  const open = async (agentName: string) => {
+    const document = await openCloudDocument({
+      cloud,
+      documentId: 'doc',
+      agentName,
+      createSocket: relay.createSocket
+    })
+    opened.push(document)
+    return async (name: string, args: Record<string, unknown> = {}, page?: string) => {
+      const def = ALL_TOOLS.find((tool) => tool.name === name)
+      if (!def) throw new Error(`no ${name}`)
+      document.takeRenderer()
+      return (await document.call(def, args, page)).result
+    }
+  }
+  const one = await open('one')
+  expect(opened.at(-1)).toMatchObject({ permission: 'edit', storedOnly: false })
+  const made = (await one('render', { jsx: '<Frame name="Card" w={80} h={40} />' })) as {
+    id: string
+  }
+
+  const two = await open('two')
+  expect(JSON.stringify(await two('get_page_tree'))).toContain('Card')
+  await two('update_node', { id: made.id, name: 'Renamed' })
+  const tree = JSON.stringify(await one('get_page_tree'))
+  expect(tree).toContain('Renamed')
+  expect(tree).toContain('On ')
+  // The room holds the one layer made in it, and none of the file's.
+  expect(relay.room.getMap('nodes').size).toBe(0)
+  const layers = [...relay.room.getMap('changes').keys()].map((key) => key.split('\n')[0])
+  expect(layers).toContain(made.id)
+  expect(JSON.stringify(relay.room.getMap('changes').toJSON())).not.toContain('On ')
+})
+
+test('opens the file again when it was saved while on its way into a room of changes', async () => {
+  const relay = new FakeRelay()
+  let asked = 0
+  // The first look at the file is older than every later one.
+  const revision = () => (asked++ === 0 ? 'r1' : 'r2')
+  const document = await openCloudDocument({
+    cloud: await cloudWith(await storedFile(), { roomFormat: 'changes' }, revision),
+    documentId: 'doc',
+    agentName: 'one',
+    createSocket: relay.createSocket
+  })
+  opened.push(document)
+  expect(relay.room.getMap('meta').get('revision')).toBe('r2')
+})

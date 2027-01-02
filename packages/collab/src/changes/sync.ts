@@ -1,8 +1,9 @@
-import { isEqual, omit, omitBy, pickBy, union } from 'es-toolkit'
-import * as Y from 'yjs'
+import { isEqual, omit, omitBy, partition, pickBy, union } from 'es-toolkit'
+import type * as Y from 'yjs'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { isGeneratedFrame } from '@open-pencil/scene-graph/generated'
+import { hasSpelledId } from '@open-pencil/scene-graph/instances'
 import { cloneInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
 import { siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
 import { layerImageHashes } from '@open-pencil/scene-graph/transfer'
@@ -32,10 +33,8 @@ import {
   writeLocalPlacement,
   type LocalEdit
 } from '../shared-tree/sync'
+import { roomRevisions } from './revisions'
 import { changeTreeRecords, openChangeRoom, setsWhole, type ChangedLayers } from './room'
-
-/** The state a room had when what its stored file holds was taken out of it. */
-const TRIMMED_KEY = 'trimmed'
 
 export type ChangeSyncOptions = {
   editor: CollabEditor
@@ -47,8 +46,8 @@ export type ChangeSyncOptions = {
   /** Called after the room's layers reach the graph, which may have removed some. */
   onApplied?: () => void
   /**
-   * The room dropped edits this peer never received, as it does once they are in the stored file:
-   * only opening that file again brings them.
+   * The room dropped edits this peer never received, as it does once they are in the stored file,
+   * or someone outside the room stored that file: only opening it again brings what it holds.
    */
   onBehind?: () => void
 }
@@ -56,7 +55,7 @@ export type ChangeSyncOptions = {
 /** What a layer records of its place, which the tree shares, and of its own drawing. */
 const NOT_FIELDS = new Set(['parentId', 'childIds', 'textPicture'])
 
-/** What a layer's id in a file cannot be told by: a copy, which each file numbers by its source. */
+/** A layer whose sublayers a file numbers by what they copy, whatever their ids are here. */
 const holdsCopies = (node: SceneNode) => node.type === 'INSTANCE' || isGeneratedFrame(node)
 
 /**
@@ -74,6 +73,7 @@ export function createChangeSync({
   onBehind
 }: ChangeSyncOptions) {
   const room = openChangeRoom(ydoc)
+  const revisions = roomRevisions(meta)
   const shared = createSharedTree(
     ydoc,
     () => editor.graph,
@@ -218,19 +218,34 @@ export function createChangeSync({
     return found
   }
 
+  /**
+   * Whether a file will number some layer under `topId` otherwise than it is here. A copy made live
+   * has the id its place spells, which every file gives it, unless it was pasted or its component
+   * holds layers a file numbers anew.
+   */
+  function numberedOtherwise(graph: SceneGraph, topId: string): boolean {
+    return layersUnder(graph, topId).some((id) => {
+      const node = id === topId ? undefined : graph.getNode(id)
+      return node !== undefined && !hasSpelledId(graph, node)
+    })
+  }
+
   /** The layers whose every sublayer the room has to hold after an edit. */
   function claimedBy(graph: SceneGraph, edit: LocalEdit, made: ReadonlySet<string>): Set<string> {
     const tops = new Set<string>()
     const add = (id: string | undefined) => {
       if (id !== undefined) tops.add(id)
     }
-    for (const id of made) add(outermost(graph, id, holdsCopies))
+    const copies = new Set<string>()
+    for (const id of made) {
+      const top = outermost(graph, id, holdsCopies)
+      if (top !== undefined) copies.add(top)
+    }
+    for (const top of copies) if (numberedOtherwise(graph, top)) tops.add(top)
     for (const id of edit.placed) add(outermost(graph, id, (node) => room.isWhole(node.id)))
-    // An instance that becomes a frame, or the other way round, keeps its layers' ids only here.
     for (const [id, names] of edit.fields) {
-      if (!names.has('type') || made.has(id)) continue
-      add(id)
-      // Those a detached instance nests stay instances, and can be moved out of it on their own.
+      // A whole instance that becomes a frame holds instances that can leave it on their own.
+      if (!names.has('type') || !room.isWhole(id)) continue
       for (const inner of layersUnder(graph, id)) {
         const node = graph.getNode(inner)
         if (node && holdsCopies(node)) tops.add(inner)
@@ -252,8 +267,7 @@ export function createChangeSync({
     tree.resolve()
     const touched = arrived.filter((id) => missing.delete(id) || room.holds(id))
     if (!follows || touched.length === 0) return
-    applyLayers(new Map(touched.map((id) => [id, null])))
-    whileApplying(() => placeSharedLayers(shared, graph, touched))
+    layWhole(graph, touched)
   }
 
   /** Writes one local edit: the fields it set, the layers it made or removed, and where they sit. */
@@ -381,6 +395,24 @@ export function createChangeSync({
     }
   }
 
+  /**
+   * Lays all the room has of `ids` over layers just read from the file. The tree has the room's
+   * places already, so layers go to them before those the room deleted go: a layer moved out of a
+   * deleted one is still in it in the file.
+   */
+  function layWhole(graph: SceneGraph, ids: readonly string[]) {
+    const [gone, kept] = partition(ids, (id) => room.stateOf(id) === 'gone')
+    applyLayers(new Map(kept.map((id) => [id, null])))
+    whileApplying(() =>
+      placeSharedLayers(
+        shared,
+        graph,
+        kept.filter((id) => tree.has(id))
+      )
+    )
+    applyLayers(new Map(gone.map((id) => [id, null])))
+  }
+
   /** Applies what one transaction of another peer changed in the room. */
   function applyChanges(touched: ChangedLayers) {
     if (!follows || touched.size === 0) return
@@ -461,25 +493,18 @@ export function createChangeSync({
     const edit = heldBack
     heldBack = createLocalEdit()
     if (!editor.isReadOnly()) syncLocalEdit(edit)
-    const layers = room.layers()
-    applyLayers(new Map(layers.map((id) => [id, null])))
-    whileApplying(() => {
-      placeSharedLayers(
-        shared,
-        graph,
-        layers.filter((id) => tree.has(id))
-      )
-      dropRenumberedCopies(graph)
-    })
+    layWhole(graph, room.layers())
+    whileApplying(() => dropRenumberedCopies(graph))
     onApplied?.()
     return true
   }
 
-  /** Starts an empty room from this peer's document, which is its stored file. */
-  function share() {
+  /** Starts an empty room from this peer's document, which is its stored file's `revision`. */
+  function share(revision: string) {
     setSuppressYjsEvents(true)
     try {
       ydoc.transact(() => {
+        revisions.setRevision(revision)
         claimRoot(meta, editor.graph.rootId)
         markTreeFormat(meta)
       })
@@ -490,33 +515,26 @@ export function createChangeSync({
   }
 
   /**
-   * Takes out of the room what the stored file holds, once it holds everything the room does, so
-   * the room does not grow for as long as people edit. What the file numbers otherwise stays, and
-   * so does where layers were put.
+   * Notes that the stored file holds all the room had at `state`, as `revision`, and takes that out
+   * of the room, so it does not grow for as long as people edit. What the file numbers otherwise
+   * stays, and so does where layers were put.
    */
-  function trim() {
-    if (!follows) return
+  function stored(state: Uint8Array, revision: string) {
+    if (!follows || missing.size > 0) return
     const { graph } = editor
-    // What was detached is made of layers like any other, which keep their ids in a file.
-    const stored = (id: string) =>
-      !missing.has(id) &&
-      !outermost(graph, id, (node) => holdsCopies(node) && room.isWhole(node.id))
-    const state = Y.encodeStateVector(ydoc)
     ydoc.transact(() => {
-      room.trim(stored)
-      meta.set(TRIMMED_KEY, state)
+      room.trim(
+        state,
+        // What was detached is made of layers like any other, which keep their ids in a file.
+        (id) => !outermost(graph, id, (node) => holdsCopies(node) && room.isWhole(node.id))
+      )
+      revisions.setTrimmed(state)
+      revisions.setRevision(revision)
     }, ROOM_UPKEEP)
   }
 
-  function onMeta(event: Y.YMapEvent<unknown>, transaction: Y.Transaction) {
-    if (!follows || transaction.local || !event.keysChanged.has(TRIMMED_KEY)) return
-    const state = meta.get(TRIMMED_KEY)
-    if (!(state instanceof Uint8Array)) return
-    const had = transaction.beforeState
-    const behind = [...Y.decodeStateVector(state)].some(
-      ([client, clock]) => (had.get(client) ?? 0) < clock
-    )
-    if (behind) onBehind?.()
+  const onMeta = (event: Y.YMapEvent<unknown>, transaction: Y.Transaction) => {
+    if (follows && revisions.leavesBehind(event, transaction)) onBehind?.()
   }
   meta.observe(onMeta)
   // Before anyone edits here, so what is drawn while the room loads shows as an edit of the file.
@@ -552,7 +570,15 @@ export function createChangeSync({
     observe,
     follow,
     share,
-    trim,
+    stored,
+    revision: () => revisions.revision(),
+    trimmed: () => revisions.trimmed(),
+    /** Has everyone open the stored file again, as `revision` holds edits the room never had. */
+    openAgain: (revision: string) => {
+      ydoc.transact(() => revisions.setOutside(revision), ROOM_UPKEEP)
+    },
+    /** How many entries the room holds, which a save takes out of it. */
+    size: () => room.entryCount,
     /** Layers the room changed that this peer's document lacks, so a save of it would lose them. */
     missing: (): ReadonlySet<string> => missing,
     dispose() {

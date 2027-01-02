@@ -1,7 +1,7 @@
 import { isEqual, union } from 'es-toolkit'
 import * as Y from 'yjs'
 
-import { bindCollabGraphEvents, createChangeSync } from '@open-pencil/collab'
+import { bindChangeRoom, type ChangeRoomBinding } from '@open-pencil/collab'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
@@ -20,7 +20,7 @@ export type ChangeTab = {
   store: EditorStore
   graph: SceneGraph
   ydoc: Y.Doc
-  sync: ReturnType<typeof createChangeSync>
+  sync: ChangeRoomBinding
   /** Whether it exchanges updates with the room now. */
   readonly online: boolean
   /** How often the room told this tab it dropped edits the tab never had. */
@@ -44,41 +44,17 @@ export function changeRoom() {
     const editor = collabEditor(store)
     const ydoc = new Y.Doc()
     const meta = ydoc.getMap<unknown>('meta')
-    let suppressYjs = false
-    let suppressGraph = false
-    const sync = createChangeSync({
+    const sync = bindChangeRoom({
       editor,
       ydoc,
       meta,
-      setSuppressYjsEvents: (value) => {
-        suppressYjs = value
-      },
       onApplied: followRoomPages(store),
       onBehind: () => {
         tab.behind++
       }
     })
-    /** Runs what the room brings without sending it back. */
-    const take = (apply: () => void) => {
-      if (suppressYjs) return
-      suppressGraph = true
-      try {
-        apply()
-      } finally {
-        suppressGraph = false
-      }
-    }
-    const unobserve = sync.observe(take)
-    const follow = () => take(() => void sync.follow())
+    const follow = () => void sync.follow()
     meta.observe(follow)
-    const unbind = bindCollabGraphEvents({
-      editor,
-      getYdoc: () => ydoc,
-      // A room of changes has no map of layers; the binding only asks whether the room is open.
-      getYnodes: () => ydoc.getMap('nodes'),
-      getSuppressGraphSync: () => suppressGraph,
-      syncLocalEdit: sync.syncLocalEdit
-    })
     let online = false
     const up = (update: Uint8Array, origin: unknown) => {
       if (origin !== server) Y.applyUpdate(server, update, ydoc)
@@ -114,8 +90,6 @@ export function changeRoom() {
       close() {
         if (ydoc.isDestroyed) return
         tab.disconnect()
-        unbind()
-        unobserve()
         sync.dispose()
         store.preparationController.dispose()
         ydoc.destroy()
@@ -147,6 +121,9 @@ export async function withChangeRoom(run: (room: ReturnType<typeof changeRoom>) 
     room.close()
   }
 }
+
+/** What a tab has of the room, as its save takes it just before it writes the file. */
+export const stateOf = (tab: ChangeTab) => Y.encodeStateVector(tab.ydoc)
 
 /** Lets the edits just made reach everyone. */
 export async function settle() {

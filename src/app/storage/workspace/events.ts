@@ -3,6 +3,8 @@ import type { StorageLocation } from '@/app/integrations/storage/types'
 export type StorageWorkspaceEvent = StorageLocation & {
   documentId?: string
   kind: 'changed' | 'synced'
+  /** The local revision a save just wrote, and the state of the tab that saved. */
+  written?: { revision: number; by?: object }
 }
 
 type StorageWorkspaceListener = (event: StorageWorkspaceEvent) => void

@@ -121,6 +121,7 @@ export function createDocumentWriter({
           canvasId: storage.documentId,
           name: state.documentName || 'Untitled',
           leftRoom: state.leftRoom,
+          savedBy: state,
           figBytes: await new Response(stream).blob()
         })
         return await finishWrite(version)

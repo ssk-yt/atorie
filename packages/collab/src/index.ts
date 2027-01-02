@@ -1,9 +1,12 @@
-export { createChangeSync, type ChangeSync } from './changes/sync'
+export { bindChangeRoom, type ChangeRoomBinding } from './changes/bind'
+export { roomHeardOf, showsLatest } from './changes/joining'
+export { CHANGES_MAP } from './changes/room'
 export type { CollabEditor, CollabEditorEvents } from './editor'
 export { bindDocumentSync, roomDocumentData, type YDocumentData } from './document/sync'
 export { bindCollabGraphEvents, createYjsGraphSync, registerYjsObservers } from './graph-sync'
 export { decodeNodeFromYjs, syncEncodedNodeToYMap } from './node-codec'
 export type { YRecords } from './records'
+export { outgrowsLayersRoom } from './room-size'
 export { trackRoomSaves, type EditCounts, type RoomSaves } from './saves'
 export {
   claimRoot,

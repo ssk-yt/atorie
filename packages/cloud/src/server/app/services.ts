@@ -178,7 +178,8 @@ export function createAppServices(services: CloudServices) {
     authSecret: config.authSecret,
     relayURL: services.relayURL,
     policy,
-    deploymentMode: config.deployment
+    deploymentMode: config.deployment,
+    onRoomReplaced: services.onDocumentRestored
   })
   if (config.servicesSigningKey && !services.servicesSigningKey) {
     throw new CloudConfigError('Services need the signing key imported by loadServicesSigningKey')

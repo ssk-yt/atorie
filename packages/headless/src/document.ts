@@ -1,5 +1,11 @@
 import { RoomTooLargeError } from '#headless/relay'
-import { canEdit, joinDocumentRoom, type DocumentRoom } from '#headless/room'
+import {
+  canEdit,
+  joinDocumentRoom,
+  OutdatedDocumentError,
+  roomTicket,
+  type DocumentRoom
+} from '#headless/room'
 
 import { downloadCloudDocument, type CloudAPIClient } from '@open-pencil/cloud/client'
 import { createEditor, executeAtomicTool, type Editor } from '@open-pencil/core'
@@ -82,15 +88,46 @@ function storedDocument(name: string): DocumentRoom {
   }
 }
 
+/** How often a document is opened again because it was saved while it was on its way. */
+const OPEN_ATTEMPTS = 4
+
 /**
  * Opens a Cloud document's stored file and follows its live room, ready for tools to run on. One
- * too large for a room is read from the stored file alone.
+ * too large for a room of its layers gets a room of changes (`docs/07` §9.1); where the Cloud has
+ * none, it is read from the stored file alone.
  */
-export async function openCloudDocument(options: OpenDocumentOptions) {
+export async function openCloudDocument(options: OpenDocumentOptions): Promise<CloudDocument> {
+  let { storedOnly } = options
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await openDocumentOnce({ ...options, storedOnly })
+    } catch (error) {
+      if (attempt === OPEN_ATTEMPTS) throw error
+      if (error instanceof RoomTooLargeError) storedOnly = !(await startChangesRoom(options, error))
+      else if (!(error instanceof OutdatedDocumentError)) throw error
+    }
+  }
+}
+
+/** Whether the document has a room of changes now, in place of the one `error` says it outgrew. */
+async function startChangesRoom(
+  { cloud, documentId }: OpenDocumentOptions,
+  { roomId }: RoomTooLargeError
+): Promise<boolean> {
+  try {
+    await cloud.startChangesRoom(documentId, roomId)
+    return true
+  } catch (error) {
+    process.stderr.write(`[atorie] no live room for this document: ${String(error)}\n`)
+    return false
+  }
+}
+
+async function openDocumentOnce(options: OpenDocumentOptions) {
   const { cloud, documentId } = options
   const [download, ticket] = await Promise.all([
     cloud.getDocument(documentId),
-    cloud.getCollaborationTicket(documentId)
+    roomTicket(cloud, documentId)
   ])
   const { document } = download
   const bytes = await downloadCloudDocument(download, fetch)
@@ -114,29 +151,33 @@ export async function openCloudDocument(options: OpenDocumentOptions) {
   }
 
   takeRenderer()
-  let { storedOnly = false } = options
-  const join = () =>
-    joinDocumentRoom({
+  const holdsChanges = ticket.roomFormat === 'changes'
+  const storedOnly = options.storedOnly === true && !holdsChanges
+  async function join() {
+    // Such a room leaves out what the file has, so the file has to be here whole.
+    if (holdsChanges) {
+      for (const page of editor.graph.getPages(true)) await editor.loadPageNodes(page.id)
+    }
+    return joinDocumentRoom({
       editor,
       cloud,
       documentId,
       documentName: document.name,
       ticket,
+      revision: download.revisionId,
       agentName: options.agentName,
       onEnded: (reason) => {
         ended = reason
       },
       createSocket: options.createSocket
-    }).catch((error: unknown) => {
-      if (error instanceof RoomTooLargeError) {
-        storedOnly = true
-        ended = null
-        return storedDocument(document.name)
-      }
-      editor.dispose()
-      throw error
     })
-  const room = storedOnly ? storedDocument(document.name) : await join()
+  }
+  const room = storedOnly
+    ? storedDocument(document.name)
+    : await join().catch((error: unknown) => {
+        editor.dispose()
+        throw error
+      })
   const editable = canEdit(ticket) && !storedOnly
   const readOnlyReason = storedOnly ? TOO_LARGE : ticket.readOnly
   if (!editable) editor.setReadOnly(true)
@@ -316,4 +357,4 @@ export async function openCloudDocument(options: OpenDocumentOptions) {
   }
 }
 
-export type CloudDocument = Awaited<ReturnType<typeof openCloudDocument>>
+export type CloudDocument = Awaited<ReturnType<typeof openDocumentOnce>>

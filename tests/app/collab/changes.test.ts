@@ -7,6 +7,7 @@ import {
   differences,
   savedFile,
   settle,
+  stateOf,
   withChangeRoom,
   type ChangeTab
 } from '#tests/helpers/collab/change-tabs'
@@ -59,7 +60,7 @@ async function withTwo(
   const file = await sampleFile()
   await withChangeRoom(async (room) => {
     const a = await room.open(file)
-    a.sync.share()
+    a.sync.share('first')
     const b = await room.open(file)
     await settle()
     await run({ a, b, file, room })
@@ -76,7 +77,7 @@ test('a room holds only what changed, however many layers the document has', asy
   const file = await savedFile(graph)
   await withChangeRoom(async (room) => {
     const a = await room.open(file)
-    a.sync.share()
+    a.sync.share('first')
     const b = await room.open(file)
     await settle()
     expect(room.bytes()).toBeLessThan(500)
@@ -164,7 +165,7 @@ test('what was drawn before the room arrived joins it, and wins over nothing els
   const file = await sampleFile()
   await withChangeRoom(async (room) => {
     const a = await room.open(file)
-    a.sync.share()
+    a.sync.share('first')
     a.graph.updateNode(named(a.graph, 'a').id, { opacity: 0.4 })
     a.graph.reparentNode(named(a.graph, 'c').id, named(a.graph, 'right').id)
     await settle()
@@ -259,8 +260,9 @@ test('a room gives up what its file holds, and later tabs and edits still agree'
     graph.insertChildAt(named(graph, 'd').id, named(graph, 'left').id, 0)
     await settle()
     const before = room.bytes()
+    const state = stateOf(a)
     const file = await savedFile(graph)
-    a.sync.trim()
+    a.sync.stored(state, 'second')
     await settle()
     expect(room.bytes()).toBeLessThan(before * 0.7)
     expect(b.behind).toBe(0)
@@ -285,11 +287,24 @@ test('a tab that was away when the room gave up edits is told to open the file a
     a.graph.updateNode(named(a.graph, 'a').id, { opacity: 0.4 })
     b.graph.updateNode(named(b.graph, 'b').id, { opacity: 0.7 })
     await settle()
-    a.sync.trim()
+    a.sync.stored(stateOf(a), 'second')
     b.connect()
     await settle()
     expect(b.behind).toBe(1)
     // Its own edit still reached the room first.
     expect(getNodeOrThrow(a.graph, named(a.graph, 'b').id).opacity).toBe(0.7)
+  })
+})
+
+test('a layer moved out of a deleted one stays, for who opens the file from before', async () => {
+  await withTwo(async ({ a, b, room, file }) => {
+    const { graph } = a
+    graph.reparentNode(named(graph, 'a').id, named(graph, 'right').id)
+    graph.deleteNode(named(graph, 'left').id)
+    await settle()
+    const late = await room.open(file)
+    await settle()
+    expect(childNames(late.graph, 'right')).toContain('a')
+    expectSame([a, b, late])
   })
 })
