@@ -54,8 +54,8 @@ function pairInstanceLayers(
 }
 
 export interface PresentLayers {
-  /** Notes that a record's layer was built beside the one that already had its GUID. */
-  note(node: SceneNode, sourceId: string): void
+  /** Notes that a record's layer was built beside the one that already had its id. */
+  note(node: SceneNode, presentId: string): void
   /** Keeps the layers that were there and takes the ones built beside them away. */
   adopt(): void
 }
@@ -87,9 +87,9 @@ export function createPresentLayers(
   }
 
   return {
-    note(node, sourceId) {
-      const present = graph.getNode(sourceId)
-      if (present && present !== node && present.type === node.type) copies.set(node.id, sourceId)
+    note(node, presentId) {
+      const present = graph.getNode(presentId)
+      if (present && present !== node && present.type === node.type) copies.set(node.id, presentId)
     },
     adopt() {
       if (copies.size === 0) return

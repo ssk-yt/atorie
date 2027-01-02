@@ -223,6 +223,28 @@ function savedModeId(
   return graph.variableCollections.get(collectionId)?.defaultModeId
 }
 
+/**
+ * An instance's layers are no records of the archive, as its own record holds them. Once it is
+ * detached each is a layer like any other, and needs a record though nobody edited it.
+ */
+function addDetachedLayers(
+  graph: SceneGraph,
+  records: ReadonlySet<string>,
+  archived: ArchiveRecords,
+  add: (id: string) => unknown
+): void {
+  const pending = [...records]
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    const node = graph.getNode(id)
+    if (!node || node.type === 'INSTANCE' || isGeneratedFrame(node)) continue
+    for (const childId of node.childIds) {
+      if (archived.byNode.has(childId) || records.has(childId)) continue
+      add(childId)
+      pending.push(childId)
+    }
+  }
+}
+
 /** Siblings keep the positions the archive saved; one that cannot moves, and so is written. */
 function siblingPositions(graph: SceneGraph, records: Set<string>): Map<string, string> {
   const orderKeys = new Map<string, string>()
@@ -282,6 +304,7 @@ function planRecords(
   addComponentInstances(graph, records, add)
   const replaceVariables = changes.changedVariables.size > 0 || changes.collectionsChanged
   if (replaceVariables) addVariableUsers(graph, changes, add)
+  addDetachedLayers(graph, records, archived, add)
   const orderKeys = siblingPositions(graph, records)
   stylePositions(graph, records, orderKeys)
   const removed: GUID[] = []

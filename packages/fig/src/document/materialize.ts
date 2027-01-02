@@ -22,7 +22,7 @@ import {
 } from '../instance-overrides/source-children'
 import { nodeChangeToProps } from '../node-change'
 import { generatedFrameCodec } from '../node-change/generated/codecs'
-import { readNodeChangePluginData } from '../node-change/plugin-data'
+import { readNodeChangePluginData, savedLayerId } from '../node-change/plugin-data'
 import { createPresentLayers } from './adopt'
 import { applyDocumentEffectBindings } from './bindings/effects'
 import { applyDocumentLayoutBindings } from './bindings/layout'
@@ -286,22 +286,25 @@ function materializeReaderInto(
   const builtEarlier = new Set(sources.values())
   for (const { materialized } of components.values())
     for (const node of materialized.nodes.values()) builtEarlier.add(node.id)
-  /** Records whose GUID a layer this reader never built has, such as one from a live room. */
-  const taken = new Set<InstanceOccurrence>()
+  /** Records whose layer's id one this reader never built has, such as one from a live room. */
+  const taken = new Map<InstanceOccurrence, string>()
   /**
-   * A record's layer keeps the record's GUID, unless a layer has it already: a repeated record,
-   * or one whose layer is `present`, which then takes this one's place.
+   * A record's layer keeps the id it was saved under, which is the record's GUID for all but
+   * detached copies, unless a layer has it already: a repeated record, or one whose layer is
+   * `present`, which then takes this one's place.
    */
   const recordId = (occurrence: InstanceOccurrence): string | undefined => {
-    const { sourceId } = occurrence
-    if (!graph.isEntityIdTaken(sourceId)) return sourceId
-    if (existingNodeIds.has(sourceId) && !builtEarlier.has(sourceId)) taken.add(occurrence)
+    const id = savedLayerId(occurrence.properties, occurrence.sourceId)
+    if (!graph.isEntityIdTaken(id)) return id
+    if (existingNodeIds.has(id) && !builtEarlier.has(id)) taken.set(occurrence, id)
     return undefined
   }
   const notePresent = (nodes: ReadonlyMap<InstanceOccurrence, SceneNode>): void => {
     if (taken.size === 0) return
-    for (const [occurrence, node] of nodes)
-      if (taken.has(occurrence)) present.note(node, occurrence.sourceId)
+    for (const [occurrence, node] of nodes) {
+      const id = taken.get(occurrence)
+      if (id !== undefined) present.note(node, id)
+    }
   }
   /** Generated frames whose records name other layers, linked once the pass has made them. */
   const linked: Array<{ node: SceneNode; record: NodeChange }> = []
@@ -319,7 +322,8 @@ function materializeReaderInto(
     const node = id
       ? graph.createNodeWithId(id, nodeType, parentId, props)
       : graph.createNode(nodeType, parentId, props)
-    if (!id && taken.has(occurrence)) present.note(node, occurrence.sourceId)
+    const presentId = taken.get(occurrence)
+    if (presentId !== undefined) present.note(node, presentId)
     sources.set(occurrence.sourceId, node.id)
     if (node.type === 'COMPONENT') componentIds.set(occurrence.sourceId, node.id)
     const codec = generatedFrameCodec(node.type)

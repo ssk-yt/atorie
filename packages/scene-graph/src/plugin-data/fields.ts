@@ -188,6 +188,19 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
     'bookkeeping',
     v.pipe(v.string(), v.nonEmpty(), v.maxLength(64))
   ),
+  /**
+   * A layer's id where no GUID can be one: a copy whose instance was detached keeps the id its
+   * place there spelled. It counts only on the record it names, as Figma copies plugin data with
+   * a layer, and an instance takes its component's.
+   */
+  layerId: jsonPluginDataField(
+    'layerId',
+    'bookkeeping',
+    v.strictObject({
+      record: v.pipe(v.string(), v.nonEmpty(), v.maxLength(64)),
+      id: v.pipe(v.string(), v.startsWith('I'), v.maxLength(1024))
+    })
+  ),
   /** Libraries enabled for the document, on the DOCUMENT node. */
   enabledLibraries: jsonPluginDataField('enabledLibraries', 'bookkeeping', enabledLibrariesSchema),
   /** The library this document publishes as, on the DOCUMENT node. */

@@ -6,6 +6,7 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import { compact } from 'es-toolkit/array'
 
 import type { Effect as KiwiEffect, NodeChange } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type {
   ComponentPropertyDefinition,
   ComponentPropertyReferenceField,
@@ -36,6 +37,7 @@ import { instanceExportAddress, snapshotInstanceGeometry } from '../instance/geo
 import { modeledEffectIndexes } from '../paint'
 import {
   applyExportSettingsPluginData,
+  applyLayerIdPluginData,
   applyLibrarySourcePluginData,
   applyTextPathBoxPluginData,
   mergePluginData,
@@ -1106,6 +1108,7 @@ export function sceneNodeToKiwiWithContext(
 
   applyExportSettingsPluginData(node)
   applyLibrarySourcePluginData(node)
+  applyLayerIdPluginData(node, guidToString(guid))
   serializeNodeStatus(node, nc)
   applyTextPathBoxPluginData(node, savedInFigmaBox(node))
   const pluginData = mergePluginData(node.pluginData)

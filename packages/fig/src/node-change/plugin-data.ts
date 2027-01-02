@@ -30,7 +30,7 @@ import {
 } from './variable/bindings'
 import { effectBindingsFromKiwi } from './variable/effects'
 
-const { boundVariables, exportSettings, libraryLayer, librarySource, textPathBox } =
+const { boundVariables, exportSettings, layerId, libraryLayer, librarySource, textPathBox } =
   OPEN_PENCIL_PLUGIN_DATA
 
 const NATIVE_EXPORT_FORMATS: Record<string, ExportFormatId> = {
@@ -210,6 +210,18 @@ export function extractLibrarySource(nc: NodeChange): SceneNode['librarySource']
 
 export function extractLibraryLayerId(nc: NodeChange): SceneNode['libraryLayerId'] {
   return readNodeChangePluginData(nc, libraryLayer) ?? null
+}
+
+/** The id a record's layer has: the one it was saved under, or else the record's GUID. */
+export function savedLayerId(record: Pick<NodeChange, 'pluginData'>, guid: string): string {
+  const saved = readNodeChangePluginData(record, layerId)
+  return saved?.record === guid ? saved.id : guid
+}
+
+/** Keeps the id of a layer whose record cannot have it for a GUID. */
+export function applyLayerIdPluginData(node: SceneNode, guid: string): void {
+  const saved = node.id.startsWith('I') ? { record: guid, id: node.id } : undefined
+  node.pluginData = withPluginData(node.pluginData, layerId, saved)
 }
 
 export function applyLibrarySourcePluginData(node: SceneNode): void {

@@ -254,6 +254,7 @@ function syncInstancesOf(
 export function detachInstance(graph: SceneGraph, instanceId: string): void {
   const node = graph.nodes.get(instanceId)
   if (node?.type !== 'INSTANCE') return
+  graph.willChangeNode(node)
   for (const nested of outermostNestedInstances(graph, node))
     adoptNestedOverrides(graph, node, nested)
   if (node.componentId) {
@@ -262,6 +263,9 @@ export function detachInstance(graph: SceneGraph, instanceId: string): void {
   node.type = 'FRAME'
   node.componentId = null
   clearInstanceOverrides(node.instanceOverrides)
+  // Written directly, as detaching edits no field a save would write, so it is announced here.
+  const { type, componentId, instanceOverrides } = node
+  graph.emitter.emit('node:updated', instanceId, { type, componentId, instanceOverrides })
 }
 
 // A swap's bookkeeping belongs to the instance enclosing the swapped one, never to the swapped one.
