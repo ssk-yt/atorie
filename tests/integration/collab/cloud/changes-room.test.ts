@@ -111,6 +111,17 @@ async function serve(
   }
 }
 
+/** Has the app find itself offline until the returned function is called. */
+function goOffline(): () => void {
+  // Other tests of the same process may have taken `navigator` away.
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true })
+  return () => {
+    if (before) Object.defineProperty(globalThis, 'navigator', before)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+  }
+}
+
 /** The document already has a room of changes. */
 const CHANGES = { roomFormat: 'changes' } as const
 
@@ -359,8 +370,8 @@ describe('a room of changes', () => {
     if (!binding) throw new Error('Expected a stored document')
     await kickSyncEngine()
     // Nothing is uploaded before both have written the copy.
-    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
-    onTestFinished(() => void Reflect.deleteProperty(navigator, 'onLine'))
+    const reconnect = goOffline()
+    onTestFinished(reconnect)
     rename(grace, 'B', 'B2')
     await until(() => grace.hasUnsavedChanges())
     // To the last, as one more save after the other tab's would bring the edit back.
@@ -375,7 +386,7 @@ describe('a room of changes', () => {
       figBytes: before,
       savedBy: {}
     })
-    Reflect.deleteProperty(navigator, 'onLine')
+    reconnect()
     await kickSyncEngine()
     await until(() => server.revisions.length > 1, 2000)
     const ada = await server.enter()
