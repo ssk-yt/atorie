@@ -1,5 +1,5 @@
 import { createRoomImages } from '#headless/images'
-import { joinRelayRoom } from '#headless/relay'
+import { joinRelayRoom, RoomTooLargeError } from '#headless/relay'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
@@ -56,7 +56,8 @@ export const canEdit = (ticket: Pick<CollaborationTicket, 'permission'>) =>
 /**
  * Puts an editor holding a document's stored file into the document's live room, as a tab's
  * `openRoomSession` with `holdsDocument` does: the room's copy replaces the file's, and from then
- * on each side's edits reach the other. An empty room takes the file's document.
+ * on each side's edits reach the other. An empty room takes the file's document; one it is too large
+ * for rejects with a `RoomTooLargeError`.
  */
 export async function joinDocumentRoom(options: DocumentRoomOptions) {
   const { editor, cloud, documentId, ticket } = options
@@ -199,6 +200,15 @@ export async function joinDocumentRoom(options: DocumentRoomOptions) {
     follow()
     // The room now holds the stored file as it is, so nothing in it is unsaved.
     saves.markSaved(saves.counts())
+    try {
+      await relay.taken(JOIN_TIMEOUT_MS)
+    } catch (error) {
+      // Still on its way over a slow line, or ended: the next call waits for the room, or reopens.
+      if (error instanceof RoomTooLargeError) {
+        await leave()
+        throw error
+      }
+    }
   } else if (readRoot(meta) !== undefined && !isFollowing()) {
     await leave()
     throw new Error('The live copy of this document is another one than its stored file')

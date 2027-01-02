@@ -1,4 +1,5 @@
-import { canEdit, joinDocumentRoom } from '#headless/room'
+import { RoomTooLargeError } from '#headless/relay'
+import { canEdit, joinDocumentRoom, type DocumentRoom } from '#headless/room'
 
 import { downloadCloudDocument, type CloudAPIClient } from '@open-pencil/cloud/client'
 import { createEditor, executeAtomicTool, type Editor } from '@open-pencil/core'
@@ -50,9 +51,41 @@ export type OpenDocumentOptions = {
   documentId: string
   agentName: string
   createSocket?: (url: string) => WebSocket
+  /** Whether the document was found too large for its live room, which is then not tried again. */
+  storedOnly?: boolean
 }
 
-/** Opens a Cloud document's stored file and follows its live room, ready for tools to run on. */
+/** Why a document that outgrew its live room is view-only here. */
+const TOO_LARGE = 'too-large-for-live-editing'
+const VIEW_ONLY: Record<string, string> = {
+  'storage-limit': 'This document is view-only while its owner is over their storage limit',
+  [TOO_LARGE]:
+    'This document is too large for live editing, so here it can only be read, as it was last saved. Edit it in Atorie.'
+}
+
+/**
+ * Stands in for the live room of a document too large for one. Its tabs save straight to the
+ * stored file then (`leaveRefusedRoom` in the app), so that file is the document.
+ */
+function storedDocument(name: string): DocumentRoom {
+  return {
+    current: async () => undefined,
+    images: {
+      hasRef: () => false,
+      share: () => false,
+      settled: async () => undefined,
+      load: async () => undefined
+    },
+    name: () => name,
+    unsaved: () => false,
+    leave: async () => undefined
+  }
+}
+
+/**
+ * Opens a Cloud document's stored file and follows its live room, ready for tools to run on. One
+ * too large for a room is read from the stored file alone.
+ */
 export async function openCloudDocument(options: OpenDocumentOptions) {
   const { cloud, documentId } = options
   const [download, ticket] = await Promise.all([
@@ -81,22 +114,31 @@ export async function openCloudDocument(options: OpenDocumentOptions) {
   }
 
   takeRenderer()
-  const room = await joinDocumentRoom({
-    editor,
-    cloud,
-    documentId,
-    documentName: document.name,
-    ticket,
-    agentName: options.agentName,
-    onEnded: (reason) => {
-      ended = reason
-    },
-    createSocket: options.createSocket
-  }).catch((error: unknown) => {
-    editor.dispose()
-    throw error
-  })
-  const editable = canEdit(ticket)
+  let { storedOnly = false } = options
+  const join = () =>
+    joinDocumentRoom({
+      editor,
+      cloud,
+      documentId,
+      documentName: document.name,
+      ticket,
+      agentName: options.agentName,
+      onEnded: (reason) => {
+        ended = reason
+      },
+      createSocket: options.createSocket
+    }).catch((error: unknown) => {
+      if (error instanceof RoomTooLargeError) {
+        storedOnly = true
+        ended = null
+        return storedDocument(document.name)
+      }
+      editor.dispose()
+      throw error
+    })
+  const room = storedOnly ? storedDocument(document.name) : await join()
+  const editable = canEdit(ticket) && !storedOnly
+  const readOnlyReason = storedOnly ? TOO_LARGE : ticket.readOnly
   if (!editable) editor.setReadOnly(true)
   const stopWatching = [
     editor.onEditorEvent('node:created', () => {
@@ -225,22 +267,24 @@ export async function openCloudDocument(options: OpenDocumentOptions) {
 
   return {
     id: documentId,
-    permission: ticket.permission,
-    readOnlyReason: ticket.readOnly,
+    permission: editable ? ticket.permission : ('view' as const),
+    readOnlyReason,
+    storedOnly,
     name: room.name,
     pages: () => editor.graph.getPages().map(({ id, name }) => ({ id, name })),
     currentPageId: () => editor.state.currentPageId,
     /** Why the room is over, when it is: the document has to be opened again. */
     ended: () => ended,
     unsaved: room.unsaved,
+    /** Whether the stored file this reads was saved again since, so it has to be opened anew. */
+    outdated: async () =>
+      storedOnly && (await cloud.getDocument(documentId)).revisionId !== download.revisionId,
     takeRenderer,
     /** Runs one tool on the document as everyone sees it now. */
     async call(def: ToolDef, args: Record<string, unknown>, pageId?: string) {
       if (toolChangesDocument(def) && !editable)
         throw new Error(
-          ticket.readOnly === 'storage-limit'
-            ? 'This document is view-only while its owner is over their storage limit'
-            : 'You can only view this document, not edit it'
+          VIEW_ONLY[readOnlyReason ?? ''] ?? 'You can only view this document, not edit it'
         )
       await room.current(CURRENT_TIMEOUT_MS)
       await room.images.load()

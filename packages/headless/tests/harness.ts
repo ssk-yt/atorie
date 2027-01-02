@@ -8,6 +8,7 @@ import {
   decodeRoomUpdate,
   encodeSyncReply,
   MAX_COLLAB_MESSAGE_BYTES,
+  RELAY_CLOSE,
   RELAY_HEARTBEAT,
   RELAY_SERVER_PEER,
   relayServerMessages,
@@ -61,6 +62,8 @@ export class FakeRelay {
   readonly sockets = new Set<FakeSocket>()
   /** Whether it hears nothing, as over a connection a sleeping computer lost. */
   silent = false
+  /** The most an update may carry, past which it turns the peer away as the relay does. */
+  limit = LIMIT
   private peers = 0
 
   readonly createSocket = (): WebSocket => {
@@ -101,6 +104,10 @@ export class FakeRelay {
 
   /** Takes an update into the room and passes it on, as the relay does with a peer's edit. */
   apply(payload: Uint8Array, compressed: boolean, from?: FakeSocket) {
+    if (payload.byteLength > this.limit) {
+      from?.close(RELAY_CLOSE.messageTooLarge, 'Collaboration message is too large')
+      return
+    }
     const update = decodeRoomUpdate(payload, { limit: LIMIT, compressed })
     if (!update) return
     Y.applyUpdateV2(this.room, update)
@@ -128,13 +135,15 @@ export function ticket(options: Partial<CollaborationTicket> = {}): Collaboratio
 /** A Cloud holding one document's stored file, whose tickets lead to a `FakeRelay`. */
 export async function cloudWith(
   bytes: Uint8Array,
-  options: Partial<CollaborationTicket> = {}
+  options: Partial<CollaborationTicket> = {},
+  revision = () => 'r1'
 ): Promise<CloudAPIClient> {
   const checksum = await cloudChecksum(bytes)
   const url = URL.createObjectURL(new Blob([bytes.slice()]))
   return {
     getDocument: async () => ({
       document: { id: 'doc', name: 'Stored name', kind: 'design' },
+      revisionId: revision(),
       byteSize: bytes.byteLength,
       checksum,
       download: { url, method: 'GET', headers: {} },

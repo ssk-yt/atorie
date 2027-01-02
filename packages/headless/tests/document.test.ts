@@ -91,3 +91,30 @@ test('leaves edits for a tab to save, and reads but does not edit a view-only do
   expect(JSON.stringify(await viewer.tool('get_page_tree'))).toContain('New')
   await expect(viewer.tool('render', { jsx: '<Frame w={1} h={1} />' })).rejects.toThrow('only view')
 })
+
+test('reads a document too large for its room from the stored file, and does not edit it', async () => {
+  const relay = new FakeRelay()
+  relay.limit = 200
+  let revision = 'r1'
+  const document = await openCloudDocument({
+    cloud: await cloudWith(await storedFile(), {}, () => revision),
+    documentId: 'doc',
+    agentName: 'one',
+    createSocket: relay.createSocket
+  })
+  opened.push(document)
+  expect(document.ended()).toBeNull()
+  expect(document).toMatchObject({ permission: 'view', storedOnly: true })
+  const run = async (name: string, args: Record<string, unknown> = {}) => {
+    const def = ALL_TOOLS.find((tool) => tool.name === name)
+    if (!def) throw new Error(`no ${name}`)
+    return (await document.call(def, args)).result
+  }
+  expect(JSON.stringify(await run('get_page_tree'))).toContain('On ')
+  await expect(run('render', { jsx: '<Frame w={1} h={1} />' })).rejects.toThrow('too large')
+  expect(relay.room.getMap('nodes').size).toBe(0)
+
+  expect(await document.outdated()).toBe(false)
+  revision = 'r2'
+  expect(await document.outdated()).toBe(true)
+})

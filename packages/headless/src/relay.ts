@@ -31,6 +31,11 @@ const PROBE_TIMEOUT_MS = 3 * SECOND_MS
 const TICKET_REFRESH_LEAD_MS = MINUTE_MS
 const MINIMUM_REFRESH_MS = 5 * SECOND_MS
 
+/** The document, or one edit of it, is more than its live room holds. */
+export class RoomTooLargeError extends Error {
+  override readonly name = 'RoomTooLargeError'
+}
+
 /** Closes after which connecting again cannot help. */
 const FINAL_CLOSE_CODES = new Set<number>([
   RELAY_CLOSE.unauthorized,
@@ -67,6 +72,12 @@ export type RelayRoom = {
    * `timeoutMs`, or the room has ended.
    */
   current: (timeoutMs: number) => Promise<void>
+  /**
+   * Resolves once the relay has taken what this peer sent before, and rejects with a
+   * `RoomTooLargeError` when it was more than the room holds. A ping cannot tell: the relay's host
+   * answers it while the room is still reading.
+   */
+  taken: (timeoutMs: number) => Promise<void>
   /** Leaves once what was written is on its way. */
   leave: () => Promise<void>
 }
@@ -90,7 +101,7 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
   let unused: Ticket | null = first
   let socket: WebSocket | null = null
   let synced = false
-  let ended: string | null = null
+  let ended: Error | null = null
   let left = false
   let attempt = 0
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -113,15 +124,15 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
     clearInterval(heartbeat)
   }
 
-  function end(reason: string) {
+  function end(error: Error) {
     if (ended !== null || left) return
-    ended = reason
+    ended = error
     stopTimers()
     socket?.close(1000)
     socket = null
-    for (const wait of waiting) wait.fail(new Error(reason))
+    for (const wait of waiting) wait.fail(error)
     waiting.clear()
-    options.onEnded(reason)
+    options.onEnded(error.message)
   }
 
   async function ticket(): Promise<Ticket | null> {
@@ -142,7 +153,7 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
       const next = await ticket()
       if (left || socket !== owner) return
       if (!next) {
-        end('The document moved to another room')
+        end(new Error('The document moved to another room'))
         return
       }
       send({ type: 'auth', token: next.token })
@@ -242,7 +253,7 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
     }
     if (left || ended !== null) return
     if (!issued) {
-      end('The document moved to another room')
+      end(new Error('The document moved to another room'))
       return
     }
     const joined = issued
@@ -274,10 +285,13 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
     })
     current.addEventListener('close', (event) => {
       if (socket !== current) return
-      if (event.code === RELAY_CLOSE.restored) end('The document was restored to a version')
-      else if (FINAL_CLOSE_CODES.has(event.code))
-        end(`The Cloud turned the connection away: ${event.reason || event.code}`)
-      else drop(current)
+      if (event.code === RELAY_CLOSE.restored)
+        end(new Error('The document was restored to a version'))
+      else if (FINAL_CLOSE_CODES.has(event.code)) {
+        const reason = `The Cloud turned the connection away: ${event.reason || event.code}`
+        const tooLarge = event.code === RELAY_CLOSE.messageTooLarge
+        end(tooLarge ? new RoomTooLargeError(reason) : new Error(reason))
+      } else drop(current)
     })
   }
 
@@ -291,7 +305,7 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
   // Read anew after each wait, during which either may change.
   const isSynced = () => synced
   function assertOpen() {
-    if (ended !== null) throw new Error(ended)
+    if (ended !== null) throw ended
   }
 
   /** Resolves on the relay's next answer to this peer's state. */
@@ -344,6 +358,12 @@ export function joinRelayRoom(options: RelayRoomOptions): RelayRoom {
       }
       assertOpen()
       if (!isSynced()) await nextSync(timeoutMs)
+    },
+    async taken(timeoutMs) {
+      assertOpen()
+      synced = false
+      message(COLLAB_ACTIONS.syncStep1, Y.encodeStateVector(ydoc), RELAY_SERVER_PEER)
+      await nextSync(timeoutMs)
     },
     async leave() {
       if (left) return

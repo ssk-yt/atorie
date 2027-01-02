@@ -3,6 +3,7 @@
 `atorie mcp`: an MCP server a person's own coding agent starts, which opens Atorie Cloud documents with no Atorie open, reads them as they are now, and edits them (`docs/03-api.md` §2.10). The Companion's executable carries it (`tools/dev/atorie-companion/entry.ts`); it shares no process or code with the threads.
 
 - The live room is the document; the stored `.fig` only starts it off. Every call waits for `room.current`, and an edit is answered only once it has left (`src/relay.ts`, `src/document.ts`).
+- A document too large for a room (`RoomTooLargeError`) is read from its stored file, view-only, and opened again once that was saved since (`storedDocument` in `src/document.ts`).
 - It never uploads the `.fig`. Its Yjs client number is above any a tab draws (`agentClientID`), so the next open tab is elected to save what the room holds unsaved.
 - Rooms follow what `src/app/collab` does in a tab: a change to how rooms join, sync, or carry images goes in both.
 - An agent starts it with every session, so a build answers through a small front door (`src/front.ts`) from what `describe.ts` recorded when it was compiled, and starts the full server (`mcp-full`) with the first call. Nothing the front door imports may reach core.

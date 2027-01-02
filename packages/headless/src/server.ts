@@ -66,6 +66,7 @@ const INSTRUCTIONS = [
   'Start with open_document, given a link, an ID or a name; find_documents lists what there is.',
   'What you read is always the design as it is now, and what you change shows at once to anyone who has it open.',
   'Read with get_page_tree, get_node, get_jsx and export_image; build layers from JSX with render, and change them with update_node and the set_* tools. undo takes back your own last edit.',
+  'A document too large for live editing opens view-only, as it was last saved; view_only_because says so.',
   'A call that names no document works on the one last opened or worked on. page_id picks a page of it, from list_pages.'
 ].join(' ')
 
@@ -132,14 +133,18 @@ export function createDocuments(options: DocumentsOptions) {
     return true
   }
 
-  /** The open document `id`, opened again when its room ended, as after a restore. */
+  /**
+   * The open document `id`, opened again when its room ended, as after a restore, or when it is
+   * read from a stored file that was saved since.
+   */
   async function documentAt(id: string): Promise<CloudDocument> {
     const entry = opened.get(id)
     let document = entry?.document
-    if (document?.ended() !== null) {
+    if (document?.ended() !== null || (await withCloud(document.outdated))) {
+      const storedOnly = document?.storedOnly
       if (document) await closeDocument(id)
       document = await withCloud((cloud) =>
-        open({ cloud, documentId: id, agentName: options.agentName() })
+        open({ cloud, documentId: id, agentName: options.agentName(), storedOnly })
       )
       drawn = document
     }
